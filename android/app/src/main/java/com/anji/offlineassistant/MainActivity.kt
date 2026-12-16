@@ -54,6 +54,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
     private val localBrain = LiteRtLocalBrain()
+    private var wakeWordDetector: SherpaWakeWordDetector? = null
+    private var wakeWordActive = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
@@ -367,6 +369,95 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == 43 && resultCode == RESULT_OK) {
             data?.data?.let { importLocalBrainModel(it) }
         }
+        if (requestCode == 44 && resultCode == RESULT_OK) {
+            data?.data?.let { importWakeWordModel(it) }
+        }
+    }
+
+    private fun chooseWakeWordFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 44)
+    }
+
+    private fun importWakeWordModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline Hello wake-word model…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                fun find(name: String): DocumentFile = files.firstOrNull {
+                    it.name.equals(name, ignoreCase = true)
+                } ?: throw IllegalArgumentException("Missing $name")
+                val required = listOf(
+                    "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "tokens.txt",
+                    "keywords.txt"
+                )
+                val target = File(filesDir, "wake-word/english-kws").apply { mkdirs() }
+                required.forEach { name ->
+                    val source = find(name)
+                    contentResolver.openInputStream(source.uri).use { input ->
+                        requireNotNull(input) { "Cannot read $name" }
+                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                }
+                runOnUiThread {
+                    wakeWordDetector?.close()
+                    wakeWordDetector = SherpaWakeWordDetector(target)
+                    status.text = if (wakeWordDetector?.isModelInstalled == true)
+                        "Wake-word model imported. Tap Wake to listen while this app stays open."
+                    else "Wake-word model import incomplete."
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { status.text = "Wake-word model import failed: ${t.message ?: "check selected folder"}" }
+            }
+        }.start()
+    }
+
+    private fun toggleWakeWord(button: Button) {
+        if (wakeWordActive) {
+            wakeWordDetector?.stop()
+            wakeWordActive = false
+            button.text = "Wake: Off"
+            status.text = "Wake-word listening stopped."
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+            status.text = "Allow microphone permission, then tap Wake again."
+            return
+        }
+        val detector = wakeWordDetector ?: SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
+            .also { wakeWordDetector = it }
+        if (!detector.isModelInstalled) {
+            chooseWakeWordFolder()
+            return
+        }
+        detector.start(
+            onWakeWord = {
+                runOnUiThread {
+                    wakeWordActive = false
+                    button.text = "Wake: Off"
+                    status.text = "Hello detected. Listening for your command…"
+                    startListening()
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    wakeWordActive = false
+                    button.text = "Wake: Off"
+                    status.text = "Wake-word error: $message"
+                }
+            }
+        )
+        wakeWordActive = true
+        button.text = "Wake: On"
+        status.text = "Listening for “Hello” while the app is open…"
     }
 
     private fun showPrivacyDialog() {
@@ -379,6 +470,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
 • Offline speech output is used only when a suitable non-network voice is installed.
+• Optional sherpa-onnx “Hello” wake-word detection runs only while this screen is open and the user has started it; it is not an always-on background service.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
 • Device backups are disabled by this app build.
 
@@ -598,6 +690,11 @@ No account is created, so account deletion is not applicable. This notice descri
         actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
         root.addView(actionRow)
+        val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val wake = makeButton("Wake: Off")
+        wake.setOnClickListener { toggleWakeWord(wake) }
+        wakeRow.addView(wake, LinearLayout.LayoutParams(-1, -2))
+        root.addView(wakeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
             id = R.id.privacy_button
             gravity = Gravity.CENTER
@@ -617,8 +714,16 @@ No account is created, so account deletion is not applicable. This notice descri
         root.requestApplyInsets()
     }
 
+    override fun onPause() {
+        wakeWordDetector?.stop()
+        wakeWordActive = false
+        super.onPause()
+    }
+
     override fun onDestroy() {
         sherpaRecording = false
+        wakeWordDetector?.close()
+        wakeWordDetector = null
         recognizer?.destroy()
         try { sherpaAsr.close() } catch (_: Exception) {}
         tts?.stop()
