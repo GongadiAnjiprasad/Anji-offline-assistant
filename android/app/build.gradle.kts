@@ -24,6 +24,7 @@ kotlin {
 }
 
 dependencies {
+    implementation("androidx.core:core-ktx:1.15.0")
     // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
     // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
