@@ -8,15 +8,25 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.os.Build
 import android.os.IBinder
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.NotificationCompat
 import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
 
 /**
- * User-started, on-device wake-word foreground service.
- * Its persistent notification makes microphone use visible and provides a Stop action.
- * After detection it stops listening and posts a tap-to-talk notification. Audio stays local.
+ * User-started, always-on hands-free voice session.
+ * Loop: local wake word -> local command capture/ASR -> local command/AI response -> spoken reply -> wake word.
+ * Microphone use stays visible in the persistent foreground-service notification and can be stopped there.
  */
 class WakeWordForegroundService : Service() {
     companion object {
@@ -24,114 +34,293 @@ class WakeWordForegroundService : Service() {
         const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
         const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
         private const val CHANNEL_ID = "wake_word_listener"
-        private const val ALERT_CHANNEL_ID = "wake_word_alerts"
         private const val LISTENING_NOTIFICATION_ID = 4101
-        private const val DETECTED_NOTIFICATION_ID = 4102
     }
 
+    @Volatile private var active = false
+    @Volatile private var commandInProgress = false
+    private val stopped = AtomicBoolean(false)
     private var detector: SherpaWakeWordDetector? = null
-    private var started = false
+    private var asr: SherpaOfflineAsr? = null
+    private var tts: SherpaOfflineTts? = null
+    private var brain: LiteRtLocalBrain? = null
+    private var memory: ConversationMemory? = null
+    private var androidTts: TextToSpeech? = null
+    private var language = "en-IN"
+    private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
-            ACTION_START -> startListening()
+            ACTION_START -> startHandsFreeSession()
             else -> stopSelf()
         }
         return START_NOT_STICKY
     }
 
-    private fun startListening() {
-        if (started) return
+    private fun startHandsFreeSession() {
+        if (active || stopped.get()) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            stopSelf()
-            return
+            stopSelf(); return
         }
-        createChannels()
+        createChannel()
         try {
-            val notification = listeningNotification()
+            val notification = listeningNotification("Waiting for the wake word. Speak naturally after it.")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(LISTENING_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            } else {
-                startForeground(LISTENING_NOTIFICATION_ID, notification)
-            }
-        } catch (_: Exception) {
-            stopSelf()
-            return
-        }
+            } else startForeground(LISTENING_NOTIFICATION_ID, notification)
+        } catch (_: Exception) { stopSelf(); return }
 
-        val activeDetector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
-        if (!activeDetector.isModelInstalled) {
-            activeDetector.close()
-            stopSelf()
-            return
+        val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
+        language = prefs.getString("language", "en-IN") ?: "en-IN"
+        asr = SherpaOfflineAsr(this)
+        if (asr?.isModelInstalled != true) {
+            updateNotification("Offline speech model missing. Open the app and import the Telugu/English ASR model.")
+            stopSelf(); return
         }
-        detector = activeDetector
-        started = true
+        tts = SherpaOfflineTts()
+        val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+        if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
+            try { tts?.initialize(ttsDirectory) } catch (_: Exception) { }
+        }
+        brain = LiteRtLocalBrain()
+        val brainDirectory = File(filesDir, "local-brain")
+        if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any { it.extension.equals("litertlm", true) } == true) {
+            try { runBlocking { brain?.initialize(brainDirectory) } } catch (_: Exception) { }
+        }
+        memory = ConversationMemory(this)
+        try {
+            asr?.initialize(language)
+        } catch (t: Throwable) {
+            updateNotification("Offline ASR could not load: ${t.message ?: "model error"}")
+            stopSelf(); return
+        }
+        active = true
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", true).apply()
-        activeDetector.start(
+        updateNotification("Hands-free active · waiting for wake word · local voice processing")
+        startWakeDetector()
+    }
+
+    private fun startWakeDetector() {
+        if (!active || stopped.get() || commandInProgress) return
+        val modelDirectory = File(filesDir, "wake-word/english-kws")
+        val next = SherpaWakeWordDetector(modelDirectory)
+        if (!next.isModelInstalled) {
+            updateNotification("Wake-word model is missing. Open the app and import it.")
+            stopSelf(); return
+        }
+        detector = next
+        next.start(
             onWakeWord = {
-                getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-                postDetectedNotification()
-                stopSelf()
+                if (!active || stopped.get()) return@start
+                commandInProgress = true
+                updateNotification("Wake word detected · listening for your command")
+                worker = Thread({ processOneCommand() }, "AnjiHandsFreeCommand").also { it.start() }
             },
-            onError = {
-                getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-                stopSelf()
+            onError = { message ->
+                if (active && !stopped.get()) {
+                    updateNotification("Wake-word error: $message · restarting listener")
+                    restartWakeDetector()
+                }
             }
         )
     }
 
-    private fun createChannels() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(
-            CHANNEL_ID, "Wake-word microphone", NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "Visible status while on-device wake-word detection is active." })
-        manager.createNotificationChannel(NotificationChannel(
-            ALERT_CHANNEL_ID, "Wake-word detected", NotificationManager.IMPORTANCE_DEFAULT
-        ).apply { description = "Tap after local wake-word detection to speak a command." })
+    private fun processOneCommand() {
+        try {
+            speakReply(if (language.startsWith("te")) "చెప్పండి, వింటున్నాను." else "Yes, I'm listening.")
+            val transcript = captureAndTranscribe()
+            if (transcript.isBlank()) {
+                speakReply(if (language.startsWith("te")) "మీ మాటలు వినిపించలేదు. మళ్లీ చెప్పండి." else "I didn't catch that. Please say it again.")
+            } else {
+                memory?.add("user", transcript)
+                updateNotification("Heard: ${transcript.take(70)} · preparing a local response")
+                val reply = handleVoiceCommand(transcript)
+                memory?.add("assistant", reply)
+                speakReply(reply)
+            }
+        } catch (t: Throwable) {
+            val message = t.message ?: t.javaClass.simpleName
+            updateNotification("Voice command error: $message · returning to wake word")
+            try { speakReply(if (language.startsWith("te")) "క్షమించండి, ఆ command అర్థం కాలేదు." else "Sorry, I couldn't process that command.") } catch (_: Exception) { }
+        } finally {
+            commandInProgress = false
+            if (active && !stopped.get()) {
+                updateNotification("Hands-free active · waiting for wake word")
+                restartWakeDetector()
+            }
+        }
     }
 
-    private fun listeningNotification(): Notification {
+    private fun captureAndTranscribe(): String {
+        val rate = 16000
+        val minBytes = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        require(minBytes > 0) { "Microphone buffer unavailable" }
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBytes * 2, rate * 2)
+        )
+        try {
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be initialized" }
+            val samples = ArrayList<Float>(rate * 8)
+            val buffer = ShortArray(2048)
+            var voiced = false
+            var silence = 0
+            var total = 0
+            recorder.startRecording()
+            while (active && !stopped.get() && total < rate * 15) {
+                val count = recorder.read(buffer, 0, buffer.size)
+                if (count <= 0) continue
+                var energy = 0.0
+                for (i in 0 until count) {
+                    val sample = buffer[i] / 32768.0f
+                    samples.add(sample)
+                    energy += sample * sample
+                }
+                total += count
+                val rms = kotlin.math.sqrt(energy / count).toFloat()
+                if (rms > 0.012f) { voiced = true; silence = 0 }
+                else if (voiced) silence += count
+                if (voiced && silence >= rate * 1.1) break
+            }
+            if (!voiced || samples.isEmpty()) return ""
+            updateNotification("Transcribing your command locally")
+            return asr?.transcribe(samples.toFloatArray(), rate).orEmpty().trim()
+        } finally {
+            try { recorder.stop() } catch (_: Exception) { }
+            recorder.release()
+        }
+    }
+
+    private fun handleVoiceCommand(raw: String): String {
+        val text = raw.trim()
+        val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
+            active = false
+            getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            stopSelf()
+            return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
+        }
+        if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత")) {
+            val now = java.time.LocalDateTime.now()
+            return if (language.startsWith("te")) "ఇప్పుడు సమయం ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}." else "The time is ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}."
+        }
+        if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి")) {
+            val battery = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val percent = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            return if (language.startsWith("te")) "మీ ఫోన్ battery ${percent} శాతం ఉంది." else "Your phone battery is at ${percent} percent."
+        }
+        val action = DeviceActionRouter.create(this, text)
+        if (action != null) {
+            try {
+                action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(action.intent)
+                return action.reply
+            } catch (_: Throwable) {
+                return if (language.startsWith("te")) "ఈ action పూర్తి చేయడానికి ఫోన్ unlock చేసి assistant‌ను తెరవండి." else "Please unlock your phone and open the assistant to complete that action."
+            }
+        }
+        val localBrain = brain
+        if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
+            val context = memory?.recent(12).orEmpty().dropLast(1)
+                .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            return try { runBlocking { localBrain.reply(text, context, "") } }
+            catch (t: Throwable) {
+                if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
+            }
+        }
+        return if (language.startsWith("te")) {
+            "మీ command గుర్తించాను: $text. పూర్తి conversational సమాధానాల కోసం local AI model‌ను import చేయాలి."
+        } else {
+            "I recognized: $text. Import a local AI model to enable full offline conversational replies."
+        }
+    }
+
+    private fun speakReply(text: String) {
+        if (text.isBlank() || stopped.get()) return
+        val localTts = tts
+        if (localTts?.isReady == true) {
+            localTts.speak(text)
+            return
+        }
+        val latch = CountDownLatch(1)
+        var initStatus = TextToSpeech.ERROR
+        val engine = TextToSpeech(this) { result -> initStatus = result; latch.countDown() }
+        androidTts = engine
+        if (!latch.await(12, TimeUnit.SECONDS) || initStatus != TextToSpeech.SUCCESS) {
+            engine.shutdown()
+            throw IllegalStateException("No speech engine is ready")
+        }
+        val wanted = if (language.startsWith("te")) "te" else "en"
+        engine.setLanguage(Locale.forLanguageTag(language))
+        val voice = engine.voices?.firstOrNull { it.locale.language == wanted && !it.isNetworkConnectionRequired }
+        if (voice == null) {
+            engine.shutdown()
+            androidTts = null
+            throw IllegalStateException("No offline ${wanted} voice installed. Import a local VITS voice model.")
+        }
+        engine.voice = voice
+        val spoken = CountDownLatch(1)
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { spoken.countDown() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { spoken.countDown() }
+            override fun onError(utteranceId: String?, errorCode: Int) { spoken.countDown() }
+        })
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anji_handsfree_reply")
+        spoken.await(90, TimeUnit.SECONDS)
+        engine.shutdown()
+        androidTts = null
+    }
+
+    private fun restartWakeDetector() {
+        detector?.close()
+        detector = null
+        if (active && !stopped.get()) startWakeDetector()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Hands-free microphone", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows when Anji Assistant is actively listening for its wake word and voice commands."
+            }
+        )
+    }
+
+    private fun listeningNotification(message: String): Notification {
         val stopIntent = PendingIntent.getService(
             this, 4103, Intent(this, WakeWordForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Anji Assistant is listening")
-            .setContentText("On-device wake-word detection is active. Tap Stop to turn off the microphone listener.")
+            .setContentTitle("Anji Assistant · Hands-free")
+            .setContentText(message)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(android.R.drawable.ic_media_pause, "Stop listening", stopIntent)
             .build()
     }
 
-    private fun postDetectedNotification() {
-        val openIntent = Intent(this, MainActivity::class.java).apply {
-            action = ACTION_WAKE_DETECTED
-            flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-        }
-        val contentIntent = PendingIntent.getActivity(
-            this, 4104, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        val notification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Anji Assistant heard “Hello”")
-            .setContentText("Tap to open the assistant and speak your command.")
-            .setAutoCancel(true)
-            .setContentIntent(contentIntent)
-            .build()
-        getSystemService(NotificationManager::class.java).notify(DETECTED_NOTIFICATION_ID, notification)
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(LISTENING_NOTIFICATION_ID, listeningNotification(message))
     }
 
     override fun onDestroy() {
+        active = false
+        stopped.set(true)
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-        detector?.close()
-        detector = null
+        detector?.close(); detector = null
+        try { asr?.close() } catch (_: Exception) { }; asr = null
+        try { tts?.close() } catch (_: Exception) { }; tts = null
+        try { brain?.close() } catch (_: Exception) { }; brain = null
+        try { memory?.close() } catch (_: Exception) { }; memory = null
+        try { androidTts?.shutdown() } catch (_: Exception) { }; androidTts = null
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
         else @Suppress("DEPRECATION") stopForeground(true)
         super.onDestroy()
