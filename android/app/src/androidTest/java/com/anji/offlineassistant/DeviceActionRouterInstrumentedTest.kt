@@ -27,7 +27,8 @@ class DeviceActionRouterInstrumentedTest {
         val action = DeviceActionRouter.create(context, "call +91 98765 43210")
         assertNotNull(action)
         assertEquals(Intent.ACTION_DIAL, action!!.intent.action)
-        assertEquals("tel:+919876543210", action.intent.dataString)
+        assertEquals("tel", action.intent.data?.scheme)
+        assertEquals("+919876543210", action.intent.data?.schemeSpecificPart)
         assertTrue(action.reply.contains("yourself"))
     }
 
@@ -64,6 +65,7 @@ class DeviceActionRouterInstrumentedTest {
         assertNull(DeviceActionRouter.create(context, "delete all my files"))
         assertNull(DeviceActionRouter.create(context, "send money to 9876543210"))
     }
+
     @Test
     fun contactNameCallOpensPhoneContactPickerWithoutDirectCalling() {
         val action = DeviceActionRouter.create(context, "call to home")
@@ -79,5 +81,4 @@ class DeviceActionRouterInstrumentedTest {
         assertNotNull(action)
         assertEquals(Intent.ACTION_PICK, action!!.intent.action)
     }
-
 }
