@@ -1183,7 +1183,7 @@ No account is created, so account deletion is not applicable. This notice descri
     override fun onResume() {
         super.onResume()
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
-        wakeButton?.text = if (wakeWordActive) "Wake: On" else "Wake: Off"
+        wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
     }
 
     override fun onNewIntent(intent: Intent) {
