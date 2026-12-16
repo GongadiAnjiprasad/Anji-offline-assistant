@@ -20,6 +20,8 @@ android {
 
 dependencies {
     // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
+    // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
+    implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")
