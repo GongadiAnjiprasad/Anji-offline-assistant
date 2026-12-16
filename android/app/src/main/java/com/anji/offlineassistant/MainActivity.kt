@@ -185,6 +185,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         layout.addView(run)
         layout.addView(listen)
         layout.addView(output)
+        status.text = if (isTelugu()) "భాష: తెలుగు (భారతదేశం)" else "Language: English (India)"
         val scroll = ScrollView(this).apply { isFillViewport = true; addView(layout) }
         setContentView(scroll)
     }
