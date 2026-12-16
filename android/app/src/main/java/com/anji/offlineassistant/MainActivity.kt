@@ -43,7 +43,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val note = Regex("^(remember|gurthupettuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "").orEmpty()
-            val updated = (old + "\\n" + note.groupValues[2]).trim()
+            val updated = (old + "\n" + note.groupValues[2]).trim()
             prefs.edit().putString("notes", updated).apply()
             return if (isTelugu()) "ఈ ఫోన్‌లో భద్రపరిచాను." else "Saved on this phone."
         }
@@ -81,7 +81,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handle(text: String) {
         val reply = respond(text)
-        output.text = if (isTelugu()) "మీరు: $text\\nసహాయకుడు: $reply" else "You: $text\\nAssistant: $reply"
+        output.text = if (isTelugu()) "మీరు: $text\nసహాయకుడు: $reply" else "You: $text\nAssistant: $reply"
         speakOffline(reply)
     }
 
