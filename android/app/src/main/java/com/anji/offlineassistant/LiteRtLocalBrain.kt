@@ -58,13 +58,7 @@ class LiteRtLocalBrain : LocalBrain {
                 conversation = modelEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
-                            "You are Hello, a friendly, respectful offline personal assistant. " +
-                            "Understand Telugu, English and naturally mixed Tenglish. Reply in the " +
-                            "user's language and script style. Be conversational, situation-aware, " +
-                            "warm and occasionally playful; use light jokes only when appropriate. " +
-                            "Never claim to have real human feelings or to have performed an action " +
-                            "unless it actually happened. Ask concise clarifying questions when needed. " +
-                            "Protect privacy and request confirmation before sensitive phone actions."
+                            AssistantIdentity.personaInstructions("auto")
                         )
                     )
                 )
