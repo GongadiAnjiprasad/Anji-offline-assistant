@@ -8,9 +8,28 @@ import android.service.notification.StatusBarNotification
  * it never forwards notification content to the model or sends replies.
  */
 class NotificationInboxService : NotificationListenerService() {
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        sbn?.let { NotificationReplyBridge.clear(it.key) }
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val item = sbn ?: return
         if (item.packageName == packageName) return
+        val replyAction = item.notification.actions.orEmpty().firstOrNull { action ->
+            action.actionIntent != null && action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
+        }
+        val remoteInputs = replyAction?.remoteInputs.orEmpty().filter { it.allowFreeFormInput }.toTypedArray()
+        if (replyAction != null && remoteInputs.isNotEmpty()) {
+            NotificationReplyBridge.update(
+                NotificationReplyBridge.Target(
+                    notificationKey = item.key,
+                    packageName = item.packageName,
+                    title = item.notification.extras.getCharSequence("android.title")?.toString().orEmpty().take(160),
+                    pendingIntent = replyAction.actionIntent,
+                    remoteInputs = remoteInputs
+                )
+            )
+        }
         val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
         if (!prefs.getBoolean("capture_enabled", true)) return
         val extras = item.notification.extras
