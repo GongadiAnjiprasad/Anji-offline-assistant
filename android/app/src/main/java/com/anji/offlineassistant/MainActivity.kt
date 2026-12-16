@@ -229,7 +229,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showVoiceDisclosure() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Voice input privacy")
-            .setMessage("Voice starts only after you tap Continue. The app requests Android's on-device speech recognition service for transcription and does not save raw audio itself. The installed Android/OEM speech service is a separate system component; its own privacy terms and device configuration may also apply. You can use typed chat without microphone permission.")
+            .setMessage("Voice starts only after you tap Continue. If you import a Sherpa model, transcription runs inside this app on this phone; otherwise the app requests Android's on-device speech service. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Import Sherpa model") { _, _ -> chooseSherpaModelFolder() }
             .setPositiveButton("Continue") { _, _ -> startListening() }
