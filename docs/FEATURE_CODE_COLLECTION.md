@@ -193,3 +193,18 @@ A Telugu neural TTS engine and model are now identified with explicit app-code a
 ### Platform constraint recorded for wake-word implementation
 
 Android's official foreground-service rules are a hard requirement, not an implementation preference. Apps targeting Android 12+ generally cannot start a foreground service from the background; Android 14+ checks microphone while-in-use permission when creating a microphone foreground service. The wake-word service must therefore be started through a user-visible, permission-granted flow while the app is eligible, show its persistent notification, and handle OS/OEM stops. It must not promise an invisible, unrestricted always-on listener.
+
+
+14. **NekoSpeak** — https://github.com/siva-sub/NekoSpeak
+   - Inspected IndicTinyEngine.kt, IndicCatalog.kt, ModelArtifacts.kt, README and the Telugu model notice file.
+   - Actual Android ONNX implementation supports Indic Tiny model IDs for configured languages, including Telugu; model bank assets are separately downloaded and SHA-pinned. Engine uses native-script text, Matcha flow decoder and Vocos vocoder at 24 kHz.
+   - Catalog metadata states ~91 MB, two voices, CC BY 4.0 for the Indic Tiny model bank and MIT for Vocos; Telugu-specific Rasa/LIMMITS attribution must be preserved. The model weights are not bundled and are not covered by the app's source-code licence.
+   - Decision: promising Telugu offline TTS candidate. Need inspect the exact Telugu model notice, verify the pinned Telugu bank entry and upstream terms, inspect NekoSpeak root source licence and transitive ONNX/JTransforms dependencies, then benchmark on the target Android phone. Do not copy the full app; isolate engine/catalog only if licence and ABI compatibility are confirmed.
+
+15. **OnDeviceLLMExamples** — https://github.com/shubhamkislay/OnDeviceLLMExamples
+   - Inspected repository tree and README; no root LICENSE was found in the checked path and the candidate embedding source path was not present.
+   - Decision: reference only; not a source donor without a clear licence. Continue searching for a permissively licensed offline embedding model/runtime suitable for Android.
+
+### Updated Telugu voice status
+- Telugu neural TTS is no longer an entirely unknown area: NekoSpeak exposes an actual Indic Tiny ONNX engine and catalog entry for Telugu. However, model terms, exact Telugu model notice, source licence, dependencies and phone performance are still being checked; it is not yet approved for integration.
+- Telugu ASR candidate from the MIT-licensed offline-telugu-asr-android project remains separate; the gated model terms and 2.5 GB preparation requirement remain a blocker to treating it as ready-to-ship.
