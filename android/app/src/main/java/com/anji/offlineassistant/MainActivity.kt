@@ -141,6 +141,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
 
+        if (normalized in setOf("enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్")) {
+            return try {
+                startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                if (isTelugu()) "Settings లో Hello Notification Access enable చేయండి." else "Enable Hello under Notification Access in Settings."
+            } catch (_: Exception) {
+                if (isTelugu()) "Notification Access Settings తెరవలేకపోయాను." else "Could not open Notification Access settings."
+            }
+        }
+
         if (normalized in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు")) {
             val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
             val title = p.getString("latest_title", "").orEmpty()
