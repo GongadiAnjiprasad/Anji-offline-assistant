@@ -85,6 +85,27 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         }
     }
 
+    /** A process death must not leave a task permanently RUNNING. */
+    fun recoverInterruptedTasks(): Int {
+        val values = ContentValues().apply {
+            put("state", State.FAILED.name)
+            put("last_error", "Interrupted before completion; review before retry.")
+            put("updated_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update("agent_tasks", values, "state=?", arrayOf(State.RUNNING.name))
+    }
+
+    /** Explicit, bounded retry. Reminder creation is idempotent by task ID. */
+    fun retry(id: Long): Boolean {
+        val values = ContentValues().apply {
+            put("state", State.QUEUED.name)
+            putNull("last_error")
+            put("updated_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update("agent_tasks", values, "id=? AND state=? AND attempts<?",
+            arrayOf(id.toString(), State.FAILED.name, MAX_ATTEMPTS.toString())) == 1
+    }
+
     fun finish(id: Long, success: Boolean, error: String? = null) {
         val values = ContentValues().apply {
             put("state", if (success) State.SUCCEEDED.name else State.FAILED.name)
@@ -133,6 +154,7 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
 
     companion object {
         const val ACTION_CREATE_REMINDER = "CREATE_REMINDER"
+        const val MAX_ATTEMPTS = 3
     }
 }
 
@@ -176,7 +198,7 @@ class AutomationAgent(private val context: Context) {
                 require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
                 require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
                 ReminderStore(context).use { reminders ->
-                    val id = reminders.add(text, triggerAt)
+                    val id = reminders.addForAgent(text, triggerAt, task.id)
                     val reminder = reminders.active().first { it.id == id }
                     ReminderScheduler.schedule(context, reminder)
                 }
