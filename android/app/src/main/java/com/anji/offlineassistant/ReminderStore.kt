@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Local-only persistent reminder records. */
-class ReminderStore(context: Context) : SQLiteOpenHelper(context, "reminders.db", null, 1) {
+class ReminderStore(context: Context, databaseName: String = "reminders.db") : SQLiteOpenHelper(context, databaseName, null, 1) {
     data class Reminder(val id: Long, val text: String, val triggerAt: Long, val enabled: Boolean)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, trigger_at INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1)")
