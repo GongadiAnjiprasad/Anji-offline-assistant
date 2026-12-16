@@ -2,6 +2,7 @@ package com.anji.offlineassistant
 
 import android.Manifest
 import android.app.Activity
+import androidx.documentfile.provider.DocumentFile
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -230,8 +231,61 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setTitle("Voice input privacy")
             .setMessage("Voice starts only after you tap Continue. The app requests Android's on-device speech recognition service for transcription and does not save raw audio itself. The installed Android/OEM speech service is a separate system component; its own privacy terms and device configuration may also apply. You can use typed chat without microphone permission.")
             .setNegativeButton("Cancel", null)
+            .setNeutralButton("Import Sherpa model") { _, _ -> chooseSherpaModelFolder() }
             .setPositiveButton("Continue") { _, _ -> startListening() }
             .show()
+    }
+
+    private fun chooseSherpaModelFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 42)
+    }
+
+    private fun importSherpaModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline model into private app storage…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                fun choose(prefix: String): DocumentFile = files
+                    .filter { it.name?.lowercase(Locale.ROOT)?.contains(prefix) == true && it.name?.endsWith(".onnx", true) == true }
+                    .sortedBy { if (it.name?.contains("int8", true) == true) 0 else 1 }
+                    .firstOrNull() ?: throw IllegalArgumentException("Missing $prefix ONNX file")
+                val encoder = choose("encoder")
+                val decoder = choose("decoder")
+                val tokens = files.firstOrNull { it.name?.endsWith("tokens.txt", true) == true }
+                    ?: throw IllegalArgumentException("Missing tokens.txt")
+                val target = java.io.File(filesDir, "speech-models/whisper-multilingual")
+                target.mkdirs()
+                fun copy(source: DocumentFile, name: String) {
+                    val inputStream = contentResolver.openInputStream(source.uri)
+                        ?: throw IllegalStateException("Cannot read ${source.name}")
+                    inputStream.use { input ->
+                        java.io.FileOutputStream(java.io.File(target, name)).use { output -> input.copyTo(output) }
+                    }
+                }
+                copy(encoder, "encoder.onnx")
+                copy(decoder, "decoder.onnx")
+                copy(tokens, "tokens.txt")
+                runOnUiThread {
+                    status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    status.text = "Model import failed: ${error.message ?: "check selected folder"}"
+                }
+            }
+        }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42 && resultCode == RESULT_OK) {
+            data?.data?.let { importSherpaModel(it) }
+        }
     }
 
     private fun showPrivacyDialog() {
@@ -481,7 +535,7 @@ No account is created, so account deletion is not applicable. This notice descri
     override fun onDestroy() {
         sherpaRecording = false
         recognizer?.destroy()
-        if (this::class.java != null) { try { sherpaAsr.close() } catch (_: Exception) {} }
+        try { sherpaAsr.close() } catch (_: Exception) {}
         tts?.stop()
         tts?.shutdown()
         if (::memory.isInitialized) memory.close()
