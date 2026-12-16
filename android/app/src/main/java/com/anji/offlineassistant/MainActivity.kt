@@ -125,11 +125,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val amount = reminderMatch.groupValues[1].toLongOrNull() ?: 0L
             val unit = reminderMatch.groupValues[2].lowercase(Locale.ROOT)
             val task = reminderMatch.groupValues[3].trim()
-            val multiplier = if (unit.startsWith("h")) 60_000L else 60_000L
+            val multiplier = 60_000L
             val duration = amount * multiplier * if (unit.startsWith("h")) 60L else 1L
             if (amount <= 0 || task.isBlank() || duration > 30L * 24 * 60 * 60 * 1000)
                 return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
             return try {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
                 val store = ReminderStore(this)
                 val id = store.add(task, System.currentTimeMillis() + duration)
                 val reminder = store.active().first { it.id == id }
@@ -317,7 +318,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి",
             "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
             "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు"
-        ) || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+        ) || Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
             listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
     }
 
