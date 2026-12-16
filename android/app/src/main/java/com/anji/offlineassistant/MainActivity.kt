@@ -50,6 +50,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var conversationScroll: ScrollView
     private var recognizer: SpeechRecognizer? = null
     private val sherpaAsr by lazy { SherpaOfflineAsr(this) }
+    private val sherpaTts by lazy { SherpaOfflineTts() }
     @Volatile private var sherpaRecording = false
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
@@ -134,7 +135,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun respond(raw: String): String {
         val text = raw.trim()
-        val normalized = text.lowercase(Locale.ROOT)
+        val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
 
         if (normalized in setOf("browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు")) {
@@ -490,7 +491,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun isBuiltInCommand(text: String): Boolean {
-        val value = text.trim().lowercase(Locale.ROOT)
+        val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         return value in setOf(
             "browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు", "list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు", "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
             "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
@@ -549,16 +550,78 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakOffline(text: String) {
+        if (sherpaTts.isReady) {
+            activityScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { sherpaTts.speak(text) }
+                } catch (t: Throwable) {
+                    status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}. Trying installed Android offline voice."
+                    speakWithAndroidOfflineVoice(text)
+                }
+            }
+            return
+        }
+        speakWithAndroidOfflineVoice(text)
+    }
+
+    private fun speakWithAndroidOfflineVoice(text: String) {
         val engine = tts ?: return
         val wantedLanguage = if (isTelugu()) "te" else "en"
         engine.setLanguage(Locale.forLanguageTag(selectedLanguage))
         val voice: Voice? = engine.voices?.firstOrNull { it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired }
         if (voice == null) {
-            status.text = if (isTelugu()) "ఆఫ్‌లైన్ తెలుగు వాయిస్ లేదు; text mode active." else "Offline voice unavailable; text mode active."
+            status.text = if (isTelugu()) "ఆఫ్‌లైన్ తెలుగు వాయిస్ లేదు; text mode active. Import a compatible Sherpa VITS voice folder to enable local neural TTS." else "Offline voice unavailable; text mode active. Import a compatible Sherpa VITS voice folder for local neural TTS."
             return
         }
         engine.voice = voice
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
+    }
+
+    private fun chooseSherpaTtsFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 47)
+    }
+
+    private fun importSherpaTtsModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline speech-output model…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                val model = files.filter { it.name?.endsWith(".onnx", true) == true }
+                    .maxByOrNull { it.length() }
+                    ?: throw IllegalArgumentException("Folder must contain a VITS .onnx model.")
+                val tokens = files.firstOrNull { it.name.equals("tokens.txt", true) }
+                    ?: throw IllegalArgumentException("Folder must contain tokens.txt.")
+                val lexicon = files.firstOrNull { it.name.equals("lexicon.txt", true) }
+                val target = File(filesDir, "speech-models/tts-vits")
+                target.deleteRecursively()
+                target.mkdirs()
+                fun copy(source: DocumentFile) {
+                    val name = source.name ?: throw IllegalArgumentException("A model file has no name.")
+                    contentResolver.openInputStream(source.uri).use { input ->
+                        requireNotNull(input) { "Cannot read $name" }
+                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                }
+                copy(model)
+                copy(tokens)
+                lexicon?.let { copy(it) }
+                runOnUiThread {
+                    try {
+                        sherpaTts.initialize(target)
+                        status.text = "Sherpa offline TTS model loaded. Speech is generated locally."
+                    } catch (t: Throwable) {
+                        status.text = "TTS model could not be loaded: ${t.message ?: t.javaClass.simpleName}"
+                    }
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { status.text = "TTS import failed: ${t.message ?: t.javaClass.simpleName}" }
+            }
+        }.start()
     }
 
     private fun showVoiceDisclosure() {
@@ -626,6 +689,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == 44 && resultCode == RESULT_OK) {
             data?.data?.let { importWakeWordModel(it) }
+        }
+        if (requestCode == 47 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                importSherpaTtsModel(uri)
+            }
         }
         if (requestCode == 46 && resultCode == RESULT_OK) {
             val treeUri = data?.data
@@ -982,7 +1051,10 @@ No account is created, so account deletion is not applicable. This notice descri
         val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val wake = makeButton("Wake: Off")
         wake.setOnClickListener { toggleWakeWord(wake) }
-        wakeRow.addView(wake, LinearLayout.LayoutParams(-1, -2))
+        val ttsModelButton = makeButton("TTS Model")
+        ttsModelButton.setOnClickListener { chooseSherpaTtsFolder() }
+        wakeRow.addView(wake, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+        wakeRow.addView(ttsModelButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
         root.addView(wakeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
             id = R.id.privacy_button
@@ -1015,6 +1087,7 @@ No account is created, so account deletion is not applicable. This notice descri
         wakeWordDetector = null
         recognizer?.destroy()
         try { sherpaAsr.close() } catch (_: Exception) {}
+        try { sherpaTts.close() } catch (_: Exception) {}
         tts?.stop()
         tts?.shutdown()
         if (::memory.isInitialized) memory.close()
