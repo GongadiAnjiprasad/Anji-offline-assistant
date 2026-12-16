@@ -818,6 +818,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
                     }
                 }
+                val configuredKeywords = File(target, "keywords.txt").readText()
+                require(configuredKeywords.lineSequence().any {
+                    it.substringAfterLast('@', "").trim().equals("HEY_MITRA", ignoreCase = true)
+                }) {
+                    "This model is not configured for Hey Mitra. Regenerate keywords.txt from this model's bpe.model and tokens.txt with the HEY_MITRA tag, then import it again."
+                }
                 runOnUiThread {
                     wakeWordDetector?.close()
                     wakeWordDetector = SherpaWakeWordDetector(target)
