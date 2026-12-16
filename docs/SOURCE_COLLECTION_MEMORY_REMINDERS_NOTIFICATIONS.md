@@ -147,3 +147,38 @@ Compatibility warning: this upstream memory module declares minSdk 35 and uses n
 - Still not fully closed: Jandal Room entities/DAOs and database migrations for every memory type; vector-store native C/C++ and CMake build closure; embedding model/runtime assets and licence; all reminder receiver dependencies and manifest wiring; NO RADAR notification domain models, listener/reader dependencies, all notification action model types and complete Gradle dependency graph; OAssist MemoryStore tests and complete licence/dependency audit.
 - The upstream dependency closure is not compatible as a whole with Hello's current minSdk 26. The Jandal memory module's version catalog sets minSdk 35; OAssist app minSdk is 31. Selective adaptation is required.
 - Therefore the three-feature collection is **substantially advanced but not complete**. No percentage is asserted. No app integration, merge to main, APK build or release has been performed.
+
+
+## Accelerated source collection — additional verified files (2026-12-16)
+
+Fetched directly from the upstream default branches; blob SHAs are recorded for reproducibility.
+
+### Jandal AI — memory schema, persistence and clock scheduling
+| Path | Blob SHA | Role |
+|---|---|---|
+| `core/memory/src/main/java/com/kernel/ai/core/memory/KernelDatabase.kt` | `268f51c400a6316baf04b1dd7d4d48f4453ce3f4` | Room database registration and migration chain; imports a broad app-wide set of DAOs/entities, so only memory/clock subset is relevant. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/dao/MessageDao.kt` | `0fa1846b2dbd4b199847518b2312e76836c73ade` | Conversation message persistence and retrieval for embedding/indexing. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/dao/EpisodicMemoryDao.kt` | `f1f8ac62fa113269fab8e16315aa7818302f524f` | Episodic-memory CRUD, counts, access tracking and retention/pruning queries. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/dao/CoreMemoryDao.kt` | `f321f8b634cd072bab4b281f3ce5d4dd7c89eacd` | Core facts CRUD, access tracking and bounded-memory pruning. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/dao/MessageEmbeddingDao.kt` | `44c3d90a80656e55c1a13a9559e8844634bc3333` | Message-to-vector row mapping and indexed-conversation queries. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/entity/MessageEntity.kt` | `7a3be09d6cb0f4d7d9e3a824ba4cbfeef72ae017` | Message entity schema with conversation foreign key. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/entity/EpisodicMemoryEntity.kt` | `9dbedf8cdd696cfcd6634eada8530d4eee0bbca2` | Episodic memory schema, timestamps and access counters. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/entity/CoreMemoryEntity.kt` | `1483eae5dfcc365c35ee8d574c22f5e743652038` | Core fact schema, categories and structured metadata fields. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/entity/MessageEmbeddingEntity.kt` | `343653e486049796d2944175f5ccc45392f1184b` | Message embedding index metadata and foreign-key relation. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/clock/ClockRepositoryImpl.kt` | `f1311aa31c23e55cfd3712143162053932ff88e1` | Alarm/timer repository scheduling and persistence orchestration. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/clock/ClockScheduler.kt` | `e757bdb778c2f21da21617a771a03b7b76969827` | Platform scheduling interface and scheduling-result contract. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/clock/ClockModels.kt` | `4ec9e946bbdc9193ce11fd8a150bae1b4e6c66d9` | Alarm/timer event, repeat-rule and scheduling model types. |
+| `core/memory/src/test/java/com/kernel/ai/core/memory/clock/ClockRepositorySchedulingTest.kt` | `9204924cefbde6b9c44b516ad3c7ccdb69f0f9a9` | Scheduler/repository behavior tests, including failure and cancellation paths. |
+
+### NO RADAR — notification service and reader
+- Re-fetched `NRNotificationListener.kt` — SHA `e8c35e64b1d6d198d5c9fe935d4852f690d6907f`.
+- Re-fetched `NRNotificationReader.kt` — SHA `b26b45d97fafc7e1e9e0d7538e76823efc99ab99`.
+- The reader depends on domain types `NRNotificationSnapshot`, `NRNotificationReplyAction` and `NRNotificationTimestampSource`; those exact definitions and the full listener graph remain to be fetched. A guessed Gradle path returned 404 and is not counted as collected.
+
+### OAssist — test-path check
+- The guessed path `core/data/src/test/kotlin/ru/outsideproarts/oassist/core/data/memory/MemoryStoreTest.kt` returned GitHub 404. No test file is counted as fetched; locate the actual test path from the upstream tree before claiming test coverage.
+
+### Current assessment after this batch
+- Newly verified: the principal Jandal memory DAO/entity set, database registration, clock models/repository/scheduler interface and scheduling test; NO RADAR listener/reader; OAssist memory-store source re-confirmed.
+- Still open: exact migration chain and full memory database schema closure; sqlite-vec native C/C++ and CMake sources; embedding engine/model dependencies and licence; alarm receiver's repository/notification/boot dependencies; NO RADAR domain data classes, listener collaborators and Gradle dependency graph; OAssist atomic-write helper and actual tests; complete licence/attribution audit.
+- This remains source collection, not integration. No app code, main branch, release or APK was changed.
