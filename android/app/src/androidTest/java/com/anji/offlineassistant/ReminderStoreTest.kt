@@ -1,0 +1,47 @@
+package com.anji.offlineassistant
+
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class ReminderStoreTest {
+    @Test
+    fun reminderPersistsAndCanBeCompletedOrDeleted() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_test_\${System.nanoTime()}.db"
+        val store = ReminderStore(context, dbName)
+        try {
+            val id = store.add("Call Pavan", System.currentTimeMillis() + 60_000L)
+            assertTrue(store.active().size == 1)
+            assertTrue(store.active().first().text == "Call Pavan")
+            store.complete(id)
+            assertTrue(store.active().isEmpty())
+            val second = store.add("Buy milk", System.currentTimeMillis() + 120_000L)
+            assertTrue(store.active().size == 1)
+            store.delete(second)
+            assertTrue(store.active().isEmpty())
+        } finally {
+            store.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun pastDueReminderIsRejected() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_invalid_\${System.nanoTime()}.db"
+        val store = ReminderStore(context, dbName)
+        try {
+            var rejected = false
+            try { store.add("Past", System.currentTimeMillis() - 1_000L) }
+            catch (_: IllegalArgumentException) { rejected = true }
+            assertTrue(rejected)
+        } finally {
+            store.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+}

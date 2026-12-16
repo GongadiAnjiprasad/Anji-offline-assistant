@@ -3,6 +3,8 @@ package com.anji.offlineassistant
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
@@ -52,11 +54,11 @@ class MainActivityInstrumentedTest {
 
             input.setText("జ్ఞాపకాలు తొలగించు")
             run.performClick()
-            assertTrue(output.text.toString().contains("జ్ఞాపకాలను తొలగించాను."))
+            assertTrue(output.text.toString().contains("Local memories and conversation history cleared.") ||
+                output.text.toString().contains("ఈ పరికరంలోని జ్ఞాపకాలు"))
         }
         scenario.close()
     }
-
 
     @Test
     fun offlineUtilityCommandsReturnLocalDeviceInformation() {
@@ -78,20 +80,18 @@ class MainActivityInstrumentedTest {
 
             input.setText("battery status")
             run.performClick()
-            assertTrue(
-                output.text.toString().contains("Battery is at") ||
-                    output.text.toString().contains("Battery information is unavailable.")
-            )
+            assertTrue(output.text.toString().contains("Battery is at") ||
+                output.text.toString().contains("Battery information is unavailable."))
 
             input.setText("help")
             run.performClick()
-            assertTrue(output.text.toString().contains("battery status"))
+            assertTrue(output.text.toString().contains("search memory"))
         }
         scenario.close()
     }
 
     @Test
-    fun unsupportedCommandsAreSafelyRejected() {
+    fun unsupportedCommandsAreSafelyHandledAndConversationIsRetained() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
@@ -102,11 +102,11 @@ class MainActivityInstrumentedTest {
 
             input.setText("delete all my phone files")
             run.performClick()
-            assertTrue(output.text.toString().contains("I don't have that local command yet."))
+            assertTrue(output.text.toString().contains("I've kept this message in local conversation history."))
 
             input.setText("show memories")
             run.performClick()
-            assertTrue(output.text.toString().contains("No saved notes yet."))
+            assertTrue(output.text.toString().contains("delete all my phone files"))
         }
         scenario.close()
     }
@@ -138,4 +138,55 @@ class MainActivityInstrumentedTest {
         }
         scenario.close()
     }
+
+    @Test
+    fun sqliteMemoryPersistsAndRetrievesTopicAfterReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val memory = ConversationMemory(context)
+        memory.clear()
+        memory.add("user", "We planned an offline Telugu assistant with private local memory.")
+        memory.add("assistant", "The conversation stays on this device.")
+        val matches = memory.search("offline Telugu assistant", 10)
+        assertTrue(matches.any { it.text.contains("offline Telugu assistant") })
+        memory.close()
+
+        val reopened = ConversationMemory(context)
+        assertTrue(reopened.count() >= 2)
+        assertTrue(reopened.search("Telugu assistant", 10).isNotEmpty())
+        reopened.clear()
+        assertTrue(reopened.count() == 0)
+        reopened.close()
+    }
+
+    @Test
+    fun privacyControlsAreAvailableWithoutMicrophonePermission() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            val privacy = activity.findViewById<TextView>(R.id.privacy_button)
+            assertTrue(privacy != null)
+            privacy.performClick()
+        }
+        scenario.close()
+    }
+
+    @Test
+    fun clearingConversationRemovesEveryStoredMessage() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.findViewById<Button>(R.id.english_button).performClick()
+            val input = activity.findViewById<EditText>(R.id.command_input)
+            val run = activity.findViewById<Button>(R.id.run_command)
+            input.setText("remember temporary note")
+            run.performClick()
+            input.setText("clear memories")
+            run.performClick()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val memory = ConversationMemory(context)
+            assertTrue(memory.count() == 0)
+            assertTrue(activity.findViewById<TextView>(R.id.command_output).text.toString().contains("cleared"))
+            memory.close()
+        }
+        scenario.close()
+    }
+
 }

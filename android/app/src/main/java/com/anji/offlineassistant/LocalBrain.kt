@@ -1,0 +1,37 @@
+package com.anji.offlineassistant
+
+import java.io.File
+
+/**
+ * Stable boundary between the chat UI and an on-device language model.
+ *
+ * The runtime must never silently fall back to a network service. A model is loaded
+ * only from app-private local storage after the user installs a compatible model.
+ * Implementations must release native resources from [close].
+ */
+interface LocalBrain : AutoCloseable {
+    enum class State {
+        NOT_CONFIGURED,
+        MODEL_MISSING,
+        LOADING,
+        READY,
+        GENERATING,
+        ERROR
+    }
+
+    val state: State
+    val lastError: String?
+
+    /** Load an already-installed local model. This must not download anything. */
+    suspend fun initialize(modelDirectory: File)
+
+    /** Generate a reply using only the supplied local conversation context. */
+    suspend fun reply(
+        userMessage: String,
+        recentContext: List<String>,
+        personaInstructions: String
+    ): String
+
+    /** Stop the current generation, if one is running. */
+    fun cancel()
+}

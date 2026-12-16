@@ -1,0 +1,140 @@
+package com.anji.offlineassistant
+
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import com.k2fsa.sherpa.onnx.KeywordSpotter
+import com.k2fsa.sherpa.onnx.KeywordSpotterConfig
+import com.k2fsa.sherpa.onnx.OnlineModelConfig
+import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig
+import com.k2fsa.sherpa.onnx.getFeatureConfig
+import java.io.File
+import kotlin.concurrent.thread
+
+/**
+ * Foreground-only wake-word listener based on sherpa-onnx v2.0.1 KWS Android sample.
+ * It listens only while the user explicitly starts it from the visible app.
+ */
+class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
+    companion object {
+        private const val SAMPLE_RATE = 16000
+        private const val WAKE_PHRASE = "hello"
+        private const val ENCODER = "encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+        private const val DECODER = "decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
+        private const val JOINER = "joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
+    }
+
+    @Volatile private var running = false
+    private var recorder: AudioRecord? = null
+    private var spotter: KeywordSpotter? = null
+    private var stream: com.k2fsa.sherpa.onnx.OnlineStream? = null
+    private var worker: Thread? = null
+
+    val isModelInstalled: Boolean
+        get() = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
+            .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
+
+    @Synchronized
+    fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
+        if (running) return
+        if (!isModelInstalled) {
+            onError("Wake-word model files are incomplete. Import the sherpa-onnx English KWS model folder.")
+            return
+        }
+        val config = KeywordSpotterConfig(
+            featConfig = getFeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
+            modelConfig = OnlineModelConfig(
+                transducer = OnlineTransducerModelConfig(
+                    encoder = File(modelDirectory, ENCODER).absolutePath,
+                    decoder = File(modelDirectory, DECODER).absolutePath,
+                    joiner = File(modelDirectory, JOINER).absolutePath
+                ),
+                tokens = File(modelDirectory, "tokens.txt").absolutePath,
+                numThreads = 2,
+                provider = "cpu",
+                modelType = "zipformer2"
+            ),
+            keywordsFile = File(modelDirectory, "keywords.txt").absolutePath
+        )
+        try {
+            spotter = KeywordSpotter(config = config)
+            stream = spotter!!.createStream(WAKE_PHRASE)
+            val minBytes = AudioRecord.getMinBufferSize(
+                SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+            )
+            require(minBytes > 0) { "Microphone buffer unavailable" }
+            recorder = AudioRecord(
+                MediaRecorder.AudioSource.MIC, SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT,
+                maxOf(minBytes * 2, SAMPLE_RATE / 5 * 2)
+            )
+            require(recorder?.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be initialized" }
+            recorder?.startRecording()
+            running = true
+            worker = thread(name = "HelloWakeWord", start = true) {
+                var detected = false
+                try {
+                    val audio = ShortArray(SAMPLE_RATE / 10)
+                    while (running) {
+                        val count = recorder?.read(audio, 0, audio.size) ?: -1
+                        if (count <= 0) continue
+                        val samples = FloatArray(count) { audio[it] / 32768.0f }
+                        val activeStream = stream ?: break
+                        val activeSpotter = spotter ?: break
+                        activeStream.acceptWaveform(samples, SAMPLE_RATE)
+                        while (activeSpotter.isReady(activeStream)) {
+                            activeSpotter.decode(activeStream)
+                            val keyword = activeSpotter.getResult(activeStream).keyword
+                            if (keyword.isNotBlank()) {
+                                activeSpotter.reset(activeStream)
+                                if (keyword.contains(WAKE_PHRASE, ignoreCase = true)) {
+                                    detected = true
+                                    running = false
+                                    break
+                                }
+                            }
+                        }
+                    }
+                } catch (t: Throwable) {
+                    onError(t.message ?: t.javaClass.simpleName)
+                } finally {
+                    releaseAudio()
+                    if (detected) onWakeWord()
+                }
+            }
+        } catch (t: Throwable) {
+            running = false
+            releaseAll()
+            onError(t.message ?: t.javaClass.simpleName)
+        }
+    }
+
+    @Synchronized
+    fun stop() {
+        running = false
+        releaseAudio()
+        try { worker?.join(700) } catch (_: InterruptedException) { }
+        worker = null
+        releaseSpotter()
+    }
+
+    private fun releaseAudio() {
+        try { recorder?.stop() } catch (_: Exception) { }
+        try { recorder?.release() } catch (_: Exception) { }
+        recorder = null
+        try { stream?.release() } catch (_: Exception) { }
+        stream = null
+    }
+
+    private fun releaseSpotter() {
+        try { spotter?.release() } catch (_: Exception) { }
+        spotter = null
+    }
+
+    private fun releaseAll() {
+        releaseAudio()
+        releaseSpotter()
+    }
+
+    override fun close() = stop()
+}

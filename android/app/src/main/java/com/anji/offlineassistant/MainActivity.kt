@@ -2,9 +2,18 @@ package com.anji.offlineassistant
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.RemoteInput
+import androidx.documentfile.provider.DocumentFile
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.BatteryManager
 import android.os.Bundle
@@ -14,117 +23,840 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.ScrollView
-import java.util.Locale
+import android.widget.TextView
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var input: EditText
+    private lateinit var memoryCount: TextView
+    private lateinit var conversationList: LinearLayout
+    private lateinit var conversationScroll: ScrollView
     private var recognizer: SpeechRecognizer? = null
+    private val sherpaAsr by lazy { SherpaOfflineAsr(this) }
+    private val sherpaTts by lazy { SherpaOfflineTts() }
+    @Volatile private var sherpaRecording = false
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
+    private lateinit var memory: ConversationMemory
+    private val localBrain = LiteRtLocalBrain()
+    private var wakeWordDetector: SherpaWakeWordDetector? = null
+    private var wakeWordActive = false
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun panel(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.rgb(28, 31, 42)); cornerRadius = dp(20).toFloat()
+        setStroke(dp(1), Color.rgb(57, 63, 81))
+    }
+    private fun makeText(text: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            this.text = text; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+    private fun styleLanguageButton(button: Button, selected: Boolean) {
+        button.background = GradientDrawable().apply {
+            setColor(if (selected) Color.rgb(255, 196, 105) else Color.rgb(47, 52, 68))
+            cornerRadius = dp(15).toFloat()
+        }
+        button.setTextColor(if (selected) Color.rgb(18, 22, 30) else Color.WHITE)
+    }
+
+    private fun makeButton(label: String, id: Int? = null, accent: Boolean = false): Button =
+        Button(this).apply {
+            text = label; id?.let { this.id = it }
+            isAllCaps = false; textSize = 14f
+            setTextColor(if (accent) Color.rgb(18, 22, 30) else Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(if (accent) Color.rgb(255, 196, 105) else Color.rgb(47, 52, 68))
+                cornerRadius = dp(15).toFloat()
+            }
+            minHeight = dp(46)
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+        }
+
+    private fun selectedFileTree(): DocumentFile? {
+        val uriText = prefs.getString("file_tree_uri", null) ?: return null
+        return try { DocumentFile.fromTreeUri(this, android.net.Uri.parse(uriText)) } catch (_: Exception) { null }
+    }
+
+    private fun browseLocalFiles() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(picker, 46)
+    }
+
+    private fun describeLocalFiles(query: String? = null): String {
+        val root = selectedFileTree()
+            ?: return "Choose a folder first: say 'browse files'. Access is limited to the folder you select."
+        if (!root.exists() || !root.isDirectory) return "The selected folder is unavailable. Choose it again with 'browse files'."
+        val matches = mutableListOf<String>()
+        val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+        pending.add(root to 0)
+        var visited = 0
+        while (pending.isNotEmpty() && visited < 500 && matches.size < 40) {
+            val (dir, depth) = pending.removeFirst()
+            val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+            for (child in children) {
+                visited++
+                val name = child.name ?: continue
+                if (query.isNullOrBlank() || name.contains(query, ignoreCase = true)) {
+                    matches.add((if (child.isDirectory) "[Folder] " else "[File] ") + name)
+                }
+                if (child.isDirectory && depth < 4 && visited < 500) pending.add(child to depth + 1)
+                if (visited >= 500 || matches.size >= 40) break
+            }
+        }
+        return when {
+            matches.isEmpty() && query != null -> "No matching files or folders found for '$query'."
+            matches.isEmpty() -> "The selected folder is empty."
+            else -> matches.joinToString("\n") + if (visited >= 500 || matches.size >= 40) "\n(Results limited for safety.)" else ""
+        }
+    }
 
     private fun respond(raw: String): String {
         val text = raw.trim()
-        val normalized = text.lowercase(Locale.ROOT)
-        if (normalized.isEmpty()) return if (isTelugu()) "దయచేసి ఏదైనా ఆదేశం టైప్ చేయండి లేదా చెప్పండి." else "Please say or type a command."
+        val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
+
+        if (normalized in setOf("browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు")) {
+            browseLocalFiles()
+            return "Select a folder. I can list/search names inside it only; I will not modify or delete files."
+        }
+        if (normalized in setOf("list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు")) return describeLocalFiles()
+        val fileSearch = Regex("""^(?:search files|find file|find files)\s+(.+)$""", RegexOption.IGNORE_CASE).find(text)
+        if (fileSearch != null) return describeLocalFiles(fileSearch.groupValues[1].trim())
+
+        val replyRequest = Regex("^(?:reply notification with|reply to notification)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (replyRequest != null) {
+            val message = replyRequest.groupValues[1].trim()
+            if (message.isBlank()) return if (isTelugu()) "Reply message ఖాళీగా ఉంది." else "The reply message is empty."
+            val target = NotificationReplyBridge.target
+                ?: return if (isTelugu()) "ఇటీవల reply చేయగల notification లేదు. ఆ notification ఇంకా active లో ఉందో చూడండి." else "No active notification with an inline-reply action is available."
+            AlertDialog.Builder(this)
+                .setTitle("Review notification reply")
+                .setMessage("App: ${target.packageName}\nTo: ${target.title}\n\nMessage:\n$message\n\nSend only after you confirm.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Send reply") { _, _ ->
+                    try {
+                        val fillIn = Intent()
+                        val results = android.os.Bundle().apply {
+                            putCharSequence(target.remoteInputs.first().resultKey, message)
+                        }
+                        RemoteInput.addResultsToIntent(target.remoteInputs, fillIn, results)
+                        target.pendingIntent.send(this, 0, fillIn)
+                        status.text = "Reply sent to ${target.packageName}."
+                    } catch (_: Exception) {
+                        status.text = "Reply could not be sent. The notification may have expired."
+                    }
+                }
+                .show()
+            return if (isTelugu()) "Reply పంపే ముందు preview చూపించాను. Send reply నొక్కితేనే పంపబడుతుంది." else "Reply preview is ready. Nothing is sent until you tap Send reply."
+        }
+        if (normalized in setOf("notification reply status", "can i reply", "reply availability")) {
+            val target = NotificationReplyBridge.target
+            return if (target == null) "No active notification currently exposes an inline reply action."
+            else "Reply available for ${target.packageName}: ${target.title}. A confirmation dialog is required before sending."
+        }
 
         val help = normalized in setOf("help", "sahayam", "సహాయం", "సహాయము") ||
             normalized.contains("commands") || normalized.contains("ఏం చేయగలవు")
         if (help) return if (isTelugu())
-            "ఆఫ్‌లైన్ ఆదేశాలు: గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు, జ్ఞాపకాలు తొలగించు, సమయం ఎంత, ఈరోజు తేదీ, బ్యాటరీ స్థితి."
-        else "Offline commands: remember <note>, show memories, clear memories, what time is it, today's date, battery status."
+            "నేను ఈ ఫోన్‌లో సంభాషణలను ఆటోమేటిక్‌గా భద్రపరుస్తాను. పాత విషయాల కోసం 'search memory <విషయం>' లేదా 'మనం ఏం మాట్లాడాం' అని అడగండి. గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు, జ్ఞాపకాలు తొలగించు, సమయం, తేదీ, బ్యాటరీ కూడా అందుబాటులో ఉన్నాయి."
+        else "I keep this conversation on this device. Ask 'search memory <topic>' or 'what did we discuss about <topic>?'. Also available: remember <note>, show memories, clear memories, time, date and battery."
 
         if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత")) {
             val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", if (isTelugu()) Locale.forLanguageTag("te-IN") else Locale("en", "IN")))
             return if (isTelugu()) "ఇప్పుడు సమయం $time." else "The time is $time."
         }
-
         if (normalized in setOf("date", "today", "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత")) {
             val date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT))
             return if (isTelugu()) "ఈరోజు తేదీ $date." else "Today's date is $date."
         }
-
         if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి", "బ్యాటరీ ఎంత ఉంది")) {
             val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
             val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-            val batteryStatus = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-            val charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL
+            val charging = (battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1) in setOf(BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL)
             if (percent < 0) return if (isTelugu()) "బ్యాటరీ వివరాలు అందుబాటులో లేవు." else "Battery information is unavailable."
-            return if (isTelugu()) "బ్యాటరీ స్థాయి $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
+            return if (isTelugu()) "బ్యాటరీ $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
             else "Battery is at $percent%. " + if (charging) "Charging." else "Not charging."
         }
 
-        val note = Regex("^(remember|gurthupettuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        val reminderMatch = Regex("^(?:remind me in|set reminder in)\\s+(\\d+)\\s+(minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(text)
+            ?: Regex("^(\\d+)\\s*(నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు)\\s*(?:నాకు\\s*)?(.+)$").find(text)
+            ?: Regex("^(\\d+)\\s*(nimishallo|nimishalaki|gantallo|gantalaki)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (reminderMatch != null) {
+            val amount = reminderMatch.groupValues[1].toLongOrNull() ?: 0L
+            val unit = reminderMatch.groupValues[2].lowercase(Locale.ROOT)
+            val isHours = unit.startsWith("h") || unit.startsWith("గంట") || unit.startsWith("ganta")
+            val task = reminderMatch.groupValues[3].trim()
+            val maxAmount = if (isHours) 720L else 43_200L
+            if (amount <= 0 || amount > maxAmount || task.isBlank()) return if (isTelugu()) "గరిష్ఠంగా 30 రోజుల లోపు reminder పెట్టండి." else "Please set a reminder within 30 days."
+            val duration = amount * 60_000L * if (isHours) 60L else 1L
+            if (duration <= 0L || duration > 30L * 24 * 60 * 60 * 1000)
+                return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
+            return try {
+                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
+                ReminderStore(this).use { store ->
+                    val id = store.add(task, System.currentTimeMillis() + duration)
+                    ReminderScheduler.schedule(this, store.active().first { it.id == id })
+                }
+                if (isTelugu() || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta")) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+            } catch (t: Throwable) {
+                if (isTelugu()) "Reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that reminder: ${t.message ?: "error"}"
+            }
+        }
+
+        if (normalized in setOf("show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు", "reminders chupinchu", "reminders choopinchu")) {
+            return ReminderStore(this).use { store ->
+                val items = store.active()
+                if (items.isEmpty()) if (isTelugu()) "ప్రస్తుతం reminders ఏవీ లేవు." else "You have no active reminders."
+                else items.joinToString("\n") { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
+            }
+        }
+
+        val cancelReminder = Regex("^(?:cancel|delete|remove)\\s+reminder\\s+#?(\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        if (cancelReminder != null) {
+            val id = cancelReminder.groupValues[1].toLongOrNull() ?: -1L
+            if (id <= 0L) return if (isTelugu()) "Reminder ID సరిగా లేదు." else "That reminder ID is invalid."
+            return ReminderStore(this).use { store ->
+                val existed = store.active().any { it.id == id }
+                if (existed) { ReminderScheduler.cancel(this, id); store.delete(id) }
+                if (existed) if (isTelugu()) "Reminder #$id తొలగించాను." else "Cancelled reminder #$id."
+                else if (isTelugu()) "ఆ ID తో active reminder దొరకలేదు." else "No active reminder found with that ID."
+            }
+        }
+
+        if (normalized in setOf("enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్")) {
+            return try {
+                startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
+                if (isTelugu()) "Settings లో Hello Notification Access enable చేయండి." else "Enable Hello under Notification Access in Settings."
+            } catch (_: Exception) {
+                if (isTelugu()) "Notification Access Settings తెరవలేకపోయాను." else "Could not open Notification Access settings."
+            }
+        }
+
+        if (normalized in setOf("hide notification content", "notification privacy on", "నోటిఫికేషన్ వివరాలు దాచు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val editor = p.edit().putBoolean("hide_content", true).putString("latest_text", "")
+            val count = p.getInt("history_count", 0).coerceIn(0, 30)
+            for (index in 0 until count) editor.putString("history_${index}_text", "")
+            editor.apply()
+            return if (isTelugu()) "Notification message content దాచాను. పాత history లోని message text కూడా clear చేశాను." else "Notification content is now hidden. Existing stored message text was also cleared."
+        }
+        if (normalized in setOf("show notification content", "notification privacy off", "నోటిఫికేషన్ వివరాలు చూపించు")) {
+            getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("hide_content", false).apply()
+            return if (isTelugu()) "కొత్త notifications message content capture అవుతుంది." else "Notification content capture is enabled for future notifications only."
+        }
+        val blockApp = Regex("^block notification app\\s+([A-Za-z0-9_.]+)$", RegexOption.IGNORE_CASE).find(text)
+        if (blockApp != null) {
+            val app = blockApp.groupValues[1]
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val blocked = p.getStringSet("blocked_packages", emptySet()).orEmpty().toMutableSet()
+            blocked.add(app)
+            p.edit().putStringSet("blocked_packages", blocked).apply()
+            return "Blocked notification capture from $app."
+        }
+        val unblockApp = Regex("^unblock notification app\\s+([A-Za-z0-9_.]+)$", RegexOption.IGNORE_CASE).find(text)
+        if (unblockApp != null) {
+            val app = unblockApp.groupValues[1]
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val blocked = p.getStringSet("blocked_packages", emptySet()).orEmpty().toMutableSet()
+            blocked.remove(app)
+            p.edit().putStringSet("blocked_packages", blocked).apply()
+            return "Allowed notification capture from $app."
+        }
+        if (normalized == "list blocked notification apps") {
+            val blocked = getSharedPreferences("notification_inbox", MODE_PRIVATE).getStringSet("blocked_packages", emptySet()).orEmpty()
+            return if (blocked.isEmpty()) "No notification apps are blocked." else blocked.sorted().joinToString("\n")
+        }
+
+        if (normalized in setOf("pause notification capture", "stop notification capture", "నోటిఫికేషన్ క్యాప్చర్ ఆపు")) {
+            getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", false).apply()
+            return if (isTelugu()) "Notification capture pause చేశాను." else "Notification capture paused. Existing local history is unchanged."
+        }
+        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు")) {
+            getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", true).apply()
+            return if (isTelugu()) "Notification capture మళ్లీ ప్రారంభించాను." else "Notification capture resumed."
+        }
+        if (normalized in setOf("clear notification history", "delete notification history", "నోటిఫికేషన్ చరిత్ర తొలగించు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            // Clear only notification records. Keep the user's capture, privacy and app-block settings.
+            val editor = p.edit()
+                .remove("latest_package")
+                .remove("latest_title")
+                .remove("latest_text")
+                .remove("latest_time")
+                .remove("history_count")
+            for (index in 0 until 30) {
+                editor.remove("history_${index}_package")
+                    .remove("history_${index}_title")
+                    .remove("history_${index}_text")
+                    .remove("history_${index}_time")
+            }
+            editor.apply()
+            NotificationReplyBridge.clearAll()
+            return if (isTelugu()) "Local notification history తొలగించాను. Privacy, blocked apps, capture settings అలాగే ఉన్నాయి." else "Local notification history cleared. Privacy, blocked-app and capture settings were kept."
+        }
+        if (normalized in setOf("show notification history", "list notifications", "notification history", "నోటిఫికేషన్ చరిత్ర చూపించు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val count = p.getInt("history_count", 0).coerceIn(0, 30)
+            if (count == 0) return if (isTelugu()) "Notification history ఖాళీగా ఉంది." else "Notification history is empty."
+            return (0 until count).joinToString("\n") { index ->
+                val title = p.getString("history_${index}_title", "").orEmpty()
+                val body = p.getString("history_${index}_text", "").orEmpty()
+                val time = p.getLong("history_${index}_time", 0L)
+                val stamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))
+                "${index + 1}. $title: $body · $stamp"
+            }
+        }
+
+        if (normalized in setOf("show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val title = p.getString("latest_title", "").orEmpty()
+            val body = p.getString("latest_text", "").orEmpty()
+            if (title.isBlank() && body.isBlank()) return if (isTelugu()) "ఇటీవలి నోటిఫికేషన్ లేదు లేదా Notification Access enable చేయలేదు." else "No recent notification captured, or Notification Access is not enabled."
+            return "$title: $body"
+        }
+
+        val note = Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "").orEmpty()
-            val updated = (old + "\n" + note.groupValues[2]).trim()
-            prefs.edit().putString("notes", updated).apply()
+            prefs.edit().putString("notes", (old + "\\n" + note.groupValues[2]).trim()).apply()
             return if (isTelugu()) "ఈ ఫోన్‌లో భద్రపరిచాను." else "Saved on this phone."
         }
 
         if (normalized in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు")) {
             val notes = prefs.getString("notes", "").orEmpty()
-            return if (notes.isBlank()) {
-                if (isTelugu()) "ఇంకా జ్ఞాపకాలు ఏవీ భద్రపరచలేదు." else "No saved notes yet."
-            } else notes
+            val recent = memory.recent(40).filter { it.role == "user" && it.text.lowercase(Locale.ROOT) !in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు") }.takeLast(12).joinToString("\\n") { "• ${it.text}" }
+            val combined = listOf(notes, recent).filter { it.isNotBlank() }.joinToString("\\n")
+            return if (combined.isBlank()) {
+                if (isTelugu()) "ఇంకా సంభాషణలు లేవు." else "No saved conversations yet."
+            } else combined
         }
 
-        if (normalized in setOf("clear memories", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
+        if (normalized in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
             prefs.edit().remove("notes").apply()
-            return if (isTelugu()) "భద్రపరిచిన జ్ఞాపకాలను తొలగించాను." else "Saved memories cleared."
+            memory.clear()
+            return if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
         }
 
-        return if (isTelugu()) "ఆ ఆదేశం ఇంకా అందుబాటులో లేదు. సహాయం అని టైప్ చేయండి." else "I don't have that local command yet. Say help."
+        val recallPhrases = listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ")
+        if (recallPhrases.any { normalized.contains(it) }) {
+            val queryText = text.replace(Regex("(?i)search memory|what did we discuss( about)?|what we discussed( about)?|manam appudu|manam em matladam|appudu discuss|gurthunda|gurthu unda"), "")
+                .replace(Regex("మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ"), "").trim()
+            val matches = memory.search(queryText, 10)
+            return if (matches.isEmpty()) {
+                if (isTelugu()) "ఆ విషయం గురించి పాత సంభాషణలో సరిపడ సమాచారం దొరకలేదు. ఇంకొంచెం వివరంగా చెప్పగలవా?" else "I couldn't find a matching earlier discussion in local memory. Can you give me another detail?"
+            } else {
+                val heading = if (isTelugu()) "మన పాత సంభాషణలో దొరికినవి:" else "I found these earlier messages:"
+                heading + "\\n" + matches.joinToString("\\n") { "• ${it.text}" }
+            }
+        }
+
+        return if (isTelugu())
+            "నీ మాటను ఈ పరికరంలో భద్రపరిచాను. పాత విషయాన్ని గుర్తు చేసుకోవాలంటే దాని topic చెప్పు. విస్తృతమైన సహజ సంభాషణ కోసం ఇంకా local language model జోడించాలి."
+        else
+            "I've kept this message in local conversation history. Mention a topic whenever you want to revisit it. A full natural-language offline model still needs to be added."
+    }
+
+    private fun renderConversation() {
+        val messages = memory.recent(80)
+        val lines = messages.joinToString("\n\n") { message ->
+            val who = if (message.role == "user") "YOU" else "ANJI"
+            "$who  ·  ${message.text}"
+        }
+        output.text = lines.ifBlank { if (isTelugu()) "ఇక్కడ మన సంభాషణ కనిపిస్తుంది." else "Your conversation will appear here." }
+        conversationList.removeAllViews()
+        if (messages.isEmpty()) {
+            conversationList.addView(makeText(
+                if (isTelugu()) "నమస్కారం! ఏ విషయం నుంచైనా మొదలుపెట్టు. మన సంభాషణలు ఈ ఫోన్‌లోనే ఉంటాయి." else "Hello. Start anywhere — your conversation history stays on this device.",
+                14f, Color.rgb(165, 174, 192)
+            ).apply { setPadding(dp(6), dp(18), dp(6), dp(18)) })
+        } else {
+            messages.forEach { message ->
+                val isUser = message.role == "user"
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = if (isUser) Gravity.END else Gravity.START
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                val bubble = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(if (isUser) Color.rgb(211, 164, 91) else Color.rgb(39, 45, 61))
+                        cornerRadius = dp(17).toFloat()
+                    }
+                    setPadding(dp(13), dp(9), dp(13), dp(10))
+                }
+                bubble.addView(makeText(if (isUser) "YOU" else "ANJI", 10f,
+                    if (isUser) Color.rgb(45, 36, 23) else Color.rgb(255, 196, 105), true))
+                bubble.addView(makeText(message.text, 14f,
+                    if (isUser) Color.rgb(25, 25, 28) else Color.rgb(238, 241, 248)))
+                val bubbleWidth = minOf(dp(300), resources.displayMetrics.widthPixels - dp(96))
+                row.addView(bubble, LinearLayout.LayoutParams(bubbleWidth, -2).apply {
+                    if (isUser) leftMargin = dp(38) else rightMargin = dp(38)
+                })
+                conversationList.addView(row, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
+        memoryCount.text = "${memory.count()} saved messages · on this device"
+        conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun handle(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
+        if (clearRequest) {
+            prefs.edit().remove("notes").apply()
+            memory.clear()
+            val reply = if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
+            renderConversation()
+            output.text = reply
+            speakOffline(reply)
+            return
+        }
+        val deviceAction = DeviceActionRouter.create(this, clean)
+        if (deviceAction != null) {
+            memory.add("user", clean)
+            val reply = deviceAction.reply
+            memory.add("assistant", reply)
+            renderConversation()
+            status.text = "Opening requested phone action…"
+            try {
+                if (deviceAction.intent.action == Intent.ACTION_PICK &&
+                    deviceAction.intent.data == android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI) {
+                    startActivityForResult(deviceAction.intent, 45)
+                } else {
+                    startActivity(deviceAction.intent)
+                }
+            } catch (_: Exception) {
+                status.text = "This action is not supported by an installed app."
+            }
+            return
+        }
+        memory.add("user", clean)
+        if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
+            renderConversation()
+            status.text = "Generating privately on this device…"
+            val recentContext = memory.recent(14).dropLast(1)
+                .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            val relatedMemory = memory.search(clean, 8)
+                .filter { it.text != clean }
+                .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
+            val context = (recentContext + relatedMemory).distinct().takeLast(20)
+            activityScope.launch {
+                try {
+                    val reply = localBrain.reply(clean, context, "")
+                    memory.add("assistant", reply)
+                    status.text = "Offline AI ready · conversation saved locally"
+                    renderConversation()
+                    speakOffline(reply)
+                } catch (t: Throwable) {
+                    val fallback = if (isTelugu()) "Local AI response లో సమస్య వచ్చింది: ${t.message ?: "తెలియని లోపం"}" else "The local AI had a problem: ${t.message ?: "unknown error"}"
+                    memory.add("assistant", fallback)
+                    status.text = "Offline AI error"
+                    renderConversation()
+                    speakOffline(fallback)
+                }
+            }
+            return
+        }
+        val reply = respond(clean)
+        memory.add("assistant", reply)
+        renderConversation()
+        speakOffline(reply)
+    }
+
+    private fun isBuiltInCommand(text: String): Boolean {
+        val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        return value in setOf(
+            "browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు", "list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు", "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
+            "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
+            "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత",
+            "battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి",
+            "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
+            "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు",
+            "show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు",
+            "notification reply status", "can i reply", "reply availability",
+            "hide notification content", "notification privacy on", "show notification content", "notification privacy off",
+            "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు",
+            "show notification history", "list notifications", "notification history",
+            "clear notification history", "delete notification history",
+            "pause notification capture", "stop notification capture",
+            "resume notification capture", "start notification capture",
+            "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు",
+            "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు",
+            "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
+            "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు"
+        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:reply notification with|reply to notification)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:block|unblock) notification app\\s+[A-Za-z0-9_.]+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్", "show notification history", "list notifications", "notification history", "clear notification history", "delete notification history", "pause notification capture", "stop notification capture", "resume notification capture", "start notification capture", "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు", "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+            listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) } || Regex("^(?:search files|find file|find files)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim())
+    }
+
+    private fun chooseLocalBrainFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 43)
+    }
+
+    private fun importLocalBrainModel(folderUri: android.net.Uri) {
+        status.text = "Copying local AI model into private app storage…"
+        activityScope.launch {
+            try {
+                val modelDirectory = withContext(Dispatchers.IO) {
+                    val folder = DocumentFile.fromTreeUri(this@MainActivity, folderUri)
+                        ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                    val model = folder.listFiles().firstOrNull {
+                        it.isFile && it.name?.endsWith(".litertlm", true) == true
+                    } ?: throw IllegalArgumentException("Folder must contain a .litertlm model file")
+                    val target = File(filesDir, "local-brain").apply { mkdirs() }
+                    val destination = File(target, model.name ?: "assistant.litertlm")
+                    contentResolver.openInputStream(model.uri).use { input ->
+                        requireNotNull(input) { "Cannot read selected model file" }
+                        FileOutputStream(destination).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                    target
+                }
+                status.text = "Loading offline AI model…"
+                localBrain.initialize(modelDirectory)
+                status.text = "Offline AI ready · model loaded locally"
+            } catch (t: Throwable) {
+                status.text = "AI model not loaded: ${t.message ?: t.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun speakOffline(text: String) {
+        if (sherpaTts.isReady) {
+            activityScope.launch {
+                try {
+                    withContext(Dispatchers.IO) { sherpaTts.speak(text) }
+                } catch (t: Throwable) {
+                    status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}. Trying installed Android offline voice."
+                    speakWithAndroidOfflineVoice(text)
+                }
+            }
+            return
+        }
+        speakWithAndroidOfflineVoice(text)
+    }
+
+    private fun speakWithAndroidOfflineVoice(text: String) {
         val engine = tts ?: return
         val wantedLanguage = if (isTelugu()) "te" else "en"
         engine.setLanguage(Locale.forLanguageTag(selectedLanguage))
-        val voice: Voice? = engine.voices?.firstOrNull {
-            it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired
-        }
+        val voice: Voice? = engine.voices?.firstOrNull { it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired }
         if (voice == null) {
-            status.text = if (isTelugu())
-                "ఆఫ్‌లైన్ తెలుగు వాయిస్ ఇన్‌స్టాల్ కాలేదు. టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
-            else "No matching offline English voice is installed. Text commands still work."
+            status.text = if (isTelugu()) "ఆఫ్‌లైన్ తెలుగు వాయిస్ లేదు; text mode active. Import a compatible Sherpa VITS voice folder to enable local neural TTS." else "Offline voice unavailable; text mode active. Import a compatible Sherpa VITS voice folder for local neural TTS."
             return
         }
         engine.voice = voice
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
     }
 
-    private fun handle(text: String) {
-        val reply = respond(text)
-        output.text = if (isTelugu()) "మీరు: $text\nసహాయకుడు: $reply" else "You: $text\nAssistant: $reply"
-        speakOffline(reply)
+    private fun chooseSherpaTtsFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 47)
     }
 
-    private fun startListening() {
-        if (Build.VERSION.SDK_INT < 33) {
-            status.text = "On-device speech API requires Android 13+. Typed commands remain available."
+    private fun importSherpaTtsModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline speech-output model…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                val model = files.filter { it.name?.endsWith(".onnx", true) == true }
+                    .maxByOrNull { it.length() }
+                    ?: throw IllegalArgumentException("Folder must contain a VITS .onnx model.")
+                val tokens = files.firstOrNull { it.name.equals("tokens.txt", true) }
+                    ?: throw IllegalArgumentException("Folder must contain tokens.txt.")
+                val lexicon = files.firstOrNull { it.name.equals("lexicon.txt", true) }
+                val target = File(filesDir, "speech-models/tts-vits")
+                target.deleteRecursively()
+                target.mkdirs()
+                fun copy(source: DocumentFile) {
+                    val name = source.name ?: throw IllegalArgumentException("A model file has no name.")
+                    contentResolver.openInputStream(source.uri).use { input ->
+                        requireNotNull(input) { "Cannot read $name" }
+                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                }
+                copy(model)
+                copy(tokens)
+                lexicon?.let { copy(it) }
+                runOnUiThread {
+                    try {
+                        sherpaTts.initialize(target)
+                        status.text = "Sherpa offline TTS model loaded. Speech is generated locally."
+                    } catch (t: Throwable) {
+                        status.text = "TTS model could not be loaded: ${t.message ?: t.javaClass.simpleName}"
+                    }
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { status.text = "TTS import failed: ${t.message ?: t.javaClass.simpleName}" }
+            }
+        }.start()
+    }
+
+    private fun showVoiceDisclosure() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Voice input privacy")
+            .setMessage("Voice starts only after you tap Continue. If you import a Sherpa model, transcription runs inside this app on this phone; otherwise the app requests Android's on-device speech service. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Import Sherpa model") { _, _ -> chooseSherpaModelFolder() }
+            .setPositiveButton("Continue") { _, _ -> startListening() }
+            .show()
+    }
+
+    private fun chooseSherpaModelFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 42)
+    }
+
+    private fun importSherpaModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline model into private app storage…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                fun choose(prefix: String): DocumentFile = files
+                    .filter { it.name?.lowercase(Locale.ROOT)?.contains(prefix) == true && it.name?.endsWith(".onnx", true) == true }
+                    .sortedBy { if (it.name?.contains("int8", true) == true) 0 else 1 }
+                    .firstOrNull() ?: throw IllegalArgumentException("Missing $prefix ONNX file")
+                val encoder = choose("encoder")
+                val decoder = choose("decoder")
+                val tokens = files.firstOrNull { it.name?.endsWith("tokens.txt", true) == true }
+                    ?: throw IllegalArgumentException("Missing tokens.txt")
+                val target = java.io.File(filesDir, "speech-models/whisper-multilingual")
+                target.mkdirs()
+                fun copy(source: DocumentFile, name: String) {
+                    val inputStream = contentResolver.openInputStream(source.uri)
+                        ?: throw IllegalStateException("Cannot read ${source.name}")
+                    inputStream.use { input ->
+                        java.io.FileOutputStream(java.io.File(target, name)).use { output -> input.copyTo(output) }
+                    }
+                }
+                copy(encoder, "encoder.onnx")
+                copy(decoder, "decoder.onnx")
+                copy(tokens, "tokens.txt")
+                runOnUiThread {
+                    status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    status.text = "Model import failed: ${error.message ?: "check selected folder"}"
+                }
+            }
+        }.start()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == 42 && resultCode == RESULT_OK) {
+            data?.data?.let { importSherpaModel(it) }
+        }
+        if (requestCode == 43 && resultCode == RESULT_OK) {
+            data?.data?.let { importLocalBrainModel(it) }
+        }
+        if (requestCode == 44 && resultCode == RESULT_OK) {
+            data?.data?.let { importWakeWordModel(it) }
+        }
+        if (requestCode == 47 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                importSherpaTtsModel(uri)
+            }
+        }
+        if (requestCode == 46 && resultCode == RESULT_OK) {
+            val treeUri = data?.data
+            if (treeUri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putString("file_tree_uri", treeUri.toString()).apply()
+                    status.text = "Folder access saved locally. Say 'list files' or 'search files <name>'."
+                } catch (t: Exception) {
+                    status.text = "Folder access could not be saved: ${t.message ?: "permission error"}"
+                }
+            }
+        }
+        if (requestCode == 45 && resultCode == RESULT_OK) {
+            val contactUri = data?.data
+            if (contactUri == null) {
+                status.text = "No contact selected."
+            } else {
+                val projection = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                contentResolver.query(contactUri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val number = cursor.getString(0)?.trim().orEmpty()
+                        if (number.isNotBlank()) {
+                            val dial = Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", number, null))
+                            try {
+                                startActivity(dial)
+                                status.text = "Dialer opened. Review the number and place the call yourself."
+                            } catch (_: Exception) {
+                                status.text = "No dialer app is available."
+                            }
+                        } else status.text = "Selected contact has no phone number."
+                    } else status.text = "Could not read the selected contact."
+                } ?: run { status.text = "Could not access the selected contact." }
+            }
+        }
+    }
+
+    private fun chooseWakeWordFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 44)
+    }
+
+    private fun importWakeWordModel(folderUri: android.net.Uri) {
+        status.text = "Importing offline Hello wake-word model…"
+        Thread {
+            try {
+                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                    ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                val files = folder.listFiles().filter { it.isFile }
+                fun find(name: String): DocumentFile = files.firstOrNull {
+                    it.name.equals(name, ignoreCase = true)
+                } ?: throw IllegalArgumentException("Missing $name")
+                val required = listOf(
+                    "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
+                    "tokens.txt",
+                    "keywords.txt"
+                )
+                val target = File(filesDir, "wake-word/english-kws").apply { mkdirs() }
+                required.forEach { name ->
+                    val source = find(name)
+                    contentResolver.openInputStream(source.uri).use { input ->
+                        requireNotNull(input) { "Cannot read $name" }
+                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                }
+                runOnUiThread {
+                    wakeWordDetector?.close()
+                    wakeWordDetector = SherpaWakeWordDetector(target)
+                    status.text = if (wakeWordDetector?.isModelInstalled == true)
+                        "Wake-word model imported. Tap Wake to listen while this app stays open."
+                    else "Wake-word model import incomplete."
+                }
+            } catch (t: Throwable) {
+                runOnUiThread { status.text = "Wake-word model import failed: ${t.message ?: "check selected folder"}" }
+            }
+        }.start()
+    }
+
+    private fun toggleWakeWord(button: Button) {
+        if (wakeWordActive) {
+            wakeWordDetector?.stop()
+            wakeWordActive = false
+            button.text = "Wake: Off"
+            status.text = "Wake-word listening stopped."
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
+            status.text = "Allow microphone permission, then tap Wake again."
             return
         }
-        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.text = "No on-device speech service reported. Cloud fallback is disabled."
+        val detector = wakeWordDetector ?: SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
+            .also { wakeWordDetector = it }
+        if (!detector.isModelInstalled) {
+            chooseWakeWordFolder()
             return
+        }
+        detector.start(
+            onWakeWord = {
+                runOnUiThread {
+                    wakeWordActive = false
+                    button.text = "Wake: Off"
+                    status.text = "Hello detected. Listening for your command…"
+                    startListening()
+                }
+            },
+            onError = { message ->
+                runOnUiThread {
+                    wakeWordActive = false
+                    button.text = "Wake: Off"
+                    status.text = "Wake-word error: $message"
+                }
+            }
+        )
+        wakeWordActive = true
+        button.text = "Wake: On"
+        status.text = "Listening for “Hello” while the app is open…"
+    }
+
+    private fun showPrivacyDialog() {
+        val privacyText = """
+ANJI OFFLINE ASSISTANT — PRIVACY
+
+• Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
+• The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
+• Conversation text is used to display chat history and perform local keyword-based memory search.
+• An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
+• Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
+• Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
+• Offline speech output is used only when a suitable non-network voice is installed.
+• Optional sherpa-onnx “Hello” wake-word detection runs only while this screen is open and the user has started it; it is not an always-on background service.
+• Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
+• Device backups are disabled by this app build.
+
+No account is created, so account deletion is not applicable. This notice describes the current app build; any future network, account, or third-party feature must be disclosed before release.
+        """.trimIndent()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Privacy & data")
+            .setMessage(privacyText)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun startListening() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41); return
+        }
+        // Prefer the bundled-in-app Sherpa runtime when the user has imported its model.
+        // Otherwise retain Android's offline recognizer as a zero-download fallback.
+        if (sherpaAsr.isModelInstalled) {
+            startSherpaListening()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
+        }
+        if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            status.text = "No on-device speech service. Cloud fallback is disabled."; return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
@@ -134,9 +866,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { status.text = "Processing on device…" }
-                override fun onError(error: Int) {
-                    status.text = "Offline speech error $error. Check whether $selectedLanguage model is installed."
-                }
+                override fun onError(error: Int) { status.text = "Offline speech error $error. Check installed $selectedLanguage model." }
                 override fun onResults(results: Bundle?) {
                     val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (phrase.isNullOrBlank()) status.text = "No speech recognized."
@@ -155,6 +885,87 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         recognizer?.startListening(intent)
     }
 
+
+    /**
+     * Captures microphone PCM locally and transcribes it with the imported Sherpa model.
+     * Recording is user-triggered, bounded to 15 seconds, and stops after a short silence.
+     */
+    private fun startSherpaListening() {
+        if (sherpaRecording) return
+        sherpaRecording = true
+        status.text = "Preparing offline Telugu/English model…"
+        Thread {
+            var recorder: AudioRecord? = null
+            try {
+                if (!sherpaAsr.initialize(selectedLanguage)) {
+                    runOnUiThread { status.text = "Sherpa model files are incomplete; use Android offline voice or import a valid model." }
+                    return@Thread
+                }
+                val rate = 16000
+                val minBytes = AudioRecord.getMinBufferSize(
+                    rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBytes <= 0) throw IllegalStateException("Microphone buffer is unavailable")
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBytes, rate * 2)
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IllegalStateException("Could not initialize microphone")
+                }
+                val audio = ArrayList<Float>(rate * 8)
+                val buffer = ShortArray(2048)
+                var voiced = false
+                var silenceSamples = 0
+                var capturedSamples = 0
+                runOnUiThread { status.text = "Listening offline… speak now (max 15 seconds)." }
+                recorder.startRecording()
+                while (capturedSamples < rate * 15 && sherpaRecording) {
+                    val count = recorder.read(buffer, 0, buffer.size)
+                    if (count <= 0) continue
+                    var energy = 0.0
+                    for (i in 0 until count) {
+                        val sample = buffer[i] / 32768.0f
+                        audio.add(sample)
+                        energy += sample * sample
+                    }
+                    capturedSamples += count
+                    val rms = kotlin.math.sqrt(energy / count).toFloat()
+                    if (rms > 0.012f) {
+                        voiced = true
+                        silenceSamples = 0
+                    } else if (voiced) {
+                        silenceSamples += count
+                    }
+                    if (voiced && silenceSamples >= rate * 1.2) break
+                }
+                recorder.stop()
+                if (!sherpaRecording) return@Thread
+                if (!voiced || audio.isEmpty()) {
+                    runOnUiThread { status.text = "No speech detected. Tap Voice and try again." }
+                    return@Thread
+                }
+                runOnUiThread { status.text = "Transcribing on this phone…" }
+                val transcript = sherpaAsr.transcribe(audio.toFloatArray(), rate)
+                runOnUiThread {
+                    if (transcript.isBlank()) status.text = "No words recognized. Try speaking clearly."
+                    else {
+                        status.text = "Recognized with Sherpa-ONNX offline."
+                        handle(transcript)
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread { status.text = "Offline recognition failed: ${error.message ?: "unknown error"}" }
+            } finally {
+                try { recorder?.release() } catch (_: Exception) {}
+                sherpaRecording = false
+            }
+        }.start()
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
@@ -163,67 +974,162 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(result: Int) {
         if (!::status.isInitialized) return
-        status.text = if (result == TextToSpeech.SUCCESS) {
-            if (isTelugu()) "భాష: తెలుగు. ఆఫ్‌లైన్ వాయిస్ ఇన్‌స్టాల్ అయి ఉంటేనే మాట వినిపిస్తుంది."
-            else "Language: English. Offline voice is used only when installed."
-        } else {
-            if (isTelugu()) "భాష: తెలుగు. TTS ప్రారంభం కాలేదు; టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
-            else "Language: English. TTS initialization failed; text commands still work."
+        status.text = if (result == TextToSpeech.SUCCESS) "Local speech output ready when an offline voice is installed." else "TTS unavailable; text chat is ready."
+    }
+
+    /**
+     * Restore optional user-installed inference models after process/activity recreation.
+     * Model weights remain in app-private storage; this never downloads or contacts a service.
+     */
+    private fun restoreInstalledModels() {
+        activityScope.launch {
+            val messages = mutableListOf<String>()
+            try {
+                withContext(Dispatchers.IO) {
+                    val brainDirectory = File(filesDir, "local-brain")
+                    if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any {
+                            it.isFile && it.extension.equals("litertlm", true)
+                        } == true
+                    ) {
+                        localBrain.initialize(brainDirectory)
+                    }
+                    val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+                    if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any {
+                            it.isFile && it.extension.equals("onnx", true)
+                        } == true
+                    ) {
+                        sherpaTts.initialize(ttsDirectory)
+                    }
+                }
+                if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
+                if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
+            } catch (t: Throwable) {
+                messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
+            }
+            if (messages.isNotEmpty() && ::status.isInitialized) {
+                status.text = messages.joinToString(" · ")
+            }
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
+        memory = ConversationMemory(this)
         tts = TextToSpeech(this, this)
-        val layout = LinearLayout(this).apply {
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 48, 28, 28)
-            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.rgb(15, 17, 25))
+            setPadding(dp(18), dp(24), dp(18), dp(14))
         }
-        val title = TextView(this).apply { text = "Anji Offline Assistant"; textSize = 24f }
-        status = TextView(this).apply { id = R.id.assistant_status; text = "Starting local services…"; textSize = 14f }
-        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val english = Button(this).apply {
-            id = R.id.english_button
-            text = "English"
-            setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "Language: English (India)" }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(14)) }
+        header.addView(makeText("ANJI", 13f, Color.rgb(255, 196, 105), true))
+        header.addView(makeText("Offline Assistant", 27f, Color.WHITE, true))
+        header.addView(makeText("Your private conversations, remembered locally.", 13f, Color.rgb(167, 174, 190)))
+        root.addView(header)
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel()
+            setPadding(dp(14), dp(11), dp(14), dp(11))
         }
-        val telugu = Button(this).apply {
-            id = R.id.telugu_button
-            text = "తెలుగు"
-            setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "భాష: తెలుగు (భారతదేశం)" }
+        status = makeText("Starting local services…", 12f, Color.rgb(180, 190, 207)).apply { id = R.id.assistant_status }
+        memoryCount = makeText("0 saved messages · on this device", 12f, Color.rgb(255, 196, 105), true)
+        statusCard.addView(status); statusCard.addView(memoryCount)
+        root.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val english = makeButton("English", R.id.english_button, selectedLanguage.startsWith("en"))
+        val telugu = makeButton("తెలుగు", R.id.telugu_button, selectedLanguage.startsWith("te"))
+        english.setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, true); styleLanguageButton(telugu, false); status.text = "Language: English (India)" }
+        telugu.setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, false); styleLanguageButton(telugu, true); status.text = "భాష: తెలుగు (భారతదేశం)" }
+        languageRow.addView(english, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        languageRow.addView(telugu, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        root.addView(languageRow)
+
+        val chatCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel()
+            setPadding(dp(14), dp(14), dp(14), dp(10))
         }
-        languageRow.addView(english)
-        languageRow.addView(telugu)
-        input = EditText(this).apply { id = R.id.command_input; hint = "Type English or Telugu command" }
-        val run = Button(this).apply {
-            id = R.id.run_command
-            text = "Run local command"
-            setOnClickListener { handle(input.text.toString()) }
+        chatCard.addView(makeText("CONVERSATION", 11f, Color.rgb(255, 196, 105), true))
+        output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
+        output.setLineSpacing(dp(4).toFloat(), 1f)
+        conversationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        conversationScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
+        chatCard.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        output.visibility = View.GONE
+        chatCard.addView(output)
+        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+
+        input = EditText(this).apply {
+            id = R.id.command_input; hint = "Message in Telugu, English or Tenglish…"
+            textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(130, 139, 158))
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = panel()
         }
-        val listen = Button(this).apply {
-            id = R.id.listen_button
-            text = "Listen (on-device)"
-            setOnClickListener { startListening() }
+        root.addView(input, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val run = makeButton("Send", R.id.run_command, true)
+        run.setOnClickListener { val value = input.text.toString(); input.setText(""); handle(value) }
+        val listen = makeButton("🎙  Voice", R.id.listen_button)
+        listen.setOnClickListener { showVoiceDisclosure() }
+        val history = makeButton("Memory", null)
+        history.setOnClickListener {
+            input.setText("show memories")
+            handle("show memories")
         }
-        output = TextView(this).apply { id = R.id.command_output; text = "Ready. Type help."; textSize = 18f; setPadding(0, 24, 0, 24) }
-        layout.addView(title)
-        layout.addView(status)
-        layout.addView(languageRow)
-        layout.addView(input)
-        layout.addView(run)
-        layout.addView(listen)
-        layout.addView(output)
-        status.text = if (isTelugu()) "భాష: తెలుగు (భారతదేశం)" else "Language: English (India)"
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(layout) }
-        setContentView(scroll)
+        val aiModel = makeButton("AI Model", null)
+        aiModel.setOnClickListener { chooseLocalBrainFolder() }
+        actionRow.addView(run, LinearLayout.LayoutParams(0, -2, 1.1f).apply { rightMargin = dp(3) })
+        actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
+        root.addView(actionRow)
+        val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val wake = makeButton("Wake: Off")
+        wake.setOnClickListener { toggleWakeWord(wake) }
+        val ttsModelButton = makeButton("TTS Model")
+        ttsModelButton.setOnClickListener { chooseSherpaTtsFolder() }
+        wakeRow.addView(wake, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
+        wakeRow.addView(ttsModelButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
+        root.addView(wakeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
+            id = R.id.privacy_button
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(12), dp(8), dp(6))
+            contentDescription = "Open privacy and data controls"
+            setOnClickListener { showPrivacyDialog() }
+        }
+        root.addView(privacy)
+        status.text = if (isTelugu()) "భాష: తెలుగు · Local memory active" else "Language: English · Local memory active"
+        renderConversation()
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(dp(18), dp(24) + insets.systemWindowInsetTop, dp(18), dp(14) + insets.systemWindowInsetBottom)
+            insets
+        }
+        setContentView(root)
+        root.requestApplyInsets()
+        restoreInstalledModels()
+    }
+
+    override fun onPause() {
+        wakeWordDetector?.stop()
+        wakeWordActive = false
+        super.onPause()
     }
 
     override fun onDestroy() {
+        sherpaRecording = false
+        wakeWordDetector?.close()
+        wakeWordDetector = null
         recognizer?.destroy()
+        try { sherpaAsr.close() } catch (_: Exception) {}
+        try { sherpaTts.close() } catch (_: Exception) {}
         tts?.stop()
         tts?.shutdown()
+        if (::memory.isInitialized) memory.close()
+        activityScope.cancel()
+        localBrain.close()
         super.onDestroy()
     }
 }

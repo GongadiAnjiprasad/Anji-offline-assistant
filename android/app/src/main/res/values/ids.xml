@@ -7,4 +7,5 @@
     <item name="english_button" type="id" />
     <item name="telugu_button" type="id" />
     <item name="listen_button" type="id" />
+    <item name="privacy_button" type="id" />
 </resources>
