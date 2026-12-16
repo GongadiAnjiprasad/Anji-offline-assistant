@@ -1,0 +1,56 @@
+package com.anji.offlineassistant
+
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AssistantArchitectureManifestTest {
+    @Test
+    fun notificationAccessIsPreservedAndWakeWordUsesVisibleMicrophoneService() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.packageManager
+
+        val wakeService = manager.getServiceInfo(
+            ComponentName(context, WakeWordForegroundService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertFalse("Wake-word service must not be externally exported", wakeService.exported)
+        assertEquals(
+            "Wake-word service must declare the microphone foreground-service type",
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            wakeService.foregroundServiceType
+        )
+
+        val notificationService = manager.getServiceInfo(
+            ComponentName(context, NotificationInboxService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertTrue("Notification listener must remain exported for Android binding", notificationService.exported)
+        assertEquals(
+            "Notification listener must retain Android's binding permission",
+            "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+            notificationService.permission
+        )
+
+        val requested = manager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+            .requestedPermissions.orEmpty().toSet()
+        assertTrue(requested.contains("android.permission.RECORD_AUDIO"))
+        assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE"))
+        assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+    }
+
+    @Test
+    fun notificationHistoryCaptureIsOptInOnFreshInstall() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("notification_inbox", 0)
+        assertFalse(preferences.getBoolean("capture_enabled", false))
+    }
+}
