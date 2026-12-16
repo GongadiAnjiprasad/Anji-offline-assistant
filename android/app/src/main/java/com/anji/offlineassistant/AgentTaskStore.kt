@@ -1,0 +1,191 @@
+package com.anji.offlineassistant
+
+import android.content.ContentValues
+import android.content.Context
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteOpenHelper
+import org.json.JSONObject
+
+/** Persistent, local-only task queue. Every task starts behind an approval gate. */
+class AgentTaskStore(context: Context, databaseName: String = "automation_agent.db") :
+    SQLiteOpenHelper(context, databaseName, null, 1) {
+
+    enum class State { WAITING_APPROVAL, QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
+
+    data class Task(
+        val id: Long,
+        val title: String,
+        val action: String,
+        val payload: String,
+        val state: State,
+        val attempts: Int,
+        val lastError: String?,
+        val createdAt: Long,
+        val updatedAt: Long
+    )
+
+    override fun onCreate(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE agent_tasks (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, action TEXT NOT NULL, " +
+                "payload TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, " +
+                "last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX agent_tasks_state_created ON agent_tasks(state, created_at)")
+    }
+
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    fun enqueue(title: String, action: String, payload: String): Long {
+        require(title.isNotBlank() && title.length <= 240)
+        require(action == ACTION_CREATE_REMINDER) { "Unsupported automation action." }
+        require(payload.length <= 2000)
+        val now = System.currentTimeMillis()
+        val values = ContentValues().apply {
+            put("title", title.trim())
+            put("action", action)
+            put("payload", payload)
+            put("state", State.WAITING_APPROVAL.name)
+            put("created_at", now)
+            put("updated_at", now)
+        }
+        return writableDatabase.insertOrThrow("agent_tasks", null, values)
+    }
+
+    fun approve(id: Long): Boolean = transition(id, State.WAITING_APPROVAL, State.QUEUED)
+
+    fun cancel(id: Long): Boolean {
+        val values = ContentValues().apply {
+            put("state", State.CANCELLED.name)
+            put("updated_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update(
+            "agent_tasks", values, "id=? AND state IN (?,?)",
+            arrayOf(id.toString(), State.WAITING_APPROVAL.name, State.QUEUED.name)
+        ) == 1
+    }
+
+    fun claimNext(): Task? {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val task = queryOne(db, "SELECT * FROM agent_tasks WHERE state=? ORDER BY created_at,id LIMIT 1",
+                arrayOf(State.QUEUED.name)) ?: return null
+            val values = ContentValues().apply {
+                put("state", State.RUNNING.name)
+                put("attempts", task.attempts + 1)
+                put("updated_at", System.currentTimeMillis())
+            }
+            if (db.update("agent_tasks", values, "id=? AND state=?",
+                    arrayOf(task.id.toString(), State.QUEUED.name)) != 1) return null
+            db.setTransactionSuccessful()
+            return task.copy(state = State.RUNNING, attempts = task.attempts + 1)
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    fun finish(id: Long, success: Boolean, error: String? = null) {
+        val values = ContentValues().apply {
+            put("state", if (success) State.SUCCEEDED.name else State.FAILED.name)
+            put("last_error", error?.take(500))
+            put("updated_at", System.currentTimeMillis())
+        }
+        writableDatabase.update("agent_tasks", values, "id=? AND state=?",
+            arrayOf(id.toString(), State.RUNNING.name))
+    }
+
+    fun list(limit: Int = 30): List<Task> {
+        val out = mutableListOf<Task>()
+        readableDatabase.rawQuery(
+            "SELECT * FROM agent_tasks ORDER BY id DESC LIMIT ?",
+            arrayOf(limit.coerceIn(1, 100).toString())
+        ).use { c -> while (c.moveToNext()) out += fromCursor(c) }
+        return out
+    }
+
+    fun get(id: Long): Task? = queryOne(readableDatabase,
+        "SELECT * FROM agent_tasks WHERE id=?", arrayOf(id.toString()))
+
+    private fun transition(id: Long, from: State, to: State): Boolean {
+        val values = ContentValues().apply {
+            put("state", to.name)
+            put("updated_at", System.currentTimeMillis())
+        }
+        return writableDatabase.update("agent_tasks", values, "id=? AND state=?",
+            arrayOf(id.toString(), from.name)) == 1
+    }
+
+    private fun queryOne(db: SQLiteDatabase, sql: String, args: Array<String>): Task? =
+        db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) fromCursor(c) else null }
+
+    private fun fromCursor(c: android.database.Cursor) = Task(
+        id = c.getLong(c.getColumnIndexOrThrow("id")),
+        title = c.getString(c.getColumnIndexOrThrow("title")),
+        action = c.getString(c.getColumnIndexOrThrow("action")),
+        payload = c.getString(c.getColumnIndexOrThrow("payload")),
+        state = State.valueOf(c.getString(c.getColumnIndexOrThrow("state"))),
+        attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
+        lastError = c.getString(c.getColumnIndexOrThrow("last_error")),
+        createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
+        updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
+    )
+
+    companion object {
+        const val ACTION_CREATE_REMINDER = "CREATE_REMINDER"
+    }
+}
+
+/** Deterministic planner: it only creates reminder plans; it never executes them. */
+object AgentTaskPlanner {
+    data class Plan(val title: String, val reminderText: String, val triggerAt: Long)
+
+    fun plan(raw: String, now: Long = System.currentTimeMillis()): Plan? {
+        val match = Regex(
+            """^(?:agent\s+)?(?:plan\s+)?(?:remind me|reminder)\s+in\s+(\d{1,5})\s+(minutes?|mins?|hours?|hrs?)\s+(?:to\s+)?(.+)$""",
+            RegexOption.IGNORE_CASE
+        ).find(raw.trim()) ?: return null
+        val amount = match.groupValues[1].toLongOrNull() ?: return null
+        val unit = match.groupValues[2].lowercase()
+        val isHours = unit.startsWith("h")
+        val max = if (isHours) 720L else 43_200L
+        if (amount !in 1..max) return null
+        val text = match.groupValues[3].trim().take(240)
+        if (text.isBlank()) return null
+        val triggerAt = now + amount * (if (isHours) 3_600_000L else 60_000L)
+        if (triggerAt <= now) return null
+        return Plan("Reminder: $text", text, triggerAt)
+    }
+
+    fun encode(plan: Plan): String = JSONObject()
+        .put("text", plan.reminderText)
+        .put("triggerAt", plan.triggerAt)
+        .toString()
+}
+
+/** Executes only explicitly approved, allow-listed local reminder tasks. */
+class AutomationAgent(private val context: Context) {
+    fun runNext(): AgentTaskStore.Task? {
+        AgentTaskStore(context).use { tasks ->
+            val task = tasks.claimNext() ?: return null
+            try {
+                require(task.action == AgentTaskStore.ACTION_CREATE_REMINDER) { "Action is not allow-listed." }
+                val payload = JSONObject(task.payload)
+                val text = payload.getString("text").trim()
+                val triggerAt = payload.getLong("triggerAt")
+                require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
+                require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
+                ReminderStore(context).use { reminders ->
+                    val id = reminders.add(text, triggerAt)
+                    val reminder = reminders.active().first { it.id == id }
+                    ReminderScheduler.schedule(context, reminder)
+                }
+                tasks.finish(task.id, success = true)
+                return tasks.get(task.id)
+            } catch (t: Throwable) {
+                tasks.finish(task.id, success = false, error = t.message ?: t.javaClass.simpleName)
+                return tasks.get(task.id)
+            }
+        }
+    }
+}
