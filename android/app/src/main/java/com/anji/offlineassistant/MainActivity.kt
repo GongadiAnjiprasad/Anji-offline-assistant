@@ -121,26 +121,47 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         val reminderMatch = Regex("^(?:remind me in|set reminder in)\\s+(\\d+)\\s+(minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(text)
+            ?: Regex("^(\\d+)\\s*(నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు)\\s*(?:నాకు\\s*)?(.+)$").find(text)
+            ?: Regex("^(\\d+)\\s*(nimishallo|nimishalaki|gantallo|gantalaki)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (reminderMatch != null) {
             val amount = reminderMatch.groupValues[1].toLongOrNull() ?: 0L
             val unit = reminderMatch.groupValues[2].lowercase(Locale.ROOT)
+            val isHours = unit.startsWith("h") || unit.startsWith("గంట") || unit.startsWith("ganta")
             val task = reminderMatch.groupValues[3].trim()
-            val multiplier = 60_000L
-            val maxAmount = if (unit.startsWith("h")) 720L else 43_200L
+            val maxAmount = if (isHours) 720L else 43_200L
             if (amount <= 0 || amount > maxAmount || task.isBlank()) return if (isTelugu()) "గరిష్ఠంగా 30 రోజుల లోపు reminder పెట్టండి." else "Please set a reminder within 30 days."
-            val duration = amount * multiplier * if (unit.startsWith("h")) 60L else 1L
+            val duration = amount * 60_000L * if (isHours) 60L else 1L
             if (duration <= 0L || duration > 30L * 24 * 60 * 60 * 1000)
                 return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
             return try {
                 if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
-                val store = ReminderStore(this)
-                val id = store.add(task, System.currentTimeMillis() + duration)
-                val reminder = store.active().first { it.id == id }
-                ReminderScheduler.schedule(this, reminder)
-                store.close()
-                if (isTelugu()) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+                ReminderStore(this).use { store ->
+                    val id = store.add(task, System.currentTimeMillis() + duration)
+                    ReminderScheduler.schedule(this, store.active().first { it.id == id })
+                }
+                if (isTelugu() || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta")) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
             } catch (t: Throwable) {
                 if (isTelugu()) "Reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that reminder: ${t.message ?: "error"}"
+            }
+        }
+
+        if (normalized in setOf("show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు", "reminders chupinchu", "reminders choopinchu")) {
+            return ReminderStore(this).use { store ->
+                val items = store.active()
+                if (items.isEmpty()) if (isTelugu()) "ప్రస్తుతం reminders ఏవీ లేవు." else "You have no active reminders."
+                else items.joinToString("\\n") { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
+            }
+        }
+
+        val cancelReminder = Regex("^(?:cancel|delete|remove)\\s+reminder\\s+#?(\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        if (cancelReminder != null) {
+            val id = cancelReminder.groupValues[1].toLongOrNull() ?: -1L
+            if (id <= 0L) return if (isTelugu()) "Reminder ID సరిగా లేదు." else "That reminder ID is invalid."
+            return ReminderStore(this).use { store ->
+                val existed = store.active().any { it.id == id }
+                if (existed) { ReminderScheduler.cancel(this, id); store.delete(id) }
+                if (existed) if (isTelugu()) "Reminder #$id తొలగించాను." else "Cancelled reminder #$id."
+                else if (isTelugu()) "ఆ ID తో active reminder దొరకలేదు." else "No active reminder found with that ID."
             }
         }
 
@@ -153,7 +174,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
 
-        if (normalized in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు")) {
+        if (normalized in setOf("show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు")) {
             val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
             val title = p.getString("latest_title", "").orEmpty()
             val body = p.getString("latest_text", "").orEmpty()
@@ -320,10 +341,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి",
             "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
             "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు",
-            "show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు",
+            "show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు",
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
             "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు"
-        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
             listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
     }
 
