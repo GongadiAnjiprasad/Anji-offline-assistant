@@ -441,6 +441,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "notification reply status", "can i reply", "reply availability",
             "hide notification content", "notification privacy on", "show notification content", "notification privacy off",
             "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు",
+            "hide notification content", "notification privacy on", "show notification content", "notification privacy off",
+            "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు",
             "show notification history", "list notifications", "notification history",
             "clear notification history", "delete notification history",
             "pause notification capture", "stop notification capture",
