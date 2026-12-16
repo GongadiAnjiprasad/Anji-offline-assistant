@@ -16,7 +16,6 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
-import android.widget.Toast
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -33,11 +32,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val normalized = text.lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return "Please say or type a command."
         if (normalized == "help" || normalized.contains("sahayam") || normalized.contains("commands"))
-            return "I can listen in Telugu or English when this phone has the required offline speech model. Try remember followed by your note."
+            return "Try: remember <your note>, or show memories."
         val note = Regex("^(remember|gurthupettuko)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "") ?: ""
-            val updated = (old + "\\n" + note.groupValues[2]).trim()
+            val updated = (old + "\n" + note.groupValues[2]).trim()
             prefs.edit().putString("notes", updated).apply()
             return "Saved on this phone."
         }
@@ -50,12 +49,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun speakOffline(text: String) {
         val engine = tts ?: return
+        val wantedLanguage = if (selectedLanguage.startsWith("te")) "te" else "en"
         val voice: Voice? = engine.voices?.firstOrNull {
-            it.locale.language == if (selectedLanguage.startsWith("te")) "te" else "en" &&
-                !it.isNetworkConnectionRequired
+            it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired
         }
         if (voice == null) {
-            status.text = "Text works offline. No matching offline TTS voice is installed."
+            status.text = "No matching offline TTS voice is installed. Text commands still work."
             return
         }
         engine.voice = voice
@@ -63,8 +62,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun handle(text: String) {
-        output.text = "You: $text\\nAssistant: " + respond(text)
-        speakOffline(output.text.toString().substringAfter("Assistant: "))
+        val reply = respond(text)
+        output.text = "You: $text\nAssistant: $reply"
+        speakOffline(reply)
     }
 
     private fun startListening() {
@@ -77,27 +77,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.text = "This phone does not report an on-device speech service. No cloud fallback will be used."
+            status.text = "No on-device speech service reported. Cloud fallback is disabled."
             return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
             speech.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening locally…" }
-                override fun onBeginningOfSpeech() { }
-                override fun onRmsChanged(rmsdB: Float) { }
-                override fun onBufferReceived(buffer: ByteArray?) { }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { status.text = "Processing on device…" }
                 override fun onError(error: Int) {
-                    status.text = "Offline speech unavailable (error $error). Check that the $selectedLanguage offline model is installed."
+                    status.text = "Offline speech error $error. Check whether $selectedLanguage model is installed."
                 }
                 override fun onResults(results: Bundle?) {
                     val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (phrase.isNullOrBlank()) status.text = "No speech recognized."
                     else { status.text = "Recognized locally."; handle(phrase) }
                 }
-                override fun onPartialResults(partialResults: Bundle?) { }
-                override fun onEvent(eventType: Int, params: Bundle?) { }
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
             })
         }
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -116,9 +116,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(result: Int) {
-        if (result == TextToSpeech.SUCCESS) {
-            status.text = "Text commands ready. Offline speech depends on installed device models."
-        } else status.text = "Text commands ready. TTS engine failed to initialize."
+        status.text = if (result == TextToSpeech.SUCCESS) {
+            "Typed commands ready. Offline voice depends on installed device voices."
+        } else "Typed commands ready. TTS engine initialization failed."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,15 +132,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val title = TextView(this).apply { text = "Anji Offline Assistant"; textSize = 24f }
         status = TextView(this).apply { text = "Starting local services…"; textSize = 14f }
         val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val english = Button(this).apply { text = "English"; setOnClickListener { selectedLanguage = "en-IN"; status.text = "Language: English (India)" } }
-        val telugu = Button(this).apply { text = "తెలుగు"; setOnClickListener { selectedLanguage = "te-IN"; status.text = "Language: Telugu (India)" } }
-        languageRow.addView(english); languageRow.addView(telugu)
+        val english = Button(this).apply {
+            text = "English"
+            setOnClickListener { selectedLanguage = "en-IN"; status.text = "Language: English (India)" }
+        }
+        val telugu = Button(this).apply {
+            text = "తెలుగు"
+            setOnClickListener { selectedLanguage = "te-IN"; status.text = "Language: Telugu (India)" }
+        }
+        languageRow.addView(english)
+        languageRow.addView(telugu)
         input = EditText(this).apply { hint = "Type English or Telugu transliteration" }
         val run = Button(this).apply { text = "Run local command"; setOnClickListener { handle(input.text.toString()) } }
         val listen = Button(this).apply { text = "Listen (on-device)"; setOnClickListener { startListening() } }
         output = TextView(this).apply { text = "Ready. Type help."; textSize = 18f; setPadding(0, 24, 0, 24) }
-        layout.addView(title); layout.addView(status); layout.addView(languageRow)
-        layout.addView(input); layout.addView(run); layout.addView(listen); layout.addView(output)
+        layout.addView(title)
+        layout.addView(status)
+        layout.addView(languageRow)
+        layout.addView(input)
+        layout.addView(run)
+        layout.addView(listen)
+        layout.addView(output)
         setContentView(layout)
     }
 
