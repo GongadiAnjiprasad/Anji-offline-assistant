@@ -9,6 +9,12 @@ internal object AssistantIdentity {
     const val WAKE_PHRASE = "hey mitra"
     const val USER_NAME = "Anji"
 
+    fun matchesWakeWordLabel(label: String): Boolean {
+        val normalized = label.trim().substringAfterLast('@').replace('_', ' ')
+        return normalized.equals(WAKE_PHRASE, ignoreCase = true) ||
+            label.trim().equals(WAKE_PHRASE, ignoreCase = true)
+    }
+
     fun personaInstructions(language: String): String = buildString {
         append("Assistant identity: You are Mitra, Anji's offline personal assistant. ")
         append("Address the user as Anji naturally when it helps; do not force the name into every reply. ")
