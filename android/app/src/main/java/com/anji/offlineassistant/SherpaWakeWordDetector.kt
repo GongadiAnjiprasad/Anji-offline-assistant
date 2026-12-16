@@ -12,8 +12,7 @@ import java.io.File
 import kotlin.concurrent.thread
 
 /**
- * Foreground-only wake-word listener based on sherpa-onnx v2.0.1 KWS Android sample.
- * It listens only while the user explicitly starts it from the visible app.
+ * Local wake-word detector used by the user-started hands-free foreground service.
  */
 class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     companion object {
@@ -99,6 +98,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                     onError(t.message ?: t.javaClass.simpleName)
                 } finally {
                     releaseAudio()
+                    releaseSpotter()
                     if (detected) onWakeWord()
                 }
             }
