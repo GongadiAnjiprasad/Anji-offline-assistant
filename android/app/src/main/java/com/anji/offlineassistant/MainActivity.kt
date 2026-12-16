@@ -250,7 +250,7 @@ No account is created, so account deletion is not applicable. This notice descri
             .show()
     }
 
-    private fun startListening() {    private fun startListening() {
+    private fun startListening() {
         if (Build.VERSION.SDK_INT < 33) {
             status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
         }
