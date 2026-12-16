@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+.DS_Store
+.gradle/
+.idea/
+build/
+local.properties
+*.apk
+*.aab
+models/
+*.onnx
+*.cact
+*.gguf
+*.bin
