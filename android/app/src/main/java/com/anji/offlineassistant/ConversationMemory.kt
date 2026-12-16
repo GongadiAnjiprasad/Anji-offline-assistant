@@ -9,7 +9,10 @@ import android.database.sqlite.SQLiteOpenHelper
  * Private, on-device transcript memory. No network access or third-party service.
  * Messages are stored as plain text with timestamps so they can be searched later.
  */
-class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversation_memory.db", null, 1) {
+class ConversationMemory(
+    context: Context,
+    databaseName: String = "conversation_memory.db"
+) : SQLiteOpenHelper(context, databaseName, null, 1) {
     data class Message(val id: Long, val role: String, val text: String, val createdAt: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
