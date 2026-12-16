@@ -86,7 +86,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                             val keyword = activeSpotter.getResult(activeStream).keyword
                             if (keyword.isNotBlank()) {
                                 activeSpotter.reset(activeStream)
-                                if (keyword.contains(WAKE_PHRASE, ignoreCase = true)) {
+                                if (AssistantIdentity.matchesWakeWordLabel(keyword)) {
                                     detected = true
                                     running = false
                                     break
