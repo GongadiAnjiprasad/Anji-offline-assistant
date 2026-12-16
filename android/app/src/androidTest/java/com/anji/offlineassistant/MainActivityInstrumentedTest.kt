@@ -57,6 +57,60 @@ class MainActivityInstrumentedTest {
         scenario.close()
     }
 
+
+    @Test
+    fun offlineUtilityCommandsReturnLocalDeviceInformation() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
+            activity.findViewById<Button>(R.id.english_button).performClick()
+            val input = activity.findViewById<EditText>(R.id.command_input)
+            val output = activity.findViewById<TextView>(R.id.command_output)
+            val run = activity.findViewById<Button>(R.id.run_command)
+
+            input.setText("what time is it")
+            run.performClick()
+            assertTrue(output.text.toString().contains("The time is"))
+
+            input.setText("today's date")
+            run.performClick()
+            assertTrue(output.text.toString().contains("Today's date is"))
+
+            input.setText("battery status")
+            run.performClick()
+            assertTrue(
+                output.text.toString().contains("Battery is at") ||
+                    output.text.toString().contains("Battery information is unavailable.")
+            )
+
+            input.setText("help")
+            run.performClick()
+            assertTrue(output.text.toString().contains("battery status"))
+        }
+        scenario.close()
+    }
+
+    @Test
+    fun unsupportedCommandsAreSafelyRejected() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
+            activity.findViewById<Button>(R.id.english_button).performClick()
+            val input = activity.findViewById<EditText>(R.id.command_input)
+            val output = activity.findViewById<TextView>(R.id.command_output)
+            val run = activity.findViewById<Button>(R.id.run_command)
+
+            input.setText("delete all my phone files")
+            run.performClick()
+            assertTrue(output.text.toString().contains("I don't have that local command yet."))
+
+            input.setText("show memories")
+            run.performClick()
+            assertTrue(output.text.toString().contains("No saved notes yet."))
+        }
+        scenario.close()
+    }
+
     @Test
     fun selectedLanguageSurvivesActivityRecreation() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
