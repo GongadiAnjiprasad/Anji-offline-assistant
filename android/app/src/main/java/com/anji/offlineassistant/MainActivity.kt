@@ -142,7 +142,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return "Select a folder. I can list/search names inside it only; I will not modify or delete files."
         }
         if (normalized in setOf("list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు")) return describeLocalFiles()
-        val fileSearch = Regex("""^(?:search files|find file|find files)\\s+(.+)$""", RegexOption.IGNORE_CASE).find(text)
+        val fileSearch = Regex("""^(?:search files|find file|find files)\s+(.+)$""", RegexOption.IGNORE_CASE).find(text)
         if (fileSearch != null) return describeLocalFiles(fileSearch.groupValues[1].trim())
 
         val replyRequest = Regex("^(?:reply notification with|reply to notification)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
