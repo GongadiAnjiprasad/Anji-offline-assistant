@@ -2,6 +2,8 @@ package com.anji.offlineassistant
 
 import android.Manifest
 import android.app.Activity
+import android.app.AlertDialog
+import android.app.RemoteInput
 import androidx.documentfile.provider.DocumentFile
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -95,6 +97,38 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val normalized = text.lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
 
+        val replyRequest = Regex("^(?:reply notification with|reply to notification)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (replyRequest != null) {
+            val message = replyRequest.groupValues[1].trim()
+            if (message.isBlank()) return if (isTelugu()) "Reply message ఖాళీగా ఉంది." else "The reply message is empty."
+            val target = NotificationReplyBridge.target
+                ?: return if (isTelugu()) "ఇటీవల reply చేయగల notification లేదు. ఆ notification ఇంకా active లో ఉందో చూడండి." else "No active notification with an inline-reply action is available."
+            AlertDialog.Builder(this)
+                .setTitle("Review notification reply")
+                .setMessage("App: ${target.packageName}\\nTo: ${target.title}\\n\\nMessage:\\n$message\\n\\nSend only after you confirm.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Send reply") { _, _ ->
+                    try {
+                        val fillIn = Intent()
+                        val results = android.os.Bundle().apply {
+                            putCharSequence(target.remoteInputs.first().resultKey, message)
+                        }
+                        RemoteInput.addResultsToIntent(target.remoteInputs, fillIn, results)
+                        target.pendingIntent.send(this, 0, fillIn)
+                        status.text = "Reply sent to ${target.packageName}."
+                    } catch (_: Exception) {
+                        status.text = "Reply could not be sent. The notification may have expired."
+                    }
+                }
+                .show()
+            return if (isTelugu()) "Reply పంపే ముందు preview చూపించాను. Send reply నొక్కితేనే పంపబడుతుంది." else "Reply preview is ready. Nothing is sent until you tap Send reply."
+        }
+        if (normalized in setOf("notification reply status", "can i reply", "reply availability")) {
+            val target = NotificationReplyBridge.target
+            return if (target == null) "No active notification currently exposes an inline reply action."
+            else "Reply available for ${target.packageName}: ${target.title}. A confirmation dialog is required before sending."
+        }
+
         val help = normalized in setOf("help", "sahayam", "సహాయం", "సహాయము") ||
             normalized.contains("commands") || normalized.contains("ఏం చేయగలవు")
         if (help) return if (isTelugu())
@@ -178,7 +212,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", false).apply()
             return if (isTelugu()) "Notification capture pause చేశాను." else "Notification capture paused. Existing local history is unchanged."
         }
-        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు")) {
+        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు", "notification reply status", "can i reply", "reply availability")) {
             getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", true).apply()
             return if (isTelugu()) "Notification capture మళ్లీ ప్రారంభించాను." else "Notification capture resumed."
         }
@@ -369,6 +403,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
             "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు",
             "show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు",
+            "notification reply status", "can i reply", "reply availability",
             "show notification history", "list notifications", "notification history",
             "clear notification history", "delete notification history",
             "pause notification capture", "stop notification capture",
@@ -377,7 +412,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు",
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
             "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు"
-        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్", "show notification history", "list notifications", "notification history", "clear notification history", "delete notification history", "pause notification capture", "stop notification capture", "resume notification capture", "start notification capture", "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు", "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:reply notification with|reply to notification)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్", "show notification history", "list notifications", "notification history", "clear notification history", "delete notification history", "pause notification capture", "stop notification capture", "resume notification capture", "start notification capture", "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు", "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
             listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
     }
 
