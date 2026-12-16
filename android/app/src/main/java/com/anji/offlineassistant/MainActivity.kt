@@ -226,7 +226,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             renderConversation()
             status.text = "Opening requested phone action…"
             try {
-                startActivity(deviceAction.intent)
+                if (deviceAction.intent.action == Intent.ACTION_PICK &&
+                    deviceAction.intent.data == android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI) {
+                    startActivityForResult(deviceAction.intent, 45)
+                } else {
+                    startActivity(deviceAction.intent)
+                }
             } catch (_: Exception) {
                 status.text = "This action is not supported by an installed app."
             }
@@ -390,6 +395,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == 44 && resultCode == RESULT_OK) {
             data?.data?.let { importWakeWordModel(it) }
+        }
+        if (requestCode == 45 && resultCode == RESULT_OK) {
+            val contactUri = data?.data
+            if (contactUri == null) {
+                status.text = "No contact selected."
+            } else {
+                val projection = arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER)
+                contentResolver.query(contactUri, projection, null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val number = cursor.getString(0)?.trim().orEmpty()
+                        if (number.isNotBlank()) {
+                            val dial = Intent(Intent.ACTION_DIAL, android.net.Uri.fromParts("tel", number, null))
+                            try {
+                                startActivity(dial)
+                                status.text = "Dialer opened. Review the number and place the call yourself."
+                            } catch (_: Exception) {
+                                status.text = "No dialer app is available."
+                            }
+                        } else status.text = "Selected contact has no phone number."
+                    } else status.text = "Could not read the selected contact."
+                } ?: run { status.text = "Could not access the selected contact." }
+            }
         }
     }
 
