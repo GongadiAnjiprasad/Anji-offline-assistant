@@ -64,4 +64,20 @@ class DeviceActionRouterInstrumentedTest {
         assertNull(DeviceActionRouter.create(context, "delete all my files"))
         assertNull(DeviceActionRouter.create(context, "send money to 9876543210"))
     }
+    @Test
+    fun contactNameCallOpensPhoneContactPickerWithoutDirectCalling() {
+        val action = DeviceActionRouter.create(context, "call to home")
+        assertNotNull(action)
+        assertEquals(Intent.ACTION_PICK, action!!.intent.action)
+        assertEquals(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, action.intent.data)
+        assertTrue(action.reply.contains("no call is placed automatically"))
+    }
+
+    @Test
+    fun contactPickerCommandSupportsTenglishName() {
+        val action = DeviceActionRouter.create(context, "phone amma")
+        assertNotNull(action)
+        assertEquals(Intent.ACTION_PICK, action!!.intent.action)
+    }
+
 }
