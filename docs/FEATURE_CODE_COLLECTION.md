@@ -97,3 +97,57 @@ This is a source-code collection and reuse decision register. A repository being
 5. Benchmark actual multilingual ASR, Telugu TTS and local LLM model files on the target phone.
 6. Add semantic memory only after selecting an offline embedding model and measuring storage/RAM.
 7. Build Windows only after Android passes offline and real-device acceptance tests.
+
+
+## Expanded source-level audit — 2026-12-16
+
+The following repositories were newly inspected beyond the initial seven. This section distinguishes actual source inspection from README-only feature claims.
+
+### New source inspection results
+
+8. **Offline Telugu ASR for Android** — https://github.com/hrushik98/offline-telugu-asr-android
+   - Repository contains a root MIT LICENSE; it explicitly excludes upstream model weights from that licence.
+   - Inspected MainActivity.kt, FbankExtractor.kt, and android-app/app/build.gradle.kts.
+   - Actual implementation: streaming 16 kHz audio capture, energy-based VAD, partial re-decode, ONNX Runtime encoder/CTC decoder, PyTorch preprocessing, selectable fp32/int8 bundles.
+   - Compatibility: min SDK 26 / Java 17, but it adds ONNX Runtime 1.26.0 and PyTorch Android 2.1.0 and expects an arm64 phone. Model preparation requires gated AI4Bharat access and roughly 2.5 GB download; model licences remain separate.
+   - Decision: strongest Telugu ASR candidate found so far. Do not transplant the full Activity. Extract/port the recognizer pipeline behind our existing SherpaOfflineAsr interface only after model terms, memory/CPU, and target-device tests. It is not Tenglish-tested in the inspected README.
+
+9. **OfflineVoiceAI-Android** — https://github.com/edgeaitechnologies/offline-voice-ai
+   - Inspected README, project tree and public Kotlin API files: VoiceAIManager.kt, SttEngine.kt, TtsEngine.kt, SttListeningConfig.kt, VoiceAIListener.kt, TtsSpeakingListener.kt, TtsStreamingCallback.kt, AssetExtractor.kt.
+   - README documents Vosk STT + Sherpa-ONNX VITS TTS, coroutine API, streaming TTS and silence timeout. Its documented example models are English Vosk and English Piper.
+   - No root LICENSE file was present in the inspected repository tree. Do not copy or depend on this library until licensing is clarified. The example English voices do not solve Telugu TTS.
+
+10. **OffHand** — https://github.com/MRDarshan7/OffHand
+   - Inspected Validator.kt, DateResolver.kt, CompositeActionParser.kt, action state/data models and parser tests.
+   - Strong implementation pattern: parser output is treated as a draft; a separate validator resolves contacts/dates and flags missing fields; user confirmation precedes execution; Room-backed state machine/outbox is tested.
+   - The inspected tree did not contain a root LICENSE file. Do not copy its source until licensing is clarified. Its six actions are email, calendar event, reminder, laptop file, laptop clipboard and note; it is not a general phone assistant and includes network bridge/email delivery components that must not enter our offline core.
+
+11. **AmitAI** — https://github.com/amiitdev/AmitAI
+   - Inspected source: WakeWordService.kt, LocalTts.kt, AmitSchedulerModule.kt, ScheduleReceiver.kt, AutomationPolicy.kt, AmitAccessibilityService.kt, MicGate.kt.
+   - Useful architecture references: foreground microphone service, mic ownership gate, offline Sherpa-ONNX Piper/Kitten TTS, scheduled jobs, and explicit automation policy.
+   - The inspected repository tree did not contain a root LICENSE file. Do not copy source until licensing is clarified. It is React Native + Kotlin rather than a direct native Kotlin drop-in. Its documented voice assets are English; Telugu suitability is not established.
+
+12. **Nova — Real-Time Offline Android Voice Assistant** — https://github.com/mathanroot/nova-ai
+   - Inspected: WakeWordForegroundService.kt, ConversationManager.kt, IntentParser.kt, action handlers, wake-word manager, audio recorder and unit tests.
+   - Useful architecture references: explicit assistant state machine, foreground wake-word lifecycle, follow-up conversation state, pause/continuation handling, deterministic intent registry and system intent actions.
+   - The inspected repository tree did not contain a root LICENSE file. Do not copy source until licensing is clarified. README's offline claims and code structure are not proof of Telugu/Tenglish support or real-device background reliability.
+
+13. **The Machine** — https://github.com/hasan-ismail/themachine
+   - Repository declares GNU AGPL-3.0. README says it is still in development; its stated v1 scope is alarms, timers and reminders, with wake word, multilingual recognition, general chat and automations explicitly out of scope.
+   - Model stack is Whisper English, Gemma and Piper English; large model storage/RAM requirements. Not a fit for Telugu/Tenglish assistant scope.
+   - Decision: reference only; do not import into this project without an explicit copyleft decision.
+
+### Expanded coverage conclusions
+
+- **Telugu ASR:** a real MIT-licensed Android implementation now inspected; upstream gated model terms, model weights, device load and Tenglish performance remain unresolved.
+- **Telugu TTS:** no compatible, licence-cleared, tested Telugu neural voice implementation has yet been verified. Android system TTS may work only if the device has an installed offline Telugu voice; this must be tested on the target phone.
+- **Notification reading/reply:** no licence-cleared, complete drop-in implementation has been found. Build our own Android NotificationListenerService and RemoteInput reply flow, with per-app opt-in, duplicate suppression, lock-screen privacy and explicit send approval.
+- **Always-on wake word:** there are useful foreground-service patterns in inspected code, but candidate source licensing is unresolved for AmitAI/Nova. Existing Sherpa KWS adapter remains the safe base; Android OS restrictions and OEM battery management need physical-device validation.
+- **Memory:** existing SQLite transcript memory remains lexical. AmitAI memory code is unlicensed in the inspected tree; no licence-cleared, benchmarked Android offline embedding implementation has yet been selected.
+- **Offline local LLM:** current LiteRT-LM integration remains the project base. Candidate repos use differing runtimes/weights and do not establish a drop-in improvement. Need model licence, ABI, RAM, latency and multilingual benchmark.
+- **Action safety:** OffHand's independent validator/confirmation pattern is valuable but unlicensed in the inspected tree. Reimplement the pattern independently rather than copying code.
+- **Windows:** none of these Android repositories provides a compatible Windows implementation.
+
+### Remaining collection is not yet 100%
+
+This audit is not a claim that every relevant public repository or model has been found. Remaining work includes a wider repository/model search, Telugu TTS and multilingual Tenglish evaluation, a licence-cleared semantic embedding candidate, complete notification workflow source review, Android 14–16 foreground-service compliance, and real-device benchmarks. Only source code with verified reuse rights can be copied; unlicensed projects may be used as technical references, not source donors.
