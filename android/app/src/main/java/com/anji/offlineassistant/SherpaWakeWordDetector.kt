@@ -66,7 +66,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
         )
         try {
             spotter = KeywordSpotter(config = config)
-            stream = spotter!!.createStream(WAKE_PHRASE)
+            stream = spotter!!.createStream()
             val minBytes = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
