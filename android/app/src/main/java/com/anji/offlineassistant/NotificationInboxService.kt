@@ -5,7 +5,8 @@ import android.service.notification.StatusBarNotification
 
 /**
  * User-enabled notification listener. Captures a small local snapshot only;
- * it never forwards notification content to the model or sends replies.
+ * it never forwards notification content to the model. Reply actions are only exposed
+ * to the foreground UI for explicit review and confirmation.
  */
 class NotificationInboxService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
@@ -15,6 +16,12 @@ class NotificationInboxService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val item = sbn ?: return
         if (item.packageName == packageName) return
+        val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+        val blockedPackages = prefs.getStringSet("blocked_packages", emptySet()).orEmpty()
+        if (item.packageName in blockedPackages) {
+            NotificationReplyBridge.clear(item.key)
+            return
+        }
         val replyAction = item.notification.actions.orEmpty().firstOrNull { action ->
             action.actionIntent != null && action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
         }
@@ -30,10 +37,7 @@ class NotificationInboxService : NotificationListenerService() {
                 )
             )
         }
-        val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
         if (!prefs.getBoolean("capture_enabled", true)) return
-        val blockedPackages = prefs.getStringSet("blocked_packages", emptySet()).orEmpty()
-        if (item.packageName in blockedPackages) return
         val extras = item.notification.extras
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val body = extras.getCharSequence("android.text")?.toString().orEmpty()
