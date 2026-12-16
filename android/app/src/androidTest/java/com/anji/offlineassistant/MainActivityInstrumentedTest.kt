@@ -57,6 +57,21 @@ class MainActivityInstrumentedTest {
     }
 
     @Test
+    fun selectedLanguageSurvivesActivityRecreation() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
+            activity.findViewById<Button>(R.id.telugu_button).performClick()
+        }
+        scenario.recreate()
+        scenario.onActivity { activity ->
+            val status = activity.findViewById<TextView>(R.id.assistant_status)
+            assertTrue(status.text.toString().contains("తెలుగు"))
+        }
+        scenario.close()
+    }
+
+    @Test
     fun languageButtonsUpdateSelectionStatus() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
