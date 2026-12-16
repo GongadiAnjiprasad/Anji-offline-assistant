@@ -21,6 +21,8 @@ android {
 dependencies {
     // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
+    // Storage Access Framework tree/document support for importing offline model files.
+    implementation("androidx.documentfile:documentfile:1.0.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
