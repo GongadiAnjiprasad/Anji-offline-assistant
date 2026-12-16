@@ -137,6 +137,50 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
+        // Offline automation agent: planning is separate from approval and execution.
+        if (normalized.startsWith("agent plan ")) {
+            val plan = AgentTaskPlanner.plan(text.removePrefix("agent plan ").trim())
+                ?: return if (isTelugu()) "ఈ agent ప్రస్తుతం reminder plans మాత్రమే support చేస్తుంది. ఉదా: agent plan remind me in 10 minutes to call mom" else "This agent currently supports reminder plans only. Example: agent plan remind me in 10 minutes to call mom"
+            return try {
+                AgentTaskStore(this).use { tasks ->
+                    val id = tasks.enqueue(plan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(plan))
+                    if (isTelugu()) "Task #$id approval కోసం queue చేశాను. అమలు చేయడానికి 'agent approve #$id' తర్వాత 'agent run' చెప్పండి." else "Queued task #$id for approval. To execute it, say 'agent approve #$id' and then 'agent run'."
+                }
+            } catch (t: Throwable) {
+                "Could not queue agent task: ${t.message ?: "error"}"
+            }
+        }
+        if (normalized in setOf("agent tasks", "show agent tasks", "automation tasks")) {
+            return AgentTaskStore(this).use { tasks ->
+                val items = tasks.list(30)
+                if (items.isEmpty()) "No automation tasks queued."
+                else items.joinToString("\\n") { "#${it.id} · ${it.title} · ${it.state}" + (it.lastError?.let { error -> " · $error" } ?: "") }
+            }
+        }
+        val approveAgentTask = Regex("^agent approve #?(\\\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        if (approveAgentTask != null) {
+            val id = approveAgentTask.groupValues[1].toLongOrNull() ?: -1L
+            return AgentTaskStore(this).use { tasks ->
+                if (id > 0 && tasks.approve(id)) "Task #$id approved and queued. Say 'agent run' to execute."
+                else "Task #$id could not be approved. Check its current state with 'agent tasks'."
+            }
+        }
+        val cancelAgentTask = Regex("^agent cancel #?(\\\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        if (cancelAgentTask != null) {
+            val id = cancelAgentTask.groupValues[1].toLongOrNull() ?: -1L
+            return AgentTaskStore(this).use { tasks ->
+                if (id > 0 && tasks.cancel(id)) "Cancelled agent task #$id."
+                else "Task #$id could not be cancelled. Only waiting or queued tasks can be cancelled."
+            }
+        }
+        if (normalized in setOf("agent run", "run agent task", "execute approved task")) {
+            val result = AutomationAgent(this).runNext()
+                ?: return "No approved automation tasks are waiting to run."
+            return if (result.state == AgentTaskStore.State.SUCCEEDED)
+                "Agent completed task #${result.id}: ${result.title}"
+            else "Agent task #${result.id} failed: ${result.lastError ?: "unknown error"}"
+        }
+
 
         if (normalized in setOf("browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు")) {
             browseLocalFiles()
