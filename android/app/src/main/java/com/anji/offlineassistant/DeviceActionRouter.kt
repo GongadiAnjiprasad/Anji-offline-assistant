@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.Settings
 import java.util.Locale
 
@@ -25,6 +26,13 @@ object DeviceActionRouter {
                 return Action("Opening display settings.", Intent(Settings.ACTION_DISPLAY_SETTINGS))
             lower in setOf("open battery settings", "battery settings", "బ్యాటరీ సెట్టింగ్స్") ->
                 return Action("Opening battery settings.", Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS))
+        }
+
+        val contactCall = Regex("^(?:call|dial|phone|కాల్)\\s+(?:to\\s+)?([A-Za-z][A-Za-z .'-]{0,39})$", RegexOption.IGNORE_CASE).find(text)
+        if (contactCall != null) {
+            val contactName = contactCall.groupValues[1].trim()
+            val picker = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+            return Action("Choose $contactName from your contacts. I will open the dialer for your review; no call is placed automatically.", picker)
         }
 
         val dial = Regex("^(?:call|dial|phone|కాల్)\\s+([+0-9][0-9 -]{4,20})$", RegexOption.IGNORE_CASE).find(text)
