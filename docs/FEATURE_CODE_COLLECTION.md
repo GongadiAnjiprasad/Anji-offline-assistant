@@ -216,3 +216,29 @@ Android's official foreground-service rules are a hard requirement, not an imple
 - Confirmed Telugu model notice: acoustic model and text/flow ONNX weights are CC BY 4.0, trained on Telugu Rasa (AI4Bharat); attribution to the model and Rasa authors/dataset is required. Vocos vocoder weights are MIT and based on LibriTTS CC BY 4.0. The notice states no GPL/eSpeak inference dependency.
 - NekoSpeak engines module requires min SDK 26 / Java 17, but compile SDK 37. It depends on ONNX runtime module, JTransforms and other internal modules. This is not a one-file drop-in; dependency graph, ABI and our compile toolchain must be reconciled.
 - Status: source licence and Telugu model licence are verified from repository files; **integration is still not approved** until dependency notices, model SHA download and playback tests are complete. Target phone performance and Telugu naturalness cannot be confirmed without device playback.
+
+
+### Additional source audit — notification handling and semantic memory
+
+20. **OAssist** — https://github.com/outsidepro-arts/OAssist
+   - Root source licence inspected: MIT. Inspected the Android NotificationListenerService implementation and its file-backed MemoryStore.
+   - Notification listener is deliberately passive: notification callbacks are ignored and the service exposes an instance for explicit on-demand reads. It avoids automatically streaming notification contents into the model.
+   - MemoryStore provides a small suspendable read/write/append/clear interface, atomic file writes and a bounded memory prompt. This is a useful architecture pattern, but it is a single text memory file, not semantic retrieval.
+   - Decision: eligible for selective MIT-licensed architecture/code reuse with copyright notice, after checking package/dependency fit. Do not import the full OAssist application or its privileged/accessibility tools.
+
+21. **NO RADAR** — https://github.com/CallesnikovProduction/no-radar-addon-open-source
+   - Root licence inspected: Apache-2.0. Inspected notification listener/registry/dispatch-gate source paths, unit-test tree and RemoteInputExecutor.
+   - Useful source patterns: separate notification snapshots from listener lifecycle; explicit dispatch gate to suppress repeated callbacks and semantically duplicate reposts; session IDs prevent late callbacks from a previous session; RemoteInputExecutor supplies a reply through the notification action's PendingIntent.
+   - The repository README describes an active pre-release engineering preview, not production-ready unattended messaging. Notification reply is only possible when the source app exposes a compatible RemoteInput action. A successful PendingIntent send does not prove that the recipient received the message.
+   - Decision: strong Apache-2.0 candidate for selective notification deduplication and reply adapter reuse. Integrate only behind Hello's explicit user approval; never auto-send generated text. Preserve Apache notices and test Android/API compatibility.
+
+22. **Multilingual E5 Small ONNX model** — https://huggingface.co/intfloat/multilingual-e5-small
+   - Hugging Face model page identifies the model as MIT-licensed and multilingual (94 languages). The ONNX export includes a standard model around 470 MB and an optimized O4 export around 235 MB; tokenizer assets are additional.
+   - This is a plausible Telugu semantic-memory candidate, unlike English-oriented Nomic Embed. However, 235–470 MB is a significant download/storage footprint for this phone assistant, and no target-device latency/RAM or Telugu/Tenglish retrieval evaluation has been run.
+   - Decision: candidate only, not selected or downloaded. Test a small, quantized multilingual model and benchmark Telugu script, Romanized Telugu, English and mixed queries before adding embeddings to SQLite. Do not assume that language coverage alone guarantees good Tenglish retrieval.
+
+### New audit conclusions
+- Notification feature now has a clearer permissively licensed source candidate: NO RADAR (Apache-2.0), with tests and duplicate-suppression architecture. OAssist (MIT) provides a separate passive notification-access and local text-memory pattern.
+- Semantic memory still has no approved, lightweight model for this target device. Multilingual E5 Small is MIT and covers 94 languages, but its ONNX weights are large and Tenglish accuracy/device performance remain unverified.
+- Android background microphone restrictions remain a platform constraint: the wake-word feature cannot be promised as unrestricted invisible always-on operation. User-visible start, permission, foreground notification and OS/OEM lifecycle handling are required.
+- These are research findings only. No new code from these repositories has been merged into the app by this documentation update.
