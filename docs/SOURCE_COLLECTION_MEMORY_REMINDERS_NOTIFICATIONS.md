@@ -182,3 +182,29 @@ Fetched directly from the upstream default branches; blob SHAs are recorded for 
 - Newly verified: the principal Jandal memory DAO/entity set, database registration, clock models/repository/scheduler interface and scheduling test; NO RADAR listener/reader; OAssist memory-store source re-confirmed.
 - Still open: exact migration chain and full memory database schema closure; sqlite-vec native C/C++ and CMake sources; embedding engine/model dependencies and licence; alarm receiver's repository/notification/boot dependencies; NO RADAR domain data classes, listener collaborators and Gradle dependency graph; OAssist atomic-write helper and actual tests; complete licence/attribution audit.
 - This remains source collection, not integration. No app code, main branch, release or APK was changed.
+
+
+## Second accelerated batch — native vector and notification model closure (2026-12-16)
+
+### Jandal AI — native vector-store files and embedding contract
+| Path | Blob SHA | Role |
+|---|---|---|
+| `core/memory/src/main/cpp/CMakeLists.txt` | `23b6061121ba6b6947c5982f442e434cab2013a7` | Builds bundled SQLite, sqlite-vec and JNI into `libkernelvec.so`; NDK/CMake native build is mandatory. |
+| `core/memory/src/main/cpp/kernel_vec_jni.cpp` | `60474bf9d11914941bbb20ea2e54d090bf0028ea` | JNI implementation for vector database open/close, SQL, upsert, delete and nearest-neighbour search. |
+| `core/memory/src/main/cpp/sqlite-vec.c` | `de3176f9ca28a273c5086f1cc995ebf4e3c04c22` | Bundled sqlite-vec implementation; header pins sqlite-vec v0.1.9 / source commit e9f598abfa0c06b328d8fe5da9c3760cce74be10. |
+| `core/memory/src/main/cpp/sqlite-vec.h` | `b822f170f4289c184dd007228363d4cc9df012fb` | sqlite-vec API header and version metadata. |
+| `core/memory/src/main/cpp/sqlite3.h` | `b536f64a453521b79dd7928485169421b8c64931` | SQLite public API header; upstream header includes SQLite's blessing/public-domain-style notice. |
+| `core/inference/src/main/java/com/kernel/ai/core/inference/EmbeddingEngine.kt` | `fe0810f38a3c3c4536f98c3370b8b744942812ac` | Embedding interface: fixed-dimensional query/document vectors and native-resource close contract. |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/vector/VectorStoreJni.kt` | `f79c66f6a00939b2c8eb78861824b3306f6d086e` | Kotlin JNI bridge; loads `kernelvec` native library. |
+
+Native build closure is only partially collected: the full SQLite amalgamation and any remaining headers/configuration still need a bounded audit; sqlite-vec's own upstream licence and bundled-file provenance must be verified before reuse. A fetched large amalgamation is not automatically a licence clearance.
+
+### NO RADAR — notification data model and app dependency versions
+- `app/src/main/java/com/callesnikovdev/noradar/core/domain/NRNotificationSnapshot.kt` — SHA `d0ee62ab64399964da2aac2f9f79f1cb6de38291`. Contains `NRNotificationSnapshot`, `NRNotificationTimestampSource` and `NRNotificationReplyAction` in one source file. The snapshot carries source package, conversation, text, timestamp provenance and optional RemoteInput action.
+- `app/build.gradle.kts` — SHA `4b3b917052941d56e8152a768e8d57eef15f1ddc`. Android app minSdk 24, target/compile SDK 36, Compose dependencies and LiteRT-LM 0.14.0. This does not establish compatibility of the complete NO RADAR listener graph with Hello; listener references additional app graph/background/orchestration classes and cannot be transplanted alone.
+- `gradle/libs.versions.toml` — SHA `e60726c74cebd5ef506d1ac135fc8b6c74ab6202`. Version catalog fetched for dependency comparison.
+
+### Compatibility and safety findings
+- NO RADAR's notification reply model includes a PendingIntent and RemoteInput array. Hello must not copy the upstream auto-reply orchestration; only offer a user-reviewed reply and require a separate explicit confirmation before invoking any reply action.
+- Jandal's native vector implementation adds NDK/CMake/SQLite/sqlite-vec build and maintenance cost. This is a major compatibility and licensing audit item, not a ready-made dependency to paste into Hello.
+- The source collection report was updated and fetched back from GitHub to verify the saved content. Collection remains open: alarm receiver dependency closure/boot restore, notification listener collaborators and complete dependency graph, OAssist atomic-write helper/tests, remaining native files and complete attribution/licence review.
