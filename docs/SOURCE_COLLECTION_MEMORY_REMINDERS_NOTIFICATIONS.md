@@ -247,3 +247,28 @@ Use source selectively, not whole-repository transplant:
 3. NO RADAR notification lifecycle/registry/dedup patterns; do not import its autonomous orchestration or send replies without explicit user confirmation.
 
 Collection remains bounded to the three selected features and named candidate repositories. It is not a claim that all GitHub repositories have been exhaustively searched. No app integration, APK build, merge, deployment or main-branch change has been made by this collection update.
+
+
+## Hello integration work (2026-12-16)
+
+Changes committed on `feature/conversation-memory-ui` only:
+
+- Existing `ConversationMemory.kt` and `MemoryRelevance.kt` remain the active local transcript-memory implementation. Existing instrumentation tests cover English/Tenglish synonym recall and local database search. Jandal's Room/sqlite-vec/NDK stack was not transplanted because it is not a compatible drop-in for the current minSdk 26 app and would add a large dependency surface.
+- Added `ReminderStore.kt`: local SQLite persistence for reminder text, due time and enabled state.
+- Added `ReminderScheduler.kt`: AlarmManager exact scheduling when allowed, inexact fallback otherwise.
+- Added `ReminderReceiver.kt`: local reminder notification delivery and completion.
+- Added `ReminderBootReceiver.kt`: restore future reminders after device reboot.
+- Added relative English command parsing in `MainActivity.kt`: `remind me in 10 minutes to ...` and `set reminder in 2 hours to ...`.
+- Added `NotificationInboxService.kt`: user-enabled NotificationListenerService. It stores only the latest bounded title/text snapshot in app-private preferences; it does not send notification content to the local model and has no reply executor.
+- Added commands to open Notification Access settings and read the latest captured notification on demand.
+- Added manifest declarations for notification permission, boot restore receiver and notification listener service; added AndroidX Core for NotificationCompat.
+
+## Validation and remaining acceptance work
+
+- GitHub source files and current app integration files were fetched back after writes.
+- The existing pull request is #1, targeting `main`; no new PR was created. `main` has not been changed or merged by this work.
+- No GitHub Actions workflow run was returned for the latest integration commit at the time of this update. Therefore compilation and tests are NOT claimed as passed.
+- Still required before calling these features complete: run Android Gradle debug/release builds and emulator instrumentation tests; add dedicated ReminderStore/scheduler tests; verify Android 13+ notification permission flow; verify Notification Access opt-in and privacy disclosure; test reboot restoration, exact-alarm permission fallback, Doze delivery and cancellation; provide a user-facing reminder list/cancel UI; add explicit user-reviewed reply flow only if the product requires replies.
+- The current reminder parser supports relative English minute/hour commands only. Natural-language Telugu/Tenglish date/time parsing and recurring reminders are not implemented yet.
+- Notification inbox currently retains only the latest notification snapshot, not a full searchable notification history. No automatic reply or send action is implemented.
+- These are partial integration foundations, not a claim that all three feature requirements are fully complete.
