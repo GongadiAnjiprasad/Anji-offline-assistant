@@ -858,6 +858,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         detector.close()
+        if (!sherpaAsr.isModelInstalled) {
+            status.text = "Import the offline multilingual ASR model first; then tap Hands-free to start."
+            chooseSherpaModelFolder()
+            return
+        }
         try {
             val serviceIntent = Intent(this, WakeWordForegroundService::class.java)
                 .setAction(WakeWordForegroundService.ACTION_START)
@@ -865,12 +870,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else startService(serviceIntent)
             wakeWordActive = true
             wakePrefs.edit().putBoolean("active", true).apply()
-            button.text = "Wake: On"
-            status.text = "On-device wake-word listening is active. Android shows a persistent microphone notification; tap it after “Hello” is detected."
+            button.text = "Hands-free: On"
+            status.text = "Hands-free active: wake word → command → local response → spoken reply. No notification tap required."
         } catch (error: Exception) {
             wakeWordActive = false
-            button.text = "Wake: Off"
-            status.text = "Could not start wake-word service: ${error.message ?: error.javaClass.simpleName}"
+            button.text = "Hands-free: Off"
+            status.text = "Could not start hands-free service: ${error.message ?: error.javaClass.simpleName}"
         }
     }
 
@@ -883,9 +888,9 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Conversation text is used to display chat history and perform local keyword-based memory search.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
-• Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
+• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses the imported Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
 • Offline speech output is used only when a suitable non-network voice is installed.
-• Optional sherpa-onnx “Hello” wake-word detection runs locally in a microphone foreground service only after you tap Wake. Android shows an ongoing notification with a Stop control; audio is processed on-device and is not uploaded. After “Hello” is detected, listening stops and a notification asks you to tap to speak your command.
+• Optional sherpa-onnx hands-free voice runs locally in a microphone foreground service only after you tap Hands-free. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. No wake notification tap is needed; raw audio is not saved or uploaded.
 • Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
 • Device backups are disabled by this app build.
@@ -1143,7 +1148,7 @@ No account is created, so account deletion is not applicable. This notice descri
         actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
         root.addView(actionRow)
         val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val wake = makeButton(if (getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)) "Wake: On" else "Wake: Off")
+        val wake = makeButton(if (getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)) "Hands-free: On" else "Hands-free: Off")
         wakeButton = wake
         wake.setOnClickListener { toggleWakeWord(wake) }
         val ttsModelButton = makeButton("TTS Model")
