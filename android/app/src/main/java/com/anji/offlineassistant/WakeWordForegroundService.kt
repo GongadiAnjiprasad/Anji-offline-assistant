@@ -150,6 +150,8 @@ class WakeWordForegroundService : Service() {
             if (active && !stopped.get()) {
                 updateNotification("Hands-free active · waiting for wake word")
                 restartWakeDetector()
+            } else {
+                stopSelf()
             }
         }
     }
@@ -200,7 +202,6 @@ class WakeWordForegroundService : Service() {
         if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
             active = false
             getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-            stopSelf()
             return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
         }
         if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత")) {
