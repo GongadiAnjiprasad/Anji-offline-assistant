@@ -192,7 +192,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
             val count = p.getInt("history_count", 0).coerceIn(0, 30)
             if (count == 0) return if (isTelugu()) "Notification history ఖాళీగా ఉంది." else "Notification history is empty."
-            return (0 until count).joinToString("\\n") { index ->
+            return (0 until count).joinToString("\n") { index ->
                 val title = p.getString("history_${index}_title", "").orEmpty()
                 val body = p.getString("history_${index}_text", "").orEmpty()
                 val time = p.getLong("history_${index}_time", 0L)
