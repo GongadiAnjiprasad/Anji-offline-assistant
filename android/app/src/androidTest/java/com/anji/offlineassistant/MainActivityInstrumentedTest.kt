@@ -16,6 +16,7 @@ class MainActivityInstrumentedTest {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
+            activity.findViewById<Button>(R.id.english_button).performClick()
             val input = activity.findViewById<EditText>(R.id.command_input)
             val output = activity.findViewById<TextView>(R.id.command_output)
             val run = activity.findViewById<Button>(R.id.run_command)
