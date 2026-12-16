@@ -123,7 +123,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .show()
             return if (isTelugu()) "Reply పంపే ముందు preview చూపించాను. Send reply నొక్కితేనే పంపబడుతుంది." else "Reply preview is ready. Nothing is sent until you tap Send reply."
         }
-        if (normalized in setOf("notification reply status", "can i reply", "reply availability", "hide notification content", "notification privacy on", "show notification content", "notification privacy off", "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు")) {
+        if (normalized in setOf("notification reply status", "can i reply", "reply availability")) {
             val target = NotificationReplyBridge.target
             return if (target == null) "No active notification currently exposes an inline reply action."
             else "Reply available for ${target.packageName}: ${target.title}. A confirmation dialog is required before sending."
@@ -247,7 +247,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", false).apply()
             return if (isTelugu()) "Notification capture pause చేశాను." else "Notification capture paused. Existing local history is unchanged."
         }
-        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు", "notification reply status", "can i reply", "reply availability")) {
+        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు")) {
             getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", true).apply()
             return if (isTelugu()) "Notification capture మళ్లీ ప్రారంభించాను." else "Notification capture resumed."
         }
