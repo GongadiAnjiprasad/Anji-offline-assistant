@@ -536,6 +536,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun isBuiltInCommand(text: String): Boolean {
         val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (value.startsWith("agent plan ") || value.startsWith("agent approve ") || value.startsWith("agent cancel ") || value in setOf("agent tasks", "show agent tasks", "automation tasks", "agent run", "run agent task", "execute approved task")) return true
         return value in setOf(
             "browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు", "list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు", "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
             "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
