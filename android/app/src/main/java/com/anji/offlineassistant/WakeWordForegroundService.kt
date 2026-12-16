@@ -227,7 +227,7 @@ class WakeWordForegroundService : Service() {
         if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
             val context = memory?.recent(12).orEmpty().dropLast(1)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            return try { runBlocking { localBrain.reply(text, context, "") } }
+            return try { runBlocking { localBrain.reply(text, context, AssistantIdentity.personaInstructions(language)) } }
             catch (t: Throwable) {
                 if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
             }
@@ -299,7 +299,7 @@ class WakeWordForegroundService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("Anji Assistant · Hands-free")
+            .setContentTitle("Mitra · Hands-free")
             .setContentText(message)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
