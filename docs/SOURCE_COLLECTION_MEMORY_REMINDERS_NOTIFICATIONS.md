@@ -94,3 +94,56 @@ See the passive listener path in section 1. Useful as an alternative on-demand p
 - Remaining collection: fetch every supporting DAO/entity/vector/embedding/worker file for Jandal memory; fetch all NO RADAR registry/gate/RemoteInput executor and corresponding tests; fetch OAssist manifest/service metadata and verify its memory-store tests; inspect dependency versions and Android SDK requirements.
 - No percentage of all GitHub can be claimed. Measure completeness against this finite feature checklist and report the remaining source files explicitly.
 - No app code was changed, no merge or production release occurred.
+
+
+## Verified follow-up collection (2026-12-16)
+
+The following files were fetched individually through the GitHub connector and their returned blob SHAs recorded. These are source-collection records only; no upstream source has been copied into the Android app.
+
+### Jandal AI — additional memory and reminder files
+
+| Path | Blob SHA | What it contributes |
+|---|---|---|
+| `core/memory/src/main/java/com/kernel/ai/core/memory/repository/MemoryRepositoryImpl.kt` | `dec330d9896db0f9f80d3fc0ba5dca76d73068ae` | Room-backed core/episodic/identity memory operations and vector search/pruning |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/usecase/EpisodicDistillationUseCase.kt` | `34ce09df4751575c358fc1676c7ec11d7f7b6916` | Distills conversation history into episodic memories with token/context safeguards |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/worker/MemoryEmbeddingWorker.kt` | `c65938adb4dde707b50ff4528aeb95502de92d6c` | WorkManager backfill/migration of semantic memory indexes |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/vector/VectorStore.kt` | `6938429d0372473a586fcdcb00233998bbb3d9d2` | Vector-store interface: create, upsert, delete, nearest-neighbour search |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/vector/VectorStoreJni.kt` | `f79c66f6a00939b2c8eb78861824b3306f6d086e` | JNI bridge to native SQLite/sqlite-vec implementation |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/dao/ScheduledAlarmDao.kt` | `8e7a7e946a15862861ca3ce47b0c6adba01f2c40` | Persistent alarm/timer queries, state changes and deletion |
+| `core/memory/src/main/java/com/kernel/ai/core/memory/entity/ScheduledAlarmEntity.kt` | `0e99ed43983d82ee286fafe40c7d9bea8243357a` | Room alarm/timer entity, repeat, snooze and completion fields |
+| `core/memory/src/test/java/com/kernel/ai/core/memory/MemoryRepositoryImplTest.kt` | `188fb222ab136aeccf496666e9208fc6c57abb66` | Unit tests for memory repository/vector persistence |
+| `core/memory/src/test/java/com/kernel/ai/core/memory/usecase/EpisodicDistillationUseCaseTest.kt` | `4be5c8c9ea7660dcce61b3b06c93fd73cb14e810` | Unit tests for episodic distillation and cancellation/context handling |
+| `app/src/test/java/com/kernel/ai/alarm/AlarmManagerClockSchedulerTest.kt` | `b9f503e61e87dd945262df21878fadfa147da8c1` | Tests exact-alarm scheduling and inexact fallback |
+| `core/memory/build.gradle.kts` | `7d7e1735879af296692533cfaf313d32718091f7` | Module dependencies, Room/KSP/Hilt/WorkManager, NDK/CMake and test setup |
+| `gradle/libs.versions.toml` | `43ae664b20f46e1c669d8acf1c4e2bc828ed1611` | Upstream version catalog; declares minSdk 35, compileSdk 36, Kotlin 2.3.21, Room 2.7.1, WorkManager 2.11.2 and other versions |
+
+Compatibility warning: this upstream memory module declares minSdk 35 and uses native C++/NDK/sqlite-vec plus Hilt, Room, WorkManager and an embedding engine. Hello currently targets minSdk 26. It is not safe to transplant this module unchanged; selected algorithms/interfaces need a smaller compatible implementation or a deliberate minSdk decision.
+
+### NO RADAR — additional notification files
+
+| Path | Blob SHA | What it contributes |
+|---|---|---|
+| `app/src/main/java/com/callesnikovdev/noradar/core/notification/NRActiveNotificationRegistry.kt` | `01f42ee62a8de05ef32e4b0695e086195234e3d6` | Active notification snapshots and tokenized expected-removal tracking |
+| `app/src/main/java/com/callesnikovdev/noradar/core/notification/NRNotificationDispatchGate.kt` | `f9e585247da5bae7831bcd0770dddde5fa0d8c7a` | Session-scoped duplicate/stale notification delivery gate |
+| `app/src/main/java/com/callesnikovdev/noradar/core/sending/RemoteInputExecutor.kt` | `9776e1658ed6e8add51543bccf49ad10b4bffe78` | Android RemoteInput PendingIntent execution; requires explicit user approval in Hello |
+| `app/src/test/java/com/callesnikovdev/noradar/core/notification/NRActiveNotificationRegistryTest.kt` | `45805e22ee23ecd4cb540da20cfb8fd2187c732c` | Registry removal/replacement race tests |
+| `app/src/test/java/com/callesnikovdev/noradar/core/notification/NRNotificationDispatchGateTest.kt` | `995be62659e57be019d48fe64b0ada1ee9e7b3ef` | Duplicate callback, recovery and stale-session tests |
+| `app/src/test/java/com/callesnikovdev/noradar/core/notification/NRNotificationConnectionOwnershipTest.kt` | `6bea5f7f21db6fae7356588bd037bf94936a730a` | Prevents stale listener instances disconnecting newer instances |
+| `app/src/test/java/com/callesnikovdev/noradar/core/notification/NRNotificationRemovalClassifierTest.kt` | `138eecbe09adbe073389bcc7c05c90a9d9921395` | Tests notification-removal reason classification |
+| `app/src/main/AndroidManifest.xml` | `79735fdb43c9b79565f37fbc2d7c1054738b38a0` | Notification listener and foreground-service declarations plus permissions |
+
+### OAssist — additional privacy and memory references
+
+| Path | Blob SHA | What it contributes |
+|---|---|---|
+| `core/data/src/main/kotlin/ru/outsideproarts/oassist/core/data/memory/MemoryStore.kt` | `5580b6f39c6680f72787ac226a467752558006a2` | Local file-backed memory interface and atomic write pattern |
+| `app/src/main/kotlin/ru/outsideproarts/oassist/notify/OAssistNotificationListener.kt` | `1d4e5e728800439c00b1b65d622b2aafccb95483` | Passive notification listener; callbacks intentionally do not stream content to the model |
+| `app/src/main/AndroidManifest.xml` | `ea92b008df4ed683cf8694e4f456b9a65fce3dce` | Permissions and component declarations; includes network and sensitive permissions, so do not copy wholesale |
+| `app/build.gradle.kts` | `bec2eef92af5f096d4eef12acd98a07c4c384abd` | Android app module configuration; minSdk 31, compileSdk 36 |
+
+## Current collection assessment
+
+- Source code fetched and inspected in this follow-up: Jandal memory repository, episodic distillation, embedding worker, vector-store interface/JNI, alarm DAO/entity and tests; NO RADAR registry/gate/RemoteInput executor and tests; OAssist file-memory and passive notification listener/manifest/build configuration.
+- Still not fully closed: Jandal Room entities/DAOs and database migrations for every memory type; vector-store native C/C++ and CMake build closure; embedding model/runtime assets and licence; all reminder receiver dependencies and manifest wiring; NO RADAR notification domain models, listener/reader dependencies, all notification action model types and complete Gradle dependency graph; OAssist MemoryStore tests and complete licence/dependency audit.
+- The upstream dependency closure is not compatible as a whole with Hello's current minSdk 26. The Jandal memory module's version catalog sets minSdk 35; OAssist app minSdk is 31. Selective adaptation is required.
+- Therefore the three-feature collection is **substantially advanced but not complete**. No percentage is asserted. No app integration, merge to main, APK build or release has been performed.
