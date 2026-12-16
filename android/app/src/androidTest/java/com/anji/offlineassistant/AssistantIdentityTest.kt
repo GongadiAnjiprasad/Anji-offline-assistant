@@ -1,6 +1,7 @@
 package com.anji.offlineassistant
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -10,6 +11,15 @@ class AssistantIdentityTest {
         assertEquals("Mitra", AssistantIdentity.NAME)
         assertEquals("hey mitra", AssistantIdentity.WAKE_PHRASE)
         assertEquals("Anji", AssistantIdentity.USER_NAME)
+    }
+
+    @Test
+    fun sherpaWakeWordLabelsMatchPhraseWithoutFalsePositive() {
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("@HEY_MITRA"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("hey mitra"))
+        assertFalse(AssistantIdentity.matchesWakeWordLabel("hello"))
+        assertFalse(AssistantIdentity.matchesWakeWordLabel("mitra"))
     }
 
     @Test
