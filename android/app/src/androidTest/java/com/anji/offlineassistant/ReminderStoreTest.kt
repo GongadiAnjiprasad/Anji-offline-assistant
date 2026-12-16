@@ -30,6 +30,20 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun agentReminderCreationIsIdempotentAcrossRetries() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_agent_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val triggerAt = System.currentTimeMillis() + 120_000L
+            val first = store.addForAgent("Retry safe", triggerAt, 42L)
+            val second = store.addForAgent("Retry safe", triggerAt, 42L)
+            assertTrue(first == second)
+            assertTrue(store.active().count { it.id == first } == 1)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_invalid_\${System.nanoTime()}.db"
