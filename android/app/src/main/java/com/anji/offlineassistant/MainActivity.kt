@@ -86,7 +86,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
             val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-            val charging = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) in setOf(BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL)
+            val charging = (battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1) in setOf(BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL)
             if (percent < 0) return if (isTelugu()) "బ్యాటరీ వివరాలు అందుబాటులో లేవు." else "Battery information is unavailable."
             return if (isTelugu()) "బ్యాటరీ $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
             else "Battery is at $percent%. " + if (charging) "Charging." else "Not charging."
@@ -101,7 +101,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         if (normalized in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు")) {
             val notes = prefs.getString("notes", "").orEmpty()
-            val recent = memory.recent(12).filter { it.role == "user" }.joinToString("\\n") { "• ${it.text}" }
+            val recent = memory.recent(40).filter { it.role == "user" && it.text.lowercase(Locale.ROOT) !in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు") }.takeLast(12).joinToString("\\n") { "• ${it.text}" }
             val combined = listOf(notes, recent).filter { it.isNotBlank() }.joinToString("\\n")
             return if (combined.isBlank()) {
                 if (isTelugu()) "ఇంకా సంభాషణలు లేవు." else "No saved conversations yet."
