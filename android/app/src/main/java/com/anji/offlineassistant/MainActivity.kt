@@ -16,6 +16,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.ScrollView
 import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
@@ -66,6 +67,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun speakOffline(text: String) {
         val engine = tts ?: return
         val wantedLanguage = if (isTelugu()) "te" else "en"
+        engine.setLanguage(Locale.forLanguageTag(selectedLanguage))
         val voice: Voice? = engine.voices?.firstOrNull {
             it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired
         }
@@ -142,6 +144,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
         tts = TextToSpeech(this, this)
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -154,12 +157,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val english = Button(this).apply {
             id = R.id.english_button
             text = "English"
-            setOnClickListener { selectedLanguage = "en-IN"; status.text = "Language: English (India)" }
+            setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "Language: English (India)" }
         }
         val telugu = Button(this).apply {
             id = R.id.telugu_button
             text = "తెలుగు"
-            setOnClickListener { selectedLanguage = "te-IN"; status.text = "భాష: తెలుగు (భారతదేశం)" }
+            setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "భాష: తెలుగు (భారతదేశం)" }
         }
         languageRow.addView(english)
         languageRow.addView(telugu)
@@ -182,7 +185,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         layout.addView(run)
         layout.addView(listen)
         layout.addView(output)
-        setContentView(layout)
+        val scroll = ScrollView(this).apply { isFillViewport = true; addView(layout) }
+        setContentView(scroll)
     }
 
     override fun onDestroy() {
