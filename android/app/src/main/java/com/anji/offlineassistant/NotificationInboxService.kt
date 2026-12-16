@@ -32,12 +32,14 @@ class NotificationInboxService : NotificationListenerService() {
         }
         val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
         if (!prefs.getBoolean("capture_enabled", true)) return
+        val blockedPackages = prefs.getStringSet("blocked_packages", emptySet()).orEmpty()
+        if (item.packageName in blockedPackages) return
         val extras = item.notification.extras
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val body = extras.getCharSequence("android.text")?.toString().orEmpty()
         if (title.isBlank() && body.isBlank()) return
         val safeTitle = title.take(160)
-        val safeBody = body.take(500)
+        val safeBody = if (prefs.getBoolean("hide_content", false)) "" else body.take(500)
         // Keep a bounded, on-device history. Newest item is index 0.
         val previousTime = prefs.getLong("latest_time", -1L)
         val previousPackage = prefs.getString("latest_package", "").orEmpty()
