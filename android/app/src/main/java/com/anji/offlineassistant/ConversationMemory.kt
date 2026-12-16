@@ -48,7 +48,7 @@ class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversa
     fun search(query: String, limit: Int = 12): List<Message> {
         val terms = query.lowercase()
             .split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length >= 2 }
+            .filter { it.length >= 2 && it !in setOf("what", "when", "where", "which", "about", "with", "from", "that", "this", "have", "were", "did", "does", "the", "and", "for", "you", "your", "our", "manam", "appudu", "gurthu", "discuss", "matladam", "nenu", "naaku", "cheppu") }
             .distinct()
             .take(12)
         if (terms.isEmpty()) return recent(limit)
