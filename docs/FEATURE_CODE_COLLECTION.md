@@ -175,3 +175,21 @@ This audit is not a claim that every relevant public repository or model has bee
 ### Telugu TTS status update
 
 A Telugu neural TTS engine and model are now identified with explicit app-code and model licences. This is a candidate for selective integration, not yet a tested feature in Hello. The source's own benchmark data is not a substitute for testing on our target handset and on Telugu/Tenglish mixed sentences.
+
+
+17. **iTantra — Universal Communication Ecosystem** — https://github.com/Precise-Goals/iTantra-Communication-Ecosystem
+   - README describes an Android offline Indic speech pipeline using SraVaani/IndicConformer ASR, sherpa-onnx VITS voices, neural Silero VAD, model SHA-256 verification and a persistent foreground service. It reports Telugu STT/TTS among 10 Indic languages.
+   - The repository metadata did not expose a verified licence file in this audit. The README badge claims Apache-2.0 for app code, but the individual Telugu voice assets are explicitly listed as CC-BY-NC-4.0. Do not copy code until the actual application licence is verified, and do not use the non-commercial Telugu voice assets in a commercial distribution.
+   - Decision: technical reference for Indic ASR/TTS pipeline and integrity-checked model delivery only. The project is a communication transceiver, not a personal assistant; its network/mesh features are out of scope.
+
+18. **Android Notification-Blocker sample** — https://github.com/kix2902/Notification-Blocker
+   - Inspected BlockerListener.kt and the root Apache-2.0 licence. It demonstrates the basic NotificationListenerService callback and package-level notification filtering.
+   - It does not implement read-aloud, sender extraction, duplicate suppression, or RemoteInput replies.
+   - Decision: only a small Apache-2.0 platform callback example; implement Hello's consent-based read/reply flow independently using Android's documented NotificationListenerService and RemoteInput APIs.
+
+19. **Nomic ONNX embedding example** — https://github.com/shubhamkislay/OnDeviceLLMExamples
+   - Further status: its source tree still has no root licence file; code remains reference-only. The embedding model is English-oriented and not yet a verified Telugu/Tenglish semantic-memory solution. Do not import.
+
+### Platform constraint recorded for wake-word implementation
+
+Android's official foreground-service rules are a hard requirement, not an implementation preference. Apps targeting Android 12+ generally cannot start a foreground service from the background; Android 14+ checks microphone while-in-use permission when creating a microphone foreground service. The wake-word service must therefore be started through a user-visible, permission-granted flow while the app is eligible, show its persistent notification, and handle OS/OEM stops. It must not promise an invisible, unrestricted always-on listener.
