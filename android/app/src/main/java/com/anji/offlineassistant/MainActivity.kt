@@ -92,10 +92,58 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(14), dp(4), dp(14), dp(4))
         }
 
+    private fun selectedFileTree(): DocumentFile? {
+        val uriText = prefs.getString("file_tree_uri", null) ?: return null
+        return try { DocumentFile.fromTreeUri(this, android.net.Uri.parse(uriText)) } catch (_: Exception) { null }
+    }
+
+    private fun browseLocalFiles() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(picker, 46)
+    }
+
+    private fun describeLocalFiles(query: String? = null): String {
+        val root = selectedFileTree()
+            ?: return "Choose a folder first: say 'browse files'. Access is limited to the folder you select."
+        if (!root.exists() || !root.isDirectory) return "The selected folder is unavailable. Choose it again with 'browse files'."
+        val matches = mutableListOf<String>()
+        val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+        pending.add(root to 0)
+        var visited = 0
+        while (pending.isNotEmpty() && visited < 500 && matches.size < 40) {
+            val (dir, depth) = pending.removeFirst()
+            val children = try { dir.listFiles() } catch (_: Exception) { emptyArray() }
+            for (child in children) {
+                visited++
+                val name = child.name ?: continue
+                if (query.isNullOrBlank() || name.contains(query, ignoreCase = true)) {
+                    matches.add((if (child.isDirectory) "[Folder] " else "[File] ") + name)
+                }
+                if (child.isDirectory && depth < 4 && visited < 500) pending.add(child to depth + 1)
+                if (visited >= 500 || matches.size >= 40) break
+            }
+        }
+        return when {
+            matches.isEmpty() && query != null -> "No matching files or folders found for '$query'."
+            matches.isEmpty() -> "The selected folder is empty."
+            else -> matches.joinToString("\n") + if (visited >= 500 || matches.size >= 40) "\n(Results limited for safety.)" else ""
+        }
+    }
+
     private fun respond(raw: String): String {
         val text = raw.trim()
         val normalized = text.lowercase(Locale.ROOT)
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
+
+        if (normalized in setOf("browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు")) {
+            browseLocalFiles()
+            return "Select a folder. I can list/search names inside it only; I will not modify or delete files."
+        }
+        if (normalized in setOf("list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు")) return describeLocalFiles()
+        val fileSearch = Regex("""^(?:search files|find file|find files)\\s+(.+)$""", RegexOption.IGNORE_CASE).find(text)
+        if (fileSearch != null) return describeLocalFiles(fileSearch.groupValues[1].trim())
 
         val replyRequest = Regex("^(?:reply notification with|reply to notification)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (replyRequest != null) {
@@ -444,7 +492,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun isBuiltInCommand(text: String): Boolean {
         val value = text.trim().lowercase(Locale.ROOT)
         return value in setOf(
-            "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
+            "browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు", "list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు", "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
             "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
             "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత",
             "battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి",
@@ -578,6 +626,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (requestCode == 44 && resultCode == RESULT_OK) {
             data?.data?.let { importWakeWordModel(it) }
+        }
+        if (requestCode == 46 && resultCode == RESULT_OK) {
+            val treeUri = data?.data
+            if (treeUri != null) {
+                try {
+                    contentResolver.takePersistableUriPermission(treeUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    prefs.edit().putString("file_tree_uri", treeUri.toString()).apply()
+                    status.text = "Folder access saved locally. Say 'list files' or 'search files <name>'."
+                } catch (t: Exception) {
+                    status.text = "Folder access could not be saved: ${t.message ?: "permission error"}"
+                }
+            }
         }
         if (requestCode == 45 && resultCode == RESULT_OK) {
             val contactUri = data?.data
