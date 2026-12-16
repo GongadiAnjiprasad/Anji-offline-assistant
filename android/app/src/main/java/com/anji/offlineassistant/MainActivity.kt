@@ -3,8 +3,10 @@ package com.anji.offlineassistant
 import android.Manifest
 import android.app.Activity
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.BatteryManager
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -18,6 +20,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.ScrollView
 import java.util.Locale
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
@@ -38,8 +42,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val help = normalized in setOf("help", "sahayam", "సహాయం", "సహాయము") ||
             normalized.contains("commands") || normalized.contains("ఏం చేయగలవు")
         if (help) return if (isTelugu())
-            "ఇలా ప్రయత్నించండి: గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు."
-        else "Try: remember <your note>, or show memories."
+            "ఆఫ్‌లైన్ ఆదేశాలు: గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు, జ్ఞాపకాలు తొలగించు, సమయం ఎంత, ఈరోజు తేదీ, బ్యాటరీ స్థితి."
+        else "Offline commands: remember <note>, show memories, clear memories, what time is it, today's date, battery status."
+
+        if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత")) {
+            val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", if (isTelugu()) Locale.forLanguageTag("te-IN") else Locale("en", "IN")))
+            return if (isTelugu()) "ఇప్పుడు సమయం $time." else "The time is $time."
+        }
+
+        if (normalized in setOf("date", "today", "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత")) {
+            val date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT))
+            return if (isTelugu()) "ఈరోజు తేదీ $date." else "Today's date is $date."
+        }
+
+        if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి", "బ్యాటరీ ఎంత ఉంది")) {
+            val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
+            val batteryStatus = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL
+            if (percent < 0) return if (isTelugu()) "బ్యాటరీ వివరాలు అందుబాటులో లేవు." else "Battery information is unavailable."
+            return if (isTelugu()) "బ్యాటరీ స్థాయి $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
+            else "Battery is at $percent%. " + if (charging) "Charging." else "Not charging."
+        }
 
         val note = Regex("^(remember|gurthupettuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
