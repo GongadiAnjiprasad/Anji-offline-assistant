@@ -81,6 +81,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             running = true
             worker = thread(name = "MitraWakeWord", start = true) {
                 var detected = false
+                var failure: String? = null
                 try {
                     val audio = ShortArray(SAMPLE_RATE / 10)
                     while (running) {
@@ -104,11 +105,12 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                         }
                     }
                 } catch (t: Throwable) {
-                    onError(t.message ?: t.javaClass.simpleName)
+                    failure = t.message ?: t.javaClass.simpleName
                 } finally {
+                    // Release resources before notifying the service; it may restart immediately.
                     releaseAudio()
                     releaseSpotter()
-                    if (detected) onWakeWord()
+                    if (detected) onWakeWord() else failure?.let(onError)
                 }
             }
         } catch (t: Throwable) {
@@ -122,7 +124,10 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     fun stop() {
         running = false
         releaseAudio()
-        try { worker?.join(700) } catch (_: InterruptedException) { }
+        val activeWorker = worker
+        if (activeWorker != null && activeWorker !== Thread.currentThread()) {
+            try { activeWorker.join(700) } catch (_: InterruptedException) { }
+        }
         worker = null
         releaseSpotter()
     }
