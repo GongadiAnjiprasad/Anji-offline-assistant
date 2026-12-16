@@ -235,7 +235,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             orientation = LinearLayout.VERTICAL; background = panel()
             setPadding(dp(14), dp(11), dp(14), dp(11))
         }
-        status = makeText("Starting local services…", 12f, Color.rgb(180, 190, 207))
+        status = makeText("Starting local services…", 12f, Color.rgb(180, 190, 207)).apply { id = R.id.assistant_status }
         memoryCount = makeText("0 saved messages · on this device", 12f, Color.rgb(255, 196, 105), true)
         statusCard.addView(status); statusCard.addView(memoryCount)
         root.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
@@ -254,7 +254,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             setPadding(dp(14), dp(14), dp(14), dp(10))
         }
         chatCard.addView(makeText("CONVERSATION", 11f, Color.rgb(255, 196, 105), true))
-        output = makeText("", 15f, Color.rgb(231, 235, 244))
+        output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
         output.setLineSpacing(dp(4).toFloat(), 1f)
         val chatScroll = ScrollView(this).apply { isFillViewport = false; addView(output) }
         chatCard.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
