@@ -149,7 +149,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return ReminderStore(this).use { store ->
                 val items = store.active()
                 if (items.isEmpty()) if (isTelugu()) "ప్రస్తుతం reminders ఏవీ లేవు." else "You have no active reminders."
-                else items.joinToString("\\n") { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
+                else items.joinToString("\n") { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
             }
         }
 
@@ -171,6 +171,33 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (isTelugu()) "Settings లో Hello Notification Access enable చేయండి." else "Enable Hello under Notification Access in Settings."
             } catch (_: Exception) {
                 if (isTelugu()) "Notification Access Settings తెరవలేకపోయాను." else "Could not open Notification Access settings."
+            }
+        }
+
+        if (normalized in setOf("pause notification capture", "stop notification capture", "నోటిఫికేషన్ క్యాప్చర్ ఆపు")) {
+            getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", false).apply()
+            return if (isTelugu()) "Notification capture pause చేశాను." else "Notification capture paused. Existing local history is unchanged."
+        }
+        if (normalized in setOf("resume notification capture", "start notification capture", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు")) {
+            getSharedPreferences("notification_inbox", MODE_PRIVATE).edit().putBoolean("capture_enabled", true).apply()
+            return if (isTelugu()) "Notification capture మళ్లీ ప్రారంభించాను." else "Notification capture resumed."
+        }
+        if (normalized in setOf("clear notification history", "delete notification history", "నోటిఫికేషన్ చరిత్ర తొలగించు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val editor = p.edit().clear().putBoolean("capture_enabled", p.getBoolean("capture_enabled", true))
+            editor.apply()
+            return if (isTelugu()) "Local notification history తొలగించాను." else "Local notification history cleared."
+        }
+        if (normalized in setOf("show notification history", "list notifications", "notification history", "నోటిఫికేషన్ చరిత్ర చూపించు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val count = p.getInt("history_count", 0).coerceIn(0, 30)
+            if (count == 0) return if (isTelugu()) "Notification history ఖాళీగా ఉంది." else "Notification history is empty."
+            return (0 until count).joinToString("\\n") { index ->
+                val title = p.getString("history_${index}_title", "").orEmpty()
+                val body = p.getString("history_${index}_text", "").orEmpty()
+                val time = p.getLong("history_${index}_time", 0L)
+                val stamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(time))
+                "${index + 1}. $title: $body · $stamp"
             }
         }
 
@@ -342,9 +369,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
             "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు",
             "show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు",
+            "show notification history", "list notifications", "notification history",
+            "clear notification history", "delete notification history",
+            "pause notification capture", "stop notification capture",
+            "resume notification capture", "start notification capture",
+            "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు",
+            "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు",
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
             "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు"
-        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+        ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్", "show notification history", "list notifications", "notification history", "clear notification history", "delete notification history", "pause notification capture", "stop notification capture", "resume notification capture", "start notification capture", "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు", "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
             listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
     }
 
