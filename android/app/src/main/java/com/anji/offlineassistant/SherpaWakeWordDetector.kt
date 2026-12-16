@@ -17,7 +17,7 @@ import kotlin.concurrent.thread
 class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     companion object {
         private const val SAMPLE_RATE = 16000
-        private const val WAKE_PHRASE = "hello"
+        private const val WAKE_PHRASE = AssistantIdentity.WAKE_PHRASE
         private const val ENCODER = "encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
         private const val DECODER = "decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
         private const val JOINER = "joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
@@ -70,7 +70,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             require(recorder?.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be initialized" }
             recorder?.startRecording()
             running = true
-            worker = thread(name = "HelloWakeWord", start = true) {
+            worker = thread(name = "MitraWakeWord", start = true) {
                 var detected = false
                 try {
                     val audio = ShortArray(SAMPLE_RATE / 10)
