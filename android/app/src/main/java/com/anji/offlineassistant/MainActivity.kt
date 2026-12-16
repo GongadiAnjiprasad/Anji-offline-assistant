@@ -5,6 +5,9 @@ import android.app.Activity
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.BatteryManager
 import android.os.Bundle
@@ -14,117 +17,164 @@ import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.Voice
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.ScrollView
-import java.util.Locale
+import android.widget.TextView
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var input: EditText
+    private lateinit var memoryCount: TextView
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
+    private lateinit var memory: ConversationMemory
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun panel(): GradientDrawable = GradientDrawable().apply {
+        setColor(Color.rgb(28, 31, 42)); cornerRadius = dp(20).toFloat()
+        setStroke(dp(1), Color.rgb(57, 63, 81))
+    }
+    private fun makeText(text: String, size: Float, color: Int, bold: Boolean = false): TextView =
+        TextView(this).apply {
+            this.text = text; textSize = size; setTextColor(color)
+            if (bold) setTypeface(typeface, Typeface.BOLD)
+        }
+    private fun makeButton(label: String, id: Int? = null, accent: Boolean = false): Button =
+        Button(this).apply {
+            text = label; id?.let { this.id = it }
+            isAllCaps = false; textSize = 14f
+            setTextColor(if (accent) Color.rgb(18, 22, 30) else Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(if (accent) Color.rgb(255, 196, 105) else Color.rgb(47, 52, 68))
+                cornerRadius = dp(15).toFloat()
+            }
+            minHeight = dp(46)
+            setPadding(dp(14), dp(4), dp(14), dp(4))
+        }
 
     private fun respond(raw: String): String {
         val text = raw.trim()
         val normalized = text.lowercase(Locale.ROOT)
-        if (normalized.isEmpty()) return if (isTelugu()) "దయచేసి ఏదైనా ఆదేశం టైప్ చేయండి లేదా చెప్పండి." else "Please say or type a command."
+        if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
 
         val help = normalized in setOf("help", "sahayam", "సహాయం", "సహాయము") ||
             normalized.contains("commands") || normalized.contains("ఏం చేయగలవు")
         if (help) return if (isTelugu())
-            "ఆఫ్‌లైన్ ఆదేశాలు: గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు, జ్ఞాపకాలు తొలగించు, సమయం ఎంత, ఈరోజు తేదీ, బ్యాటరీ స్థితి."
-        else "Offline commands: remember <note>, show memories, clear memories, what time is it, today's date, battery status."
+            "నేను ఈ ఫోన్‌లో సంభాషణలను ఆటోమేటిక్‌గా భద్రపరుస్తాను. పాత విషయాల కోసం 'search memory <విషయం>' లేదా 'మనం ఏం మాట్లాడాం' అని అడగండి. గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు, జ్ఞాపకాలు తొలగించు, సమయం, తేదీ, బ్యాటరీ కూడా అందుబాటులో ఉన్నాయి."
+        else "I keep this conversation on this device. Ask 'search memory <topic>' or 'what did we discuss about <topic>?'. Also available: remember <note>, show memories, clear memories, time, date and battery."
 
         if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత")) {
             val time = LocalDateTime.now().format(DateTimeFormatter.ofPattern("hh:mm a", if (isTelugu()) Locale.forLanguageTag("te-IN") else Locale("en", "IN")))
             return if (isTelugu()) "ఇప్పుడు సమయం $time." else "The time is $time."
         }
-
         if (normalized in setOf("date", "today", "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత")) {
             val date = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd-MM-yyyy", Locale.ROOT))
             return if (isTelugu()) "ఈరోజు తేదీ $date." else "Today's date is $date."
         }
-
         if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి", "బ్యాటరీ ఎంత ఉంది")) {
             val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
             val percent = if (level >= 0 && scale > 0) (level * 100 / scale) else -1
-            val batteryStatus = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
-            val charging = batteryStatus == BatteryManager.BATTERY_STATUS_CHARGING || batteryStatus == BatteryManager.BATTERY_STATUS_FULL
+            val charging = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) in setOf(BatteryManager.BATTERY_STATUS_CHARGING, BatteryManager.BATTERY_STATUS_FULL)
             if (percent < 0) return if (isTelugu()) "బ్యాటరీ వివరాలు అందుబాటులో లేవు." else "Battery information is unavailable."
-            return if (isTelugu()) "బ్యాటరీ స్థాయి $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
+            return if (isTelugu()) "బ్యాటరీ $percent శాతం. " + if (charging) "చార్జింగ్ అవుతోంది." else "చార్జింగ్‌లో లేదు."
             else "Battery is at $percent%. " + if (charging) "Charging." else "Not charging."
         }
 
-        val note = Regex("^(remember|gurthupettuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        val note = Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "").orEmpty()
-            val updated = (old + "\n" + note.groupValues[2]).trim()
-            prefs.edit().putString("notes", updated).apply()
+            prefs.edit().putString("notes", (old + "\\n" + note.groupValues[2]).trim()).apply()
             return if (isTelugu()) "ఈ ఫోన్‌లో భద్రపరిచాను." else "Saved on this phone."
         }
 
         if (normalized in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు")) {
             val notes = prefs.getString("notes", "").orEmpty()
-            return if (notes.isBlank()) {
-                if (isTelugu()) "ఇంకా జ్ఞాపకాలు ఏవీ భద్రపరచలేదు." else "No saved notes yet."
-            } else notes
+            val recent = memory.recent(12).filter { it.role == "user" }.joinToString("\\n") { "• ${it.text}" }
+            val combined = listOf(notes, recent).filter { it.isNotBlank() }.joinToString("\\n")
+            return if (combined.isBlank()) {
+                if (isTelugu()) "ఇంకా సంభాషణలు లేవు." else "No saved conversations yet."
+            } else combined
         }
 
-        if (normalized in setOf("clear memories", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
+        if (normalized in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
             prefs.edit().remove("notes").apply()
-            return if (isTelugu()) "భద్రపరిచిన జ్ఞాపకాలను తొలగించాను." else "Saved memories cleared."
+            memory.clear()
+            return if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
         }
 
-        return if (isTelugu()) "ఆ ఆదేశం ఇంకా అందుబాటులో లేదు. సహాయం అని టైప్ చేయండి." else "I don't have that local command yet. Say help."
+        val recallPhrases = listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ")
+        if (recallPhrases.any { normalized.contains(it) }) {
+            val queryText = text.replace(Regex("(?i)search memory|what did we discuss( about)?|what we discussed( about)?|manam appudu|manam em matladam|appudu discuss|gurthunda|gurthu unda"), "")
+                .replace(Regex("మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ"), "").trim()
+            val matches = memory.search(queryText, 10)
+            return if (matches.isEmpty()) {
+                if (isTelugu()) "ఆ విషయం గురించి పాత సంభాషణలో సరిపడ సమాచారం దొరకలేదు. ఇంకొంచెం వివరంగా చెప్పగలవా?" else "I couldn't find a matching earlier discussion in local memory. Can you give me another detail?"
+            } else {
+                val heading = if (isTelugu()) "మన పాత సంభాషణలో దొరికినవి:" else "I found these earlier messages:"
+                heading + "\\n" + matches.joinToString("\\n") { "• ${it.text}" }
+            }
+        }
+
+        return if (isTelugu())
+            "నీ మాటను ఈ పరికరంలో భద్రపరిచాను. పాత విషయాన్ని గుర్తు చేసుకోవాలంటే దాని topic చెప్పు. విస్తృతమైన సహజ సంభాషణ కోసం ఇంకా local language model జోడించాలి."
+        else
+            "I've kept this message in local conversation history. Mention a topic whenever you want to revisit it. A full natural-language offline model still needs to be added."
+    }
+
+    private fun renderConversation() {
+        val lines = memory.recent(80).joinToString("\\n\\n") { message ->
+            val who = if (message.role == "user") "YOU" else "ANJI"
+            "$who  ·  ${message.text}"
+        }
+        output.text = lines.ifBlank { if (isTelugu()) "ఇక్కడ మన సంభాషణ కనిపిస్తుంది." else "Your conversation will appear here." }
+        memoryCount.text = "${memory.count()} saved messages · on this device"
+    }
+
+    private fun handle(text: String) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
+        if (!clearRequest) memory.add("user", clean)
+        val reply = respond(clean)
+        if (!clearRequest) memory.add("assistant", reply) else memory.add("assistant", reply)
+        renderConversation()
+        speakOffline(reply)
     }
 
     private fun speakOffline(text: String) {
         val engine = tts ?: return
         val wantedLanguage = if (isTelugu()) "te" else "en"
         engine.setLanguage(Locale.forLanguageTag(selectedLanguage))
-        val voice: Voice? = engine.voices?.firstOrNull {
-            it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired
-        }
+        val voice: Voice? = engine.voices?.firstOrNull { it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired }
         if (voice == null) {
-            status.text = if (isTelugu())
-                "ఆఫ్‌లైన్ తెలుగు వాయిస్ ఇన్‌స్టాల్ కాలేదు. టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
-            else "No matching offline English voice is installed. Text commands still work."
+            status.text = if (isTelugu()) "ఆఫ్‌లైన్ తెలుగు వాయిస్ లేదు; text mode active." else "Offline voice unavailable; text mode active."
             return
         }
         engine.voice = voice
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
     }
 
-    private fun handle(text: String) {
-        val reply = respond(text)
-        output.text = if (isTelugu()) "మీరు: $text\nసహాయకుడు: $reply" else "You: $text\nAssistant: $reply"
-        speakOffline(reply)
-    }
-
     private fun startListening() {
         if (Build.VERSION.SDK_INT < 33) {
-            status.text = "On-device speech API requires Android 13+. Typed commands remain available."
-            return
+            status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
-            return
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41); return
         }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            status.text = "No on-device speech service reported. Cloud fallback is disabled."
-            return
+            status.text = "No on-device speech service. Cloud fallback is disabled."; return
         }
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
@@ -134,9 +184,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() { status.text = "Processing on device…" }
-                override fun onError(error: Int) {
-                    status.text = "Offline speech error $error. Check whether $selectedLanguage model is installed."
-                }
+                override fun onError(error: Int) { status.text = "Offline speech error $error. Check installed $selectedLanguage model." }
                 override fun onResults(results: Bundle?) {
                     val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
                     if (phrase.isNullOrBlank()) status.text = "No speech recognized."
@@ -163,67 +211,85 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(result: Int) {
         if (!::status.isInitialized) return
-        status.text = if (result == TextToSpeech.SUCCESS) {
-            if (isTelugu()) "భాష: తెలుగు. ఆఫ్‌లైన్ వాయిస్ ఇన్‌స్టాల్ అయి ఉంటేనే మాట వినిపిస్తుంది."
-            else "Language: English. Offline voice is used only when installed."
-        } else {
-            if (isTelugu()) "భాష: తెలుగు. TTS ప్రారంభం కాలేదు; టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
-            else "Language: English. TTS initialization failed; text commands still work."
-        }
+        status.text = if (result == TextToSpeech.SUCCESS) "Local speech output ready when an offline voice is installed." else "TTS unavailable; text chat is ready."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
+        memory = ConversationMemory(this)
         tts = TextToSpeech(this, this)
-        val layout = LinearLayout(this).apply {
+
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 48, 28, 28)
-            gravity = Gravity.CENTER_HORIZONTAL
+            setBackgroundColor(Color.rgb(15, 17, 25))
+            setPadding(dp(18), dp(24), dp(18), dp(14))
         }
-        val title = TextView(this).apply { text = "Anji Offline Assistant"; textSize = 24f }
-        status = TextView(this).apply { id = R.id.assistant_status; text = "Starting local services…"; textSize = 14f }
-        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val english = Button(this).apply {
-            id = R.id.english_button
-            text = "English"
-            setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "Language: English (India)" }
+        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(14)) }
+        header.addView(makeText("ANJI", 13f, Color.rgb(255, 196, 105), true))
+        header.addView(makeText("Offline Assistant", 27f, Color.WHITE, true))
+        header.addView(makeText("Your private conversations, remembered locally.", 13f, Color.rgb(167, 174, 190)))
+        root.addView(header)
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel()
+            setPadding(dp(14), dp(11), dp(14), dp(11))
         }
-        val telugu = Button(this).apply {
-            id = R.id.telugu_button
-            text = "తెలుగు"
-            setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "భాష: తెలుగు (భారతదేశం)" }
+        status = makeText("Starting local services…", 12f, Color.rgb(180, 190, 207))
+        memoryCount = makeText("0 saved messages · on this device", 12f, Color.rgb(255, 196, 105), true)
+        statusCard.addView(status); statusCard.addView(memoryCount)
+        root.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
+
+        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val english = makeButton("English", R.id.english_button, selectedLanguage.startsWith("en"))
+        val telugu = makeButton("తెలుగు", R.id.telugu_button, selectedLanguage.startsWith("te"))
+        english.setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "Language: English (India)" }
+        telugu.setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "భాష: తెలుగు (భారతదేశం)" }
+        languageRow.addView(english, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
+        languageRow.addView(telugu, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
+        root.addView(languageRow)
+
+        val chatCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; background = panel()
+            setPadding(dp(14), dp(14), dp(14), dp(10))
         }
-        languageRow.addView(english)
-        languageRow.addView(telugu)
-        input = EditText(this).apply { id = R.id.command_input; hint = "Type English or Telugu command" }
-        val run = Button(this).apply {
-            id = R.id.run_command
-            text = "Run local command"
-            setOnClickListener { handle(input.text.toString()) }
+        chatCard.addView(makeText("CONVERSATION", 11f, Color.rgb(255, 196, 105), true))
+        output = makeText("", 15f, Color.rgb(231, 235, 244))
+        output.setLineSpacing(dp(4).toFloat(), 1f)
+        val chatScroll = ScrollView(this).apply { isFillViewport = false; addView(output) }
+        chatCard.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+
+        input = EditText(this).apply {
+            id = R.id.command_input; hint = "Message in Telugu, English or Tenglish…"
+            textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(130, 139, 158))
+            setPadding(dp(14), dp(12), dp(14), dp(12)); background = panel()
         }
-        val listen = Button(this).apply {
-            id = R.id.listen_button
-            text = "Listen (on-device)"
-            setOnClickListener { startListening() }
+        root.addView(input, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val run = makeButton("Send", R.id.run_command, true)
+        run.setOnClickListener { val value = input.text.toString(); input.setText(""); handle(value) }
+        val listen = makeButton("🎙  Voice", R.id.listen_button)
+        listen.setOnClickListener { startListening() }
+        val history = makeButton("Memory", null)
+        history.setOnClickListener {
+            input.setText("show memories")
+            handle("show memories")
         }
-        output = TextView(this).apply { id = R.id.command_output; text = "Ready. Type help."; textSize = 18f; setPadding(0, 24, 0, 24) }
-        layout.addView(title)
-        layout.addView(status)
-        layout.addView(languageRow)
-        layout.addView(input)
-        layout.addView(run)
-        layout.addView(listen)
-        layout.addView(output)
-        status.text = if (isTelugu()) "భాష: తెలుగు (భారతదేశం)" else "Language: English (India)"
-        val scroll = ScrollView(this).apply { isFillViewport = true; addView(layout) }
-        setContentView(scroll)
+        actionRow.addView(run, LinearLayout.LayoutParams(0, -2, 1.2f).apply { rightMargin = dp(5) })
+        actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+        root.addView(actionRow)
+        status.text = if (isTelugu()) "భాష: తెలుగు · Local memory active" else "Language: English · Local memory active"
+        renderConversation()
+        setContentView(root)
     }
 
     override fun onDestroy() {
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()
+        if (::memory.isInitialized) memory.close()
         super.onDestroy()
     }
 }
