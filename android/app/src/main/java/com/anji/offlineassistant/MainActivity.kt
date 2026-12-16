@@ -105,7 +105,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 ?: return if (isTelugu()) "ఇటీవల reply చేయగల notification లేదు. ఆ notification ఇంకా active లో ఉందో చూడండి." else "No active notification with an inline-reply action is available."
             AlertDialog.Builder(this)
                 .setTitle("Review notification reply")
-                .setMessage("App: ${target.packageName}\\nTo: ${target.title}\\n\\nMessage:\\n$message\\n\\nSend only after you confirm.")
+                .setMessage("App: ${target.packageName}\nTo: ${target.title}\n\nMessage:\n$message\n\nSend only after you confirm.")
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Send reply") { _, _ ->
                     try {
@@ -439,8 +439,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు",
             "show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు",
             "notification reply status", "can i reply", "reply availability",
-            "hide notification content", "notification privacy on", "show notification content", "notification privacy off",
-            "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు",
             "hide notification content", "notification privacy on", "show notification content", "notification privacy off",
             "list blocked notification apps", "నోటిఫికేషన్ వివరాలు దాచు", "నోటిఫికేషన్ వివరాలు చూపించు",
             "show notification history", "list notifications", "notification history",
