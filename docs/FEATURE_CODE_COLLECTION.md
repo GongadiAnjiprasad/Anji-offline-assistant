@@ -208,3 +208,11 @@ Android's official foreground-service rules are a hard requirement, not an imple
 ### Updated Telugu voice status
 - Telugu neural TTS is no longer an entirely unknown area: NekoSpeak exposes an actual Indic Tiny ONNX engine and catalog entry for Telugu. However, model terms, exact Telugu model notice, source licence, dependencies and phone performance are still being checked; it is not yet approved for integration.
 - Telugu ASR candidate from the MIT-licensed offline-telugu-asr-android project remains separate; the gated model terms and 2.5 GB preparation requirement remain a blocker to treating it as ready-to-ship.
+
+
+#### NekoSpeak follow-up verification
+- Confirmed root application/source repository licence is MIT.
+- Confirmed the Telugu catalog entry is pinned to revision `fb552545f06d76d7b5d6365827b69c0bda465767`, with config, flow decoder, text encoder, manifest and Vocos vocoder assets; the ONNX engine is real Android Kotlin source.
+- Confirmed Telugu model notice: acoustic model and text/flow ONNX weights are CC BY 4.0, trained on Telugu Rasa (AI4Bharat); attribution to the model and Rasa authors/dataset is required. Vocos vocoder weights are MIT and based on LibriTTS CC BY 4.0. The notice states no GPL/eSpeak inference dependency.
+- NekoSpeak engines module requires min SDK 26 / Java 17, but compile SDK 37. It depends on ONNX runtime module, JTransforms and other internal modules. This is not a one-file drop-in; dependency graph, ABI and our compile toolchain must be reconciled.
+- Status: source licence and Telugu model licence are verified from repository files; **integration is still not approved** until dependency notices, model SHA download and playback tests are complete. Target phone performance and Telugu naturalness cannot be confirmed without device playback.
