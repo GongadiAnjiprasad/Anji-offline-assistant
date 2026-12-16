@@ -58,10 +58,11 @@ Do not replace this project wholesale with a third-party assistant. No candidate
 
 ## Existing repository audit
 
-- Current Android app is a small Kotlin activity using Android's on-device `SpeechRecognizer` path and basic rule/regex commands. It does not contain a bundled multilingual speech engine or a general local LLM.
-- Current desktop Python core consists of a small regex command router and JSON note store; it is not a conversational AI engine.
-- There is no Shruti speech model/library in the current repository tree. Earlier references to it as an already-integrated component were inaccurate.
-- The feature branch adds local SQLite transcript persistence and keyword retrieval. That memory layer is product-specific glue, not a replacement for semantic conversation understanding.
+- Android now has Sherpa-ONNX ASR and KWS adapters, an optional Sherpa-ONNX VITS TTS adapter, and a LiteRT-LM local-brain adapter. All model weights remain user-supplied; no model is automatically downloaded.
+- The VITS TTS adapter imports a local ONNX model plus `tokens.txt` and optional `lexicon.txt`, and routes generated PCM through Android `AudioTrack`. The app now restores imported LiteRT-LM and TTS models from app-private storage on subsequent launches.
+- Android also contains consent-gated phone-action intents, local reminders, notification capture/privacy/reply controls, and read-only selected-folder file listing/search. These are bounded integrations, not unrestricted device control or a general automation agent.
+- The feature branch adds local SQLite transcript persistence and lexical keyword retrieval. That memory layer is not semantic embedding search.
+- The Windows desktop core is not at Android feature parity. No Shruti model/library is integrated; earlier references to it as already integrated were inaccurate.
 
 ## Reuse-first implementation sequence
 
