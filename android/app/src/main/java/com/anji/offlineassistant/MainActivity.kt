@@ -222,7 +222,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
             renderConversation()
             status.text = "Generating privately on this device…"
-            val context = memory.recent(14).dropLast(1).map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            val recentContext = memory.recent(14).dropLast(1)
+                .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            val relatedMemory = memory.search(clean, 8)
+                .filter { it.text != clean }
+                .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
+            val context = (recentContext + relatedMemory).distinct().takeLast(20)
             activityScope.launch {
                 try {
                     val reply = localBrain.reply(clean, context, "")
