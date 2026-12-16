@@ -120,6 +120,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             else "Battery is at $percent%. " + if (charging) "Charging." else "Not charging."
         }
 
+        val reminderMatch = Regex("^(?:remind me in|set reminder in)\\s+(\\d+)\\s+(minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (reminderMatch != null) {
+            val amount = reminderMatch.groupValues[1].toLongOrNull() ?: 0L
+            val unit = reminderMatch.groupValues[2].lowercase(Locale.ROOT)
+            val task = reminderMatch.groupValues[3].trim()
+            val multiplier = if (unit.startsWith("h")) 60_000L else 60_000L
+            val duration = amount * multiplier * if (unit.startsWith("h")) 60L else 1L
+            if (amount <= 0 || task.isBlank() || duration > 30L * 24 * 60 * 60 * 1000)
+                return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
+            return try {
+                val store = ReminderStore(this)
+                val id = store.add(task, System.currentTimeMillis() + duration)
+                val reminder = store.active().first { it.id == id }
+                ReminderScheduler.schedule(this, reminder)
+                store.close()
+                if (isTelugu()) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+            } catch (t: Throwable) {
+                if (isTelugu()) "Reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that reminder: ${t.message ?: "error"}"
+            }
+        }
+
+        if (normalized in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు")) {
+            val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+            val title = p.getString("latest_title", "").orEmpty()
+            val body = p.getString("latest_text", "").orEmpty()
+            if (title.isBlank() && body.isBlank()) return if (isTelugu()) "ఇటీవలి నోటిఫికేషన్ లేదు లేదా Notification Access enable చేయలేదు." else "No recent notification captured, or Notification Access is not enabled."
+            return "$title: $body"
+        }
+
         val note = Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "").orEmpty()
