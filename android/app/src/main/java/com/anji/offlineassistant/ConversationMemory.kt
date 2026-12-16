@@ -36,7 +36,7 @@ class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversa
         writableDatabase.insert("messages", null, values)
     }
 
-    fun recent(limit: Int = 30): List<Message> = query(
+    fun recent(limit: Int = 30): List<Message> = fetchMessages(
         "SELECT id, role, body, created_at FROM messages ORDER BY id DESC LIMIT ?",
         arrayOf(limit.coerceIn(1, 200).toString())
     ).reversed()
@@ -52,7 +52,7 @@ class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversa
             .distinct()
             .take(12)
         if (terms.isEmpty()) return recent(limit)
-        val all = query(
+        val all = fetchMessages(
             "SELECT id, role, body, created_at FROM messages ORDER BY id DESC LIMIT 1500",
             emptyArray()
         )
@@ -74,7 +74,7 @@ class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversa
         }
     }
 
-    private fun query(sql: String, args: Array<String>): List<Message> {
+    private fun fetchMessages(sql: String, args: Array<String>): List<Message> {
         val result = mutableListOf<Message>()
         readableDatabase.rawQuery(sql, args).use { cursor ->
             while (cursor.moveToNext()) {
