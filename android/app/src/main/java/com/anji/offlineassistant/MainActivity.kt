@@ -32,6 +32,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var output: TextView
     private lateinit var input: EditText
     private lateinit var memoryCount: TextView
+    private lateinit var conversationList: LinearLayout
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
@@ -134,11 +135,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun renderConversation() {
-        val lines = memory.recent(80).joinToString("\\n\\n") { message ->
+        val messages = memory.recent(80)
+        val lines = messages.joinToString("\n\n") { message ->
             val who = if (message.role == "user") "YOU" else "ANJI"
             "$who  ·  ${message.text}"
         }
         output.text = lines.ifBlank { if (isTelugu()) "ఇక్కడ మన సంభాషణ కనిపిస్తుంది." else "Your conversation will appear here." }
+        conversationList.removeAllViews()
+        if (messages.isEmpty()) {
+            conversationList.addView(makeText(
+                if (isTelugu()) "నమస్కారం! ఏ విషయం నుంచైనా మొదలుపెట్టు. మన సంభాషణలు ఈ ఫోన్‌లోనే ఉంటాయి." else "Hello. Start anywhere — your conversation history stays on this device.",
+                14f, Color.rgb(165, 174, 192)
+            ).apply { setPadding(dp(6), dp(18), dp(6), dp(18)) })
+        } else {
+            messages.forEach { message ->
+                val isUser = message.role == "user"
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = if (isUser) Gravity.END else Gravity.START
+                    setPadding(0, dp(4), 0, dp(4))
+                }
+                val bubble = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    background = GradientDrawable().apply {
+                        setColor(if (isUser) Color.rgb(211, 164, 91) else Color.rgb(39, 45, 61))
+                        cornerRadius = dp(17).toFloat()
+                    }
+                    setPadding(dp(13), dp(9), dp(13), dp(10))
+                }
+                bubble.addView(makeText(if (isUser) "YOU" else "ANJI", 10f,
+                    if (isUser) Color.rgb(45, 36, 23) else Color.rgb(255, 196, 105), true))
+                bubble.addView(makeText(message.text, 14f,
+                    if (isUser) Color.rgb(25, 25, 28) else Color.rgb(238, 241, 248)))
+                row.addView(bubble, LinearLayout.LayoutParams(dp(300), -2).apply {
+                    if (isUser) leftMargin = dp(38) else rightMargin = dp(38)
+                })
+                conversationList.addView(row, LinearLayout.LayoutParams(-1, -2))
+            }
+        }
         memoryCount.text = "${memory.count()} saved messages · on this device"
     }
 
@@ -146,9 +180,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val clean = text.trim()
         if (clean.isEmpty()) return
         val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
-        if (!clearRequest) memory.add("user", clean)
+        if (clearRequest) {
+            prefs.edit().remove("notes").apply()
+            memory.clear()
+            val reply = if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
+            renderConversation()
+            output.text = reply
+            speakOffline(reply)
+            return
+        }
+        memory.add("user", clean)
         val reply = respond(clean)
-        if (!clearRequest) memory.add("assistant", reply) else memory.add("assistant", reply)
+        memory.add("assistant", reply)
         renderConversation()
         speakOffline(reply)
     }
@@ -166,7 +209,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "assistant_reply")
     }
 
-    private fun startListening() {
+    private fun showVoiceDisclosure() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Voice input privacy")
+            .setMessage("Voice starts only after you tap Continue. The app requests Android's on-device speech recognition service for transcription and does not save raw audio itself. The installed Android/OEM speech service is a separate system component; its own privacy terms and device configuration may also apply. You can use typed chat without microphone permission.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Continue") { _, _ -> startListening() }
+            .show()
+    }
+
+    private fun showPrivacyDialog() {
+        val privacyText = """
+ANJI OFFLINE ASSISTANT — PRIVACY
+
+• Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
+• The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
+• Conversation text is used to display chat history and perform local keyword-based memory search.
+• Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
+• Offline speech output is used only when a suitable non-network voice is installed.
+• Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
+• Device backups are disabled by this app build.
+
+No account is created, so account deletion is not applicable. This notice describes the current app build; any future network, account, or third-party feature must be disclosed before release.
+        """.trimIndent()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Privacy & data")
+            .setMessage(privacyText)
+            .setPositiveButton("Close", null)
+            .show()
+    }
+
+    private fun startListening() {    private fun startListening() {
         if (Build.VERSION.SDK_INT < 33) {
             status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
         }
@@ -256,8 +329,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         chatCard.addView(makeText("CONVERSATION", 11f, Color.rgb(255, 196, 105), true))
         output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
         output.setLineSpacing(dp(4).toFloat(), 1f)
-        val chatScroll = ScrollView(this).apply { isFillViewport = false; addView(output) }
+        conversationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val chatScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
         chatCard.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        output.visibility = View.GONE
+        chatCard.addView(output)
         root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
 
         input = EditText(this).apply {
@@ -270,7 +346,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val run = makeButton("Send", R.id.run_command, true)
         run.setOnClickListener { val value = input.text.toString(); input.setText(""); handle(value) }
         val listen = makeButton("🎙  Voice", R.id.listen_button)
-        listen.setOnClickListener { startListening() }
+        listen.setOnClickListener { showVoiceDisclosure() }
         val history = makeButton("Memory", null)
         history.setOnClickListener {
             input.setText("show memories")
@@ -280,9 +356,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
         actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
         root.addView(actionRow)
+        val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
+            id = R.id.privacy_button
+            gravity = Gravity.CENTER
+            setPadding(dp(8), dp(12), dp(8), dp(6))
+            contentDescription = "Open privacy and data controls"
+            setOnClickListener { showPrivacyDialog() }
+        }
+        root.addView(privacy)
         status.text = if (isTelugu()) "భాష: తెలుగు · Local memory active" else "Language: English · Local memory active"
         renderConversation()
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            view.setPadding(dp(18), dp(24) + insets.systemWindowInsetTop, dp(18), dp(14) + insets.systemWindowInsetBottom)
+            insets
+        }
         setContentView(root)
+        root.requestApplyInsets()
     }
 
     override fun onDestroy() {
