@@ -32,12 +32,37 @@ class MainActivityInstrumentedTest {
     }
 
     @Test
+    fun nativeTeluguCommandsCanSaveReadAndClearMemory() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
+            activity.findViewById<Button>(R.id.telugu_button).performClick()
+            val input = activity.findViewById<EditText>(R.id.command_input)
+            val output = activity.findViewById<TextView>(R.id.command_output)
+            val run = activity.findViewById<Button>(R.id.run_command)
+
+            input.setText("గుర్తుపెట్టుకో రేపు పని ఉంది")
+            run.performClick()
+            assertTrue(output.text.toString().contains("ఈ ఫోన్‌లో భద్రపరిచాను."))
+
+            input.setText("జ్ఞాపకాలు చూపించు")
+            run.performClick()
+            assertTrue(output.text.toString().contains("రేపు పని ఉంది"))
+
+            input.setText("జ్ఞాపకాలు తొలగించు")
+            run.performClick()
+            assertTrue(output.text.toString().contains("జ్ఞాపకాలను తొలగించాను."))
+        }
+        scenario.close()
+    }
+
+    @Test
     fun languageButtonsUpdateSelectionStatus() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             val status = activity.findViewById<TextView>(R.id.assistant_status)
             activity.findViewById<Button>(R.id.telugu_button).performClick()
-            assertTrue(status.text.toString().contains("Telugu"))
+            assertTrue(status.text.toString().contains("తెలుగు"))
             activity.findViewById<Button>(R.id.english_button).performClick()
             assertTrue(status.text.toString().contains("English"))
         }
