@@ -33,6 +33,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var input: EditText
     private lateinit var memoryCount: TextView
     private lateinit var conversationList: LinearLayout
+    private lateinit var conversationScroll: ScrollView
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
@@ -50,6 +51,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             this.text = text; textSize = size; setTextColor(color)
             if (bold) setTypeface(typeface, Typeface.BOLD)
         }
+    private fun styleLanguageButton(button: Button, selected: Boolean) {
+        button.background = GradientDrawable().apply {
+            setColor(if (selected) Color.rgb(255, 196, 105) else Color.rgb(47, 52, 68))
+            cornerRadius = dp(15).toFloat()
+        }
+        button.setTextColor(if (selected) Color.rgb(18, 22, 30) else Color.WHITE)
+    }
+
     private fun makeButton(label: String, id: Int? = null, accent: Boolean = false): Button =
         Button(this).apply {
             text = label; id?.let { this.id = it }
@@ -167,13 +176,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     if (isUser) Color.rgb(45, 36, 23) else Color.rgb(255, 196, 105), true))
                 bubble.addView(makeText(message.text, 14f,
                     if (isUser) Color.rgb(25, 25, 28) else Color.rgb(238, 241, 248)))
-                row.addView(bubble, LinearLayout.LayoutParams(dp(300), -2).apply {
+                val bubbleWidth = minOf(dp(300), resources.displayMetrics.widthPixels - dp(96))
+                row.addView(bubble, LinearLayout.LayoutParams(bubbleWidth, -2).apply {
                     if (isUser) leftMargin = dp(38) else rightMargin = dp(38)
                 })
                 conversationList.addView(row, LinearLayout.LayoutParams(-1, -2))
             }
         }
         memoryCount.text = "${memory.count()} saved messages · on this device"
+        conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
     private fun handle(text: String) {
@@ -316,8 +327,8 @@ No account is created, so account deletion is not applicable. This notice descri
         val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         val english = makeButton("English", R.id.english_button, selectedLanguage.startsWith("en"))
         val telugu = makeButton("తెలుగు", R.id.telugu_button, selectedLanguage.startsWith("te"))
-        english.setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "Language: English (India)" }
-        telugu.setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); status.text = "భాష: తెలుగు (భారతదేశం)" }
+        english.setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, true); styleLanguageButton(telugu, false); status.text = "Language: English (India)" }
+        telugu.setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, false); styleLanguageButton(telugu, true); status.text = "భాష: తెలుగు (భారతదేశం)" }
         languageRow.addView(english, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
         languageRow.addView(telugu, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
         root.addView(languageRow)
@@ -330,8 +341,8 @@ No account is created, so account deletion is not applicable. This notice descri
         output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
         output.setLineSpacing(dp(4).toFloat(), 1f)
         conversationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val chatScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
-        chatCard.addView(chatScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        conversationScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
+        chatCard.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
         output.visibility = View.GONE
         chatCard.addView(output)
         root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
