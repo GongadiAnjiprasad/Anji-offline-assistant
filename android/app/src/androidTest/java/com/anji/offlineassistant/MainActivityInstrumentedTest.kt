@@ -52,11 +52,11 @@ class MainActivityInstrumentedTest {
 
             input.setText("జ్ఞాపకాలు తొలగించు")
             run.performClick()
-            assertTrue(output.text.toString().contains("జ్ఞాపకాలను తొలగించాను."))
+            assertTrue(output.text.toString().contains("Local memories and conversation history cleared.") ||
+                output.text.toString().contains("ఈ పరికరంలోని జ్ఞాపకాలు"))
         }
         scenario.close()
     }
-
 
     @Test
     fun offlineUtilityCommandsReturnLocalDeviceInformation() {
@@ -78,20 +78,18 @@ class MainActivityInstrumentedTest {
 
             input.setText("battery status")
             run.performClick()
-            assertTrue(
-                output.text.toString().contains("Battery is at") ||
-                    output.text.toString().contains("Battery information is unavailable.")
-            )
+            assertTrue(output.text.toString().contains("Battery is at") ||
+                output.text.toString().contains("Battery information is unavailable."))
 
             input.setText("help")
             run.performClick()
-            assertTrue(output.text.toString().contains("battery status"))
+            assertTrue(output.text.toString().contains("search memory"))
         }
         scenario.close()
     }
 
     @Test
-    fun unsupportedCommandsAreSafelyRejected() {
+    fun unsupportedCommandsAreSafelyHandledAndConversationIsRetained() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             activity.getSharedPreferences("local_assistant", 0).edit().clear().commit()
@@ -102,11 +100,11 @@ class MainActivityInstrumentedTest {
 
             input.setText("delete all my phone files")
             run.performClick()
-            assertTrue(output.text.toString().contains("I don't have that local command yet."))
+            assertTrue(output.text.toString().contains("I've kept this message in local conversation history."))
 
             input.setText("show memories")
             run.performClick()
-            assertTrue(output.text.toString().contains("No saved notes yet."))
+            assertTrue(output.text.toString().contains("delete all my phone files"))
         }
         scenario.close()
     }
