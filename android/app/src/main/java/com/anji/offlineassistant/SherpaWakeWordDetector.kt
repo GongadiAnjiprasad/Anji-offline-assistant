@@ -30,8 +30,17 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     private var worker: Thread? = null
 
     val isModelInstalled: Boolean
-        get() = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
-            .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
+        get() {
+            val filesPresent = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
+                .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
+            if (!filesPresent) return false
+            // Sherpa returns the original @tag from the keyword file. Do not accept
+            // a stock "hello" model that would silently never trigger Hey Mitra.
+            return try {
+                File(modelDirectory, "keywords.txt").readText()
+                    .lineSequence().any { it.substringAfterLast('@', "").trim().equals("HEY_MITRA", true) }
+            } catch (_: Exception) { false }
+        }
 
     @Synchronized
     fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
