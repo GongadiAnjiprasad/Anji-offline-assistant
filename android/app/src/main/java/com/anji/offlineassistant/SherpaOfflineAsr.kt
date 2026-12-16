@@ -22,7 +22,8 @@ class SherpaOfflineAsr(context: Context) : AutoCloseable {
         get() = listOf("encoder.onnx", "decoder.onnx", "tokens.txt")
             .all { File(modelDir, it).isFile && File(modelDir, it).length() > 0L }
 
-    @Synchronized\n    fun initialize(language: String): Boolean {
+    @Synchronized
+    fun initialize(language: String): Boolean {
         if (!isModelInstalled) return false
         recognizer?.release()
         val model = OfflineModelConfig(
@@ -43,7 +44,8 @@ class SherpaOfflineAsr(context: Context) : AutoCloseable {
         return true
     }
 
-    @Synchronized\n    fun transcribe(samples: FloatArray, sampleRate: Int = 16000): String {
+    @Synchronized
+    fun transcribe(samples: FloatArray, sampleRate: Int = 16000): String {
         require(samples.isNotEmpty()) { "No audio samples supplied" }
         require(sampleRate > 0) { "Invalid audio sample rate" }
         val engine = checkNotNull(recognizer) { "Sherpa-ONNX model is not initialized" }
@@ -57,7 +59,8 @@ class SherpaOfflineAsr(context: Context) : AutoCloseable {
         }
     }
 
-    @Synchronized\n    override fun close() {
+    @Synchronized
+    override fun close() {
         recognizer?.release()
         recognizer = null
     }
