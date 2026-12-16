@@ -157,7 +157,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else items.joinToString("\\n") { "#${it.id} · ${it.title} · ${it.state}" + (it.lastError?.let { error -> " · $error" } ?: "") }
             }
         }
-        val approveAgentTask = Regex("^agent approve #?(\\\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        val approveAgentTask = Regex("^agent approve #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
         if (approveAgentTask != null) {
             val id = approveAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
@@ -165,7 +165,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else "Task #$id could not be approved. Check its current state with 'agent tasks'."
             }
         }
-        val cancelAgentTask = Regex("^agent cancel #?(\\\\d+)$", RegexOption.IGNORE_CASE).find(text)
+        val cancelAgentTask = Regex("^agent cancel #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
         if (cancelAgentTask != null) {
             val id = cancelAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
