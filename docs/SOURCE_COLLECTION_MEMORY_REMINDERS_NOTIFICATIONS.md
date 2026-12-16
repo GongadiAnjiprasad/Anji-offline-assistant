@@ -208,3 +208,42 @@ Native build closure is only partially collected: the full SQLite amalgamation a
 - NO RADAR's notification reply model includes a PendingIntent and RemoteInput array. Hello must not copy the upstream auto-reply orchestration; only offer a user-reviewed reply and require a separate explicit confirmation before invoking any reply action.
 - Jandal's native vector implementation adds NDK/CMake/SQLite/sqlite-vec build and maintenance cost. This is a major compatibility and licensing audit item, not a ready-made dependency to paste into Hello.
 - The source collection report was updated and fetched back from GitHub to verify the saved content. Collection remains open: alarm receiver dependency closure/boot restore, notification listener collaborators and complete dependency graph, OAssist atomic-write helper/tests, remaining native files and complete attribution/licence review.
+
+
+## Third-party source validation and requirement matching — 2026-12-16
+
+### Licence files fetched directly
+- Jandal AI `LICENSE`: Apache-2.0; blob SHA `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64`.
+- NO RADAR `LICENSE`: Apache-2.0; blob SHA `261eeb9e9f8b2b4b0d119366dda99c6fd7d35c64` (the fetched licence text is Apache-2.0; confirm upstream repository's current blob independently if vendoring).
+- OAssist `LICENSE`: MIT; blob SHA `9314989fa3e4fd229e923f9e9e0a016c8aba4271`.
+- Jandal `NOTICE`: blob SHA `36618547ffdddf3d5a2bfd2168257fc78a7292d4`. It identifies additional components beyond Jandal's Apache-2.0 app source, including sqlite-vec (MIT), SQLite (public domain), ONNX Runtime (MIT), ExecuTorch (BSD-3-Clause), and speech components including eSpeak-ng GPL-3.0-or-later. Do not import unrelated voice/wake-word components without separate licence and asset review.
+- Jandal `docs/LEGAL_AND_ATTRIBUTION.md`: blob SHA `0f9cadba2c33def7c5ce6d8c286356f858f82b6b`. Upstream documents a release attribution inventory/SBOM process; its own release sign-off does not automatically clear Hello's dependency set.
+
+### Newly verified supporting files
+- Jandal `core/memory/src/main/java/com/kernel/ai/alarm/BootCompletedReceiver.kt`: blob SHA `0cb4a093b3ead9e3caefc732d02897de336b957e`. Handles BOOT_COMPLETED and exact-alarm-permission state changes; useful for reminder restoration. Must adapt to Hello's database/repository and manifest.
+- Jandal `models/README.md`: blob SHA `4f1d73349516dee34c19cd40119152ff5bbd11eb`. Documents Arctic Embed M v1.5 INT8 TFLite model (113,850,784 bytes) and vocabulary (231,508 bytes); assets are not committed in source and are fetched from a rolling public GitHub release. Upstream says the model is ungated; verify model card/licence and pin immutable asset hashes before use in Hello.
+- OAssist `core/agent/src/test/kotlin/ru/outsideproarts/oassist/core/agent/MemorySkillToolsTest.kt`: blob SHA `9eb8486758a050737211f44c1acefdb8e5b91d79`. Tests memory read/write/append/replace/forget tools using a fake MemoryStore; this is not a direct FileMemoryStore persistence test.
+- OAssist `app/src/androidTest/kotlin/ru/outsideproarts/oassist/notify/NotifyReplyContractInstrumentedTest.kt`: blob SHA `184431483a65f0cf6ce961284648f44ef26c58d4`. Instrumented RemoteInput contract tests cover Unicode, length bounds, blank replies and cancelled PendingIntent. This tests reply transport, not user-consent UX; Hello must add explicit review/confirmation before execution.
+
+### Requirement fit matrix (current evidence)
+| Hello requirement | Best source | Fit | Remaining Hello-specific work |
+|---|---|---|---|
+| Save and recall facts across sessions | OAssist MemoryStore + Jandal Room/RAG | Partial | Durable local store, user-edit/delete controls, Telugu/Tenglish embeddings, retrieval ranking, privacy/retention, minSdk 26 compatibility |
+| Recall relevant past conversation semantically | Jandal RAG/embedding pipeline | Partial | Embedding runtime/model licence and immutable hashes; native sqlite-vec closure; benchmark on Hello devices; avoid Jandal module's minSdk 35 transplant |
+| Create reminders/alarms | Jandal ClockRepository/Scheduler + AlarmManager receiver | Strong reference, not drop-in | Hello persistence schema, exact-alarm permission UX, notification permission/channel, timezone/repeat/snooze/cancel, reboot restore tests |
+| Read incoming notifications on demand | NO RADAR listener/reader; OAssist passive listener pattern | Strong reference, not drop-in | Hello service/manifest, permission onboarding, privacy filtering, package allowlist, storage/retention and foreground/background lifecycle |
+| Suggest and send replies | NO RADAR RemoteInputExecutor / OAssist reply contract | Partial | Show draft to user, explicit confirmation every send, validate target still active, never auto-send; test unsupported apps and cancellation |
+
+### Verified compatibility and limits
+- Jandal memory module build file sets minSdk from its version catalog (previously inspected as 35), requires NDK 28.2, CMake 3.22.1, C++17, Room/KSP/Hilt/WorkManager and native sqlite-vec. This is not compatible as a direct module transplant into Hello minSdk 26.
+- NO RADAR app build file declares minSdk 24, compileSdk 36, Java 11 and Compose. Individual notification classes still require dependency and manifest adaptation.
+- OAssist app minSdk 31 (from previously fetched app/build.gradle.kts); its MemoryStore source is simple file-backed storage and is a closer pattern than its full app, but the discovered test is for agent memory tools rather than the file store itself.
+- OAssist recursive tree confirms no test named `MemoryStoreTest.kt`; the earlier guessed path was a 404. A relevant `MemorySkillToolsTest.kt` exists and is recorded above.
+
+### Current decision
+Use source selectively, not whole-repository transplant:
+1. OAssist MemoryStore pattern as the minimal persistence reference; implement/test Hello's own atomic store or Room-backed store.
+2. Jandal RAG architecture and scheduler/boot-restore logic as reference; do not pull its full native memory module unchanged.
+3. NO RADAR notification lifecycle/registry/dedup patterns; do not import its autonomous orchestration or send replies without explicit user confirmation.
+
+Collection remains bounded to the three selected features and named candidate repositories. It is not a claim that all GitHub repositories have been exhaustively searched. No app integration, APK build, merge, deployment or main-branch change has been made by this collection update.
