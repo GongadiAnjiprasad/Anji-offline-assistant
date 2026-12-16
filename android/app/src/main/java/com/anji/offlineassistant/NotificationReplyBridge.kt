@@ -27,4 +27,8 @@ object NotificationReplyBridge {
     fun clear(notificationKey: String) {
         if (target?.notificationKey == notificationKey) target = null
     }
+
+    fun clearAll() {
+        target = null
+    }
 }
