@@ -885,7 +885,8 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
 • Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
 • Offline speech output is used only when a suitable non-network voice is installed.
-• Optional sherpa-onnx “Hello” wake-word detection runs only while this screen is open and the user has started it; it is not an always-on background service.
+• Optional sherpa-onnx “Hello” wake-word detection runs locally in a microphone foreground service only after you tap Wake. Android shows an ongoing notification with a Stop control; audio is processed on-device and is not uploaded. After “Hello” is detected, listening stops and a notification asks you to tap to speak your command.
+• Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
 • Device backups are disabled by this app build.
 
