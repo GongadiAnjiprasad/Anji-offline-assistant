@@ -20,18 +20,18 @@ import java.io.File
  */
 class LiteRtLocalBrain : LocalBrain {
     private val lock = Mutex()
-    @Volatile private var currentState = State.NOT_CONFIGURED
+    @Volatile private var currentState = LocalBrain.State.NOT_CONFIGURED
     @Volatile private var error: String? = null
     private var engine: Engine? = null
     private var conversation: Conversation? = null
 
-    override val state: State get() = currentState
+    override val state: LocalBrain.State get() = currentState
     override val lastError: String? get() = error
 
     override suspend fun initialize(modelDirectory: File) = withContext(Dispatchers.IO) {
         lock.withLock {
             closeInternal()
-            currentState = State.LOADING
+            currentState = LocalBrain.State.LOADING
             error = null
             try {
                 val model = when {
@@ -42,7 +42,7 @@ class LiteRtLocalBrain : LocalBrain {
                         ?.firstOrNull()
                     else -> null
                 } ?: run {
-                    currentState = State.MODEL_MISSING
+                    currentState = LocalBrain.State.MODEL_MISSING
                     throw IllegalArgumentException("Select a folder containing a .litertlm model file.")
                 }
 
@@ -68,10 +68,10 @@ class LiteRtLocalBrain : LocalBrain {
                         )
                     )
                 )
-                currentState = State.READY
+                currentState = LocalBrain.State.READY
             } catch (t: Throwable) {
                 closeInternal()
-                if (currentState != State.MODEL_MISSING) currentState = State.ERROR
+                if (currentState != LocalBrain.State.MODEL_MISSING) currentState = LocalBrain.State.ERROR
                 error = t.message ?: t.javaClass.simpleName
                 throw t
             }
@@ -85,10 +85,10 @@ class LiteRtLocalBrain : LocalBrain {
     ): String = withContext(Dispatchers.IO) {
         lock.withLock {
             val active = conversation
-            if (active == null || currentState != State.READY) {
+            if (active == null || currentState != LocalBrain.State.READY) {
                 throw IllegalStateException("Offline AI model is not loaded.")
             }
-            currentState = State.GENERATING
+            currentState = LocalBrain.State.GENERATING
             try {
                 val context = recentContext.takeLast(12).joinToString("\n")
                 val prompt = buildString {
@@ -108,7 +108,7 @@ class LiteRtLocalBrain : LocalBrain {
                 if (answer.isBlank()) throw IllegalStateException("The local model returned an empty response.")
                 answer
             } finally {
-                currentState = State.READY
+                currentState = LocalBrain.State.READY
             }
         }
     }
@@ -127,6 +127,6 @@ class LiteRtLocalBrain : LocalBrain {
     override fun close() {
         cancel()
         closeInternal()
-        currentState = State.NOT_CONFIGURED
+        currentState = LocalBrain.State.NOT_CONFIGURED
     }
 }
