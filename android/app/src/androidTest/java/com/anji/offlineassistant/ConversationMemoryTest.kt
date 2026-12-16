@@ -31,9 +31,7 @@ class ConversationMemoryTest {
     fun localDatabaseSearchReturnsOriginalMatchingMessages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "memory_test_${System.nanoTime()}.db"
-        val memory = ConversationMemory(context).apply {
-            // Each test gets an isolated database; close and remove it afterwards.
-        }
+        val memory = ConversationMemory(context, dbName)
         try {
             memory.add("user", "I am searching for a new job in Hyderabad")
             memory.add("assistant", "We discussed your career plan")
@@ -45,6 +43,7 @@ class ConversationMemoryTest {
             assertFalse(results.any { it.text.contains("battery", ignoreCase = true) })
         } finally {
             memory.close()
+            context.deleteDatabase(dbName)
         }
     }
 }
