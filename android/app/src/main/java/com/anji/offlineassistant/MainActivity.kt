@@ -30,6 +30,14 @@ import android.widget.TextView
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.io.File
+import java.io.FileOutputStream
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var status: TextView
@@ -45,6 +53,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedLanguage = "en-IN"
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
+    private val localBrain = LiteRtLocalBrain()
+    private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -207,10 +217,78 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         memory.add("user", clean)
+        if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
+            renderConversation()
+            status.text = "Generating privately on this device…"
+            val context = memory.recent(14).dropLast(1).map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            activityScope.launch {
+                try {
+                    val reply = localBrain.reply(clean, context, "")
+                    memory.add("assistant", reply)
+                    status.text = "Offline AI ready · conversation saved locally"
+                    renderConversation()
+                    speakOffline(reply)
+                } catch (t: Throwable) {
+                    val fallback = if (isTelugu()) "Local AI response లో సమస్య వచ్చింది: ${t.message ?: "తెలియని లోపం"}" else "The local AI had a problem: ${t.message ?: "unknown error"}"
+                    memory.add("assistant", fallback)
+                    status.text = "Offline AI error"
+                    renderConversation()
+                    speakOffline(fallback)
+                }
+            }
+            return
+        }
         val reply = respond(clean)
         memory.add("assistant", reply)
         renderConversation()
         speakOffline(reply)
+    }
+
+    private fun isBuiltInCommand(text: String): Boolean {
+        val value = text.trim().lowercase(Locale.ROOT)
+        return value in setOf(
+            "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
+            "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
+            "today's date", "what is the date", "ఈరోజు తేదీ", "తేదీ", "ఈ రోజు తేదీ ఎంత",
+            "battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి",
+            "బ్యాటరీ ఎంత ఉంది", "show memories", "memories chupinchu",
+            "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు"
+        ) || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
+            listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
+    }
+
+    private fun chooseLocalBrainFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 43)
+    }
+
+    private fun importLocalBrainModel(folderUri: android.net.Uri) {
+        status.text = "Copying local AI model into private app storage…"
+        activityScope.launch {
+            try {
+                val modelDirectory = withContext(Dispatchers.IO) {
+                    val folder = DocumentFile.fromTreeUri(this@MainActivity, folderUri)
+                        ?: throw IllegalArgumentException("Selected folder cannot be opened")
+                    val model = folder.listFiles().firstOrNull {
+                        it.isFile && it.name?.endsWith(".litertlm", true) == true
+                    } ?: throw IllegalArgumentException("Folder must contain a .litertlm model file")
+                    val target = File(filesDir, "local-brain").apply { mkdirs() }
+                    val destination = File(target, model.name ?: "assistant.litertlm")
+                    contentResolver.openInputStream(model.uri).use { input ->
+                        requireNotNull(input) { "Cannot read selected model file" }
+                        FileOutputStream(destination).use { output -> input.copyTo(output, 64 * 1024) }
+                    }
+                    target
+                }
+                status.text = "Loading offline AI model…"
+                localBrain.initialize(modelDirectory)
+                status.text = "Offline AI ready · model loaded locally"
+            } catch (t: Throwable) {
+                status.text = "AI model not loaded: ${t.message ?: t.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun speakOffline(text: String) {
@@ -286,6 +364,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == 42 && resultCode == RESULT_OK) {
             data?.data?.let { importSherpaModel(it) }
         }
+        if (requestCode == 43 && resultCode == RESULT_OK) {
+            data?.data?.let { importLocalBrainModel(it) }
+        }
     }
 
     private fun showPrivacyDialog() {
@@ -295,6 +376,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
 • The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
 • Conversation text is used to display chat history and perform local keyword-based memory search.
+• An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
 • Offline speech output is used only when a suitable non-network voice is installed.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
@@ -509,9 +591,12 @@ No account is created, so account deletion is not applicable. This notice descri
             input.setText("show memories")
             handle("show memories")
         }
-        actionRow.addView(run, LinearLayout.LayoutParams(0, -2, 1.2f).apply { rightMargin = dp(5) })
-        actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5); rightMargin = dp(5) })
-        actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(5) })
+        val aiModel = makeButton("AI Model", null)
+        aiModel.setOnClickListener { chooseLocalBrainFolder() }
+        actionRow.addView(run, LinearLayout.LayoutParams(0, -2, 1.1f).apply { rightMargin = dp(3) })
+        actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
         root.addView(actionRow)
         val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
             id = R.id.privacy_button
@@ -539,6 +624,8 @@ No account is created, so account deletion is not applicable. This notice descri
         tts?.stop()
         tts?.shutdown()
         if (::memory.isInitialized) memory.close()
+        activityScope.cancel()
+        localBrain.close()
         super.onDestroy()
     }
 }
