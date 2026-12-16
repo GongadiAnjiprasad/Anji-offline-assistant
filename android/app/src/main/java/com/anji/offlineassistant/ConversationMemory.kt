@@ -46,22 +46,17 @@ class ConversationMemory(context: Context) : SQLiteOpenHelper(context, "conversa
      * rather than inventing a summary or pretending to understand missing context.
      */
     fun search(query: String, limit: Int = 12): List<Message> {
-        val terms = query.lowercase()
-            .split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.length >= 2 && it !in setOf("what", "when", "where", "which", "about", "with", "from", "that", "this", "have", "were", "did", "does", "the", "and", "for", "you", "your", "our", "manam", "appudu", "gurthu", "discuss", "matladam", "nenu", "naaku", "cheppu") }
-            .distinct()
-            .take(12)
-        if (terms.isEmpty()) return recent(limit)
+        val queryTokens = MemoryRelevance.tokens(query)
+        if (queryTokens.isEmpty()) return recent(limit)
         val all = fetchMessages(
             "SELECT id, role, body, created_at FROM messages ORDER BY id DESC LIMIT 1500",
             emptyArray()
         )
         return all.mapNotNull { message ->
-            val body = message.text.lowercase()
-            val score = terms.count { body.contains(it) }
+            val score = MemoryRelevance.score(query, message.text)
             if (score == 0) null else message to score
         }.sortedWith(compareByDescending<Pair<Message, Int>> { it.second }.thenByDescending { it.first.id })
-            .take(limit).map { it.first }.sortedBy { it.id }
+            .take(limit.coerceIn(1, 50)).map { it.first }.sortedBy { it.id }
     }
 
     fun clear() {
