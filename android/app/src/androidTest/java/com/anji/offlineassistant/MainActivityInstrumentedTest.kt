@@ -3,6 +3,8 @@ package com.anji.offlineassistant
 import android.widget.Button
 import android.widget.EditText
 import android.widget.TextView
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
@@ -136,4 +138,55 @@ class MainActivityInstrumentedTest {
         }
         scenario.close()
     }
+
+    @Test
+    fun sqliteMemoryPersistsAndRetrievesTopicAfterReopen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val memory = ConversationMemory(context)
+        memory.clear()
+        memory.add("user", "We planned an offline Telugu assistant with private local memory.")
+        memory.add("assistant", "The conversation stays on this device.")
+        val matches = memory.search("offline Telugu assistant", 10)
+        assertTrue(matches.any { it.text.contains("offline Telugu assistant") })
+        memory.close()
+
+        val reopened = ConversationMemory(context)
+        assertTrue(reopened.count() >= 2)
+        assertTrue(reopened.search("Telugu assistant", 10).isNotEmpty())
+        reopened.clear()
+        assertTrue(reopened.count() == 0)
+        reopened.close()
+    }
+
+    @Test
+    fun privacyControlsAreAvailableWithoutMicrophonePermission() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            val privacy = activity.findViewById<TextView>(R.id.privacy_button)
+            assertTrue(privacy != null)
+            privacy.performClick()
+        }
+        scenario.close()
+    }
+
+    @Test
+    fun clearingConversationRemovesEveryStoredMessage() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            activity.findViewById<Button>(R.id.english_button).performClick()
+            val input = activity.findViewById<EditText>(R.id.command_input)
+            val run = activity.findViewById<Button>(R.id.run_command)
+            input.setText("remember temporary note")
+            run.performClick()
+            input.setText("clear memories")
+            run.performClick()
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val memory = ConversationMemory(context)
+            assertTrue(memory.count() == 0)
+            assertTrue(activity.findViewById<TextView>(R.id.command_output).text.toString().contains("cleared"))
+            memory.close()
+        }
+        scenario.close()
+    }
+
 }
