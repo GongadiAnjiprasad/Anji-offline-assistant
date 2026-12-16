@@ -304,7 +304,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (normalized in setOf("enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్")) {
             return try {
                 startActivity(Intent("android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"))
-                if (isTelugu()) "Settings లో Hello Notification Access enable చేయండి." else "Enable Hello under Notification Access in Settings."
+                if (isTelugu()) "Settings లో Mitra Notification Access enable చేయండి." else "Enable Mitra under Notification Access in Settings."
             } catch (_: Exception) {
                 if (isTelugu()) "Notification Access Settings తెరవలేకపోయాను." else "Could not open Notification Access settings."
             }
@@ -522,7 +522,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val context = (recentContext + relatedMemory).distinct().takeLast(20)
             activityScope.launch {
                 try {
-                    val reply = localBrain.reply(clean, context, "")
+                    val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage))
                     memory.add("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()
@@ -794,7 +794,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun importWakeWordModel(folderUri: android.net.Uri) {
-        status.text = "Importing offline Hello wake-word model…"
+        status.text = "Importing offline Hey Mitra wake-word model…"
         Thread {
             try {
                 val folder = DocumentFile.fromTreeUri(this, folderUri)
@@ -1175,7 +1175,7 @@ No account is created, so account deletion is not applicable. This notice descri
         root.requestApplyInsets()
         restoreInstalledModels()
         if (intent?.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            status.text = "Hello detected. Listening for your command…"
+            status.text = "Hey Mitra detected. Listening for your command…"
             startListening()
         }
     }
