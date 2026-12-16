@@ -320,3 +320,40 @@ Repository: https://github.com/judejulius/jarvis
 - This audit searches selected public GitHub repositories and inspects source paths relevant to Hello. It does not and cannot enumerate every repository on GitHub or prove no other relevant project exists.
 - Repository count is not a defensible percentage of all GitHub code. Completion should be measured against Hello's feature matrix, with source coverage, licence verification, compatibility review and device-test evidence reported separately.
 - This section records research only. It does not import code into the Android app, alter main, merge PRs, or generate an APK.
+
+
+## Windows companion research (Android-first project; Windows later)
+
+### 31. Emma — MIT
+Repository: https://github.com/fabiobanyu/emma-voice-assistant
+
+- Inspected root MIT licence, README, recursive tree (88 paths), wakeword.py, tools.py, requirements.txt and memory-related test path.
+- Windows 10/11 voice-first assistant with wake-word detection using Vosk/OpenWakeWord, desktop app/file/media actions, reminders/calendar, voiceprint, overlay and a substantial test suite (README claims 294 passing tests).
+- It uses Google Gemini Live for the primary conversation/tool selection and has cloud dependencies in requirements (google-genai, Spotify integration); it is not a fully offline assistant. Local wake detection does not mean the entire conversation is offline.
+- Decision: candidate for Windows UI/overlay, test structure, local wake detector and safe desktop action patterns only. Do not import its cloud model pipeline into Hello. Inspect each action before reuse.
+
+### 32. Trigger — MIT
+Repository: https://github.com/Uomocapra/trigger
+
+- Inspected root MIT licence, README, recursive tree (85 paths), wake.py, intent.py and requirements-local.txt.
+- Strong engineering patterns: two-stage wake detection (Sherpa keyword spotter proposes, Vosk confirms), phrase normalization, constrained JSON intent schema, strict action validation, fast deterministic command path, and a sizable test suite for wake, correction, gaming pause and app/media actions.
+- Default setup asks for Groq speech-to-text and OpenRouter LLM keys. Local requirements add faster-whisper as optional PC-side STT, but README/default setup is not a complete zero-cloud conversation stack.
+- Decision: selectively reuse generic wake confirmation, intent validation and Windows audio/foreground-app gating patterns. Ensure local STT + local LLM only if used in Hello.
+
+### 33. Local AI Assistant — MIT
+Repository: https://github.com/Maexle4/Local-AI-Assistant
+
+- Inspected MIT licence, README and main.py. Uses Vosk offline STT, local Ollama model and system TTS on Windows; README describes German-first operation.
+- Main script includes OpenWeatherMap API and Nanoleaf local network integration, and contains user-configured placeholder API key/coordinates/device paths. Not a pure offline implementation end-to-end.
+- Decision: useful minimal Windows Vosk/Ollama/TTS reference; adapt language/model/action layers and remove external weather/network services for Hello.
+
+### 34. Windows research candidates not approved for code reuse
+- IvanHarhan/jarvis: README describes Windows offline Vosk wake + faster-whisper + Silero TTS, Russian-first; no root LICENSE found in inspected path. Reference only.
+- Raul12-bit/jarvis: README requires internet and Groq for its brain; no root LICENSE found in inspected path. Not offline-only and no verified licence.
+- Aurelius voice assistant: MIT badge and licence file; Gemini Live cloud conversation with local wake word. Not compatible with offline-only brain; reference only for local desktop controls.
+- Decision: Windows code reuse should prioritize Trigger and Emma only for isolated patterns, and the small MIT Local-AI-Assistant only after security cleanup. Full desktop agent integrations need a separate threat model and confirmation policy.
+
+### Windows-specific safety and scope
+- Windows actions must use allow-listed application/process/file operations, not arbitrary model-generated shell commands.
+- File deletion, sending messages, purchases, shutdown, changing security settings and remote-control actions require explicit confirmation.
+- Windows and Android should share product-level command/memory contracts, not share platform-specific UI/service implementations.
