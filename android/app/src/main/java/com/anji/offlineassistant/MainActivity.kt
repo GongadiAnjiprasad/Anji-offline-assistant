@@ -27,34 +27,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedLanguage = "en-IN"
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
 
+    private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
+
     private fun respond(raw: String): String {
         val text = raw.trim()
         val normalized = text.lowercase(Locale.ROOT)
-        if (normalized.isEmpty()) return "Please say or type a command."
-        if (normalized == "help" || normalized.contains("sahayam") || normalized.contains("commands"))
-            return "Try: remember <your note>, or show memories."
-        val note = Regex("^(remember|gurthupettuko)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (normalized.isEmpty()) return if (isTelugu()) "దయచేసి ఏదైనా ఆదేశం టైప్ చేయండి లేదా చెప్పండి." else "Please say or type a command."
+
+        val help = normalized in setOf("help", "sahayam", "సహాయం", "సహాయము") ||
+            normalized.contains("commands") || normalized.contains("ఏం చేయగలవు")
+        if (help) return if (isTelugu())
+            "ఇలా ప్రయత్నించండి: గుర్తుపెట్టుకో <విషయం>, జ్ఞాపకాలు చూపించు."
+        else "Try: remember <your note>, or show memories."
+
+        val note = Regex("^(remember|gurthupettuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
-            val old = prefs.getString("notes", "") ?: ""
-            val updated = (old + "\n" + note.groupValues[2]).trim()
+            val old = prefs.getString("notes", "").orEmpty()
+            val updated = (old + "\\n" + note.groupValues[2]).trim()
             prefs.edit().putString("notes", updated).apply()
-            return "Saved on this phone."
+            return if (isTelugu()) "ఈ ఫోన్‌లో భద్రపరిచాను." else "Saved on this phone."
         }
-        if (normalized == "show memories" || normalized == "memories chupinchu") {
+
+        if (normalized in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు")) {
             val notes = prefs.getString("notes", "").orEmpty()
-            return if (notes.isBlank()) "No saved notes yet." else notes
+            return if (notes.isBlank()) {
+                if (isTelugu()) "ఇంకా జ్ఞాపకాలు ఏవీ భద్రపరచలేదు." else "No saved notes yet."
+            } else notes
         }
-        return "I don't have that local command yet. Say help."
+
+        if (normalized in setOf("clear memories", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
+            prefs.edit().remove("notes").apply()
+            return if (isTelugu()) "భద్రపరిచిన జ్ఞాపకాలను తొలగించాను." else "Saved memories cleared."
+        }
+
+        return if (isTelugu()) "ఆ ఆదేశం ఇంకా అందుబాటులో లేదు. సహాయం అని టైప్ చేయండి." else "I don't have that local command yet. Say help."
     }
 
     private fun speakOffline(text: String) {
         val engine = tts ?: return
-        val wantedLanguage = if (selectedLanguage.startsWith("te")) "te" else "en"
+        val wantedLanguage = if (isTelugu()) "te" else "en"
         val voice: Voice? = engine.voices?.firstOrNull {
             it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired
         }
         if (voice == null) {
-            status.text = "No matching offline TTS voice is installed. Text commands still work."
+            status.text = if (isTelugu())
+                "ఆఫ్‌లైన్ తెలుగు వాయిస్ ఇన్‌స్టాల్ కాలేదు. టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
+            else "No matching offline English voice is installed. Text commands still work."
             return
         }
         engine.voice = voice
@@ -63,7 +81,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun handle(text: String) {
         val reply = respond(text)
-        output.text = "You: $text\nAssistant: $reply"
+        output.text = if (isTelugu()) "మీరు: $text\\nసహాయకుడు: $reply" else "You: $text\\nAssistant: $reply"
         speakOffline(reply)
     }
 
@@ -116,9 +134,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     override fun onInit(result: Int) {
-        status.text = if (result == TextToSpeech.SUCCESS) {
-            "Typed commands ready. Offline voice depends on installed device voices."
-        } else "Typed commands ready. TTS engine initialization failed."
+        if (!::status.isInitialized) return
+        status.text = if (result == TextToSpeech.SUCCESS)
+            "Local text commands ready. Offline speech depends on installed language models and voices."
+        else "Local text commands ready. TTS engine initialization failed."
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -140,11 +159,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val telugu = Button(this).apply {
             id = R.id.telugu_button
             text = "తెలుగు"
-            setOnClickListener { selectedLanguage = "te-IN"; status.text = "Language: Telugu (India)" }
+            setOnClickListener { selectedLanguage = "te-IN"; status.text = "భాష: తెలుగు (భారతదేశం)" }
         }
         languageRow.addView(english)
         languageRow.addView(telugu)
-        input = EditText(this).apply { id = R.id.command_input; hint = "Type English or Telugu transliteration" }
+        input = EditText(this).apply { id = R.id.command_input; hint = "Type English or Telugu command" }
         val run = Button(this).apply {
             id = R.id.run_command
             text = "Run local command"
