@@ -59,6 +59,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val localBrain = LiteRtLocalBrain()
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
+    private var wakeButton: Button? = null
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
@@ -821,7 +822,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     wakeWordDetector?.close()
                     wakeWordDetector = SherpaWakeWordDetector(target)
                     status.text = if (wakeWordDetector?.isModelInstalled == true)
-                        "Wake-word model imported. Tap Wake to listen while this app stays open."
+                        "Wake-word model imported. Tap Wake to enable background listening with a visible microphone notification."
                     else "Wake-word model import incomplete."
                 }
             } catch (t: Throwable) {
@@ -831,9 +832,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun toggleWakeWord(button: Button) {
-        if (wakeWordActive) {
-            wakeWordDetector?.stop()
+        val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
+        if (wakeWordActive || wakePrefs.getBoolean("active", false)) {
+            stopService(Intent(this, WakeWordForegroundService::class.java).setAction(WakeWordForegroundService.ACTION_STOP))
             wakeWordActive = false
+            wakePrefs.edit().putBoolean("active", false).apply()
             button.text = "Wake: Off"
             status.text = "Wake-word listening stopped."
             return
@@ -843,32 +846,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Allow microphone permission, then tap Wake again."
             return
         }
-        val detector = wakeWordDetector ?: SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
-            .also { wakeWordDetector = it }
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 42)
+            status.text = "Allow notifications so Android can show microphone-listening status and wake alerts. Then tap Wake again."
+            return
+        }
+        val detector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
         if (!detector.isModelInstalled) {
             chooseWakeWordFolder()
             return
         }
-        detector.start(
-            onWakeWord = {
-                runOnUiThread {
-                    wakeWordActive = false
-                    button.text = "Wake: Off"
-                    status.text = "Hello detected. Listening for your command…"
-                    startListening()
-                }
-            },
-            onError = { message ->
-                runOnUiThread {
-                    wakeWordActive = false
-                    button.text = "Wake: Off"
-                    status.text = "Wake-word error: $message"
-                }
-            }
-        )
-        wakeWordActive = true
-        button.text = "Wake: On"
-        status.text = "Listening for “Hello” while the app is open…"
+        detector.close()
+        try {
+            val serviceIntent = Intent(this, WakeWordForegroundService::class.java)
+                .setAction(WakeWordForegroundService.ACTION_START)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+            wakeWordActive = true
+            wakePrefs.edit().putBoolean("active", true).apply()
+            button.text = "Wake: On"
+            status.text = "On-device wake-word listening is active. Android shows a persistent microphone notification; tap it after “Hello” is detected."
+        } catch (error: Exception) {
+            wakeWordActive = false
+            button.text = "Wake: Off"
+            status.text = "Could not start wake-word service: ${error.message ?: error.javaClass.simpleName}"
+        }
     }
 
     private fun showPrivacyDialog() {
@@ -1139,7 +1142,8 @@ No account is created, so account deletion is not applicable. This notice descri
         actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
         root.addView(actionRow)
         val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val wake = makeButton("Wake: Off")
+        val wake = makeButton(if (getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)) "Wake: On" else "Wake: Off")
+        wakeButton = wake
         wake.setOnClickListener { toggleWakeWord(wake) }
         val ttsModelButton = makeButton("TTS Model")
         ttsModelButton.setOnClickListener { chooseSherpaTtsFolder() }
@@ -1164,11 +1168,28 @@ No account is created, so account deletion is not applicable. This notice descri
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
+        if (intent?.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
+            status.text = "Hello detected. Listening for your command…"
+            startListening()
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
+        wakeButton?.text = if (wakeWordActive) "Wake: On" else "Wake: Off"
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
+            status.text = "Hello detected. Listening for your command…"
+            startListening()
+        }
     }
 
     override fun onPause() {
-        wakeWordDetector?.stop()
-        wakeWordActive = false
         super.onPause()
     }
 
