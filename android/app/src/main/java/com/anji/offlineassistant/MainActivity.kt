@@ -173,6 +173,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else "Task #$id could not be cancelled. Only waiting or queued tasks can be cancelled."
             }
         }
+        val retryAgentTask = Regex("^agent retry #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
+        if (retryAgentTask != null) {
+            val id = retryAgentTask.groupValues[1].toLongOrNull() ?: -1L
+            return AgentTaskStore(this).use { tasks ->
+                if (id > 0 && tasks.retry(id)) "Task #$id re-queued for a bounded retry. Say 'agent run' to execute."
+                else "Task #$id cannot be retried. It may not be failed or may have reached the attempt limit."
+            }
+        }
         if (normalized in setOf("agent run", "run agent task", "execute approved task")) {
             val result = AutomationAgent(this).runNext()
                 ?: return "No approved automation tasks are waiting to run."
@@ -1061,6 +1069,7 @@ No account is created, so account deletion is not applicable. This notice descri
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
         memory = ConversationMemory(this)
+        AgentTaskStore(this).use { it.recoverInterruptedTasks() }
         tts = TextToSpeech(this, this)
 
         val root = LinearLayout(this).apply {
