@@ -826,6 +826,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
 • Conversation text is used to display chat history and perform local keyword-based memory search.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
+• Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
 • Voice input is optional and starts only after you tap Voice and approve the disclosure and Android microphone permission. The app uses Android's on-device speech recognition API and does not save raw audio itself. The installed system speech service may have separate privacy terms.
 • Offline speech output is used only when a suitable non-network voice is installed.
 • Optional sherpa-onnx “Hello” wake-word detection runs only while this screen is open and the user has started it; it is not an always-on background service.
@@ -976,6 +977,41 @@ No account is created, so account deletion is not applicable. This notice descri
         status.text = if (result == TextToSpeech.SUCCESS) "Local speech output ready when an offline voice is installed." else "TTS unavailable; text chat is ready."
     }
 
+    /**
+     * Restore optional user-installed inference models after process/activity recreation.
+     * Model weights remain in app-private storage; this never downloads or contacts a service.
+     */
+    private fun restoreInstalledModels() {
+        activityScope.launch {
+            val messages = mutableListOf<String>()
+            try {
+                withContext(Dispatchers.IO) {
+                    val brainDirectory = File(filesDir, "local-brain")
+                    if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any {
+                            it.isFile && it.extension.equals("litertlm", true)
+                        } == true
+                    ) {
+                        localBrain.initialize(brainDirectory)
+                    }
+                    val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+                    if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any {
+                            it.isFile && it.extension.equals("onnx", true)
+                        } == true
+                    ) {
+                        sherpaTts.initialize(ttsDirectory)
+                    }
+                }
+                if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
+                if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
+            } catch (t: Throwable) {
+                messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
+            }
+            if (messages.isNotEmpty() && ::status.isInitialized) {
+                status.text = messages.joinToString(" · ")
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
@@ -1073,6 +1109,7 @@ No account is created, so account deletion is not applicable. This notice descri
         }
         setContentView(root)
         root.requestApplyInsets()
+        restoreInstalledModels()
     }
 
     override fun onPause() {
