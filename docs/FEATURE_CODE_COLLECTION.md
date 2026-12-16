@@ -151,3 +151,27 @@ The following repositories were newly inspected beyond the initial seven. This s
 ### Remaining collection is not yet 100%
 
 This audit is not a claim that every relevant public repository or model has been found. Remaining work includes a wider repository/model search, Telugu TTS and multilingual Tenglish evaluation, a licence-cleared semantic embedding candidate, complete notification workflow source review, Android 14–16 foreground-service compliance, and real-device benchmarks. Only source code with verified reuse rights can be copied; unlicensed projects may be used as technical references, not source donors.
+
+
+## Telugu TTS and semantic-memory research — additional findings
+
+14. **NekoSpeak** — https://github.com/siva-sub/NekoSpeak
+   - Root application code declares MIT. Its README explicitly warns that bundled dependencies and model packs carry separate licences.
+   - Inspected actual Android engine: engines/src/main/java/com/nekospeak/tts/engine/indic/IndicTinyEngine.kt; catalogue: data/src/main/java/com/nekospeak/tts/data/IndicCatalog.kt; Telugu model notice: app/src/main/assets/licenses/indic-tiny/te-LICENSE.md.
+   - Telugu voice pack exists as indic_tiny_te with female/male voice identifiers. It uses a Matcha-style text encoder/flow decoder + Vocos ONNX vocoder at 24 kHz. The catalogue pins asset revisions, byte sizes and SHA-256 hashes.
+   - Telugu model weights are CC-BY-4.0; the copied Vocos weights are MIT; app code is MIT. Attribution is mandatory for the model and Rasa dataset. eSpeak-NG GPL-3 is also present in the wider application, so do not copy or bundle unrelated NekoSpeak modules/dependencies wholesale.
+   - Decision: best verified Telugu TTS candidate found so far. Selectively adapt only the isolated IndicTinyEngine and its required MIT-licensed engine/runtime support, preserve notices, and verify the complete dependency chain. Do not import NekoSpeak's entire app. Benchmark pronunciation, naturalness, memory and latency on the actual phone before enabling it.
+
+15. **OnDeviceLLMExamples — Nomic embeddings** — https://github.com/shubhamkislay/OnDeviceLLMExamples
+   - Inspected README, EmbeddingModel.kt and project tree. It demonstrates ONNX Runtime local text embeddings, BERT tokenization, mean pooling and L2 normalization; model is 768-dimensional and around 106 MB, plus tokenizer vocabulary.
+   - No root LICENSE file was present in the inspected tree. Do not copy its code unless licensing is clarified. Nomic model and tokenizer licences must also be checked separately.
+   - Decision: useful technical reference, not an approved source-code donor. Evaluate whether a smaller multilingual model is more suitable for Telugu/Tenglish and phone RAM.
+
+16. **Kokoro Offline TTS Android** — https://github.com/KamalMahanna/Offline-TTS
+   - README declares Apache-2.0 for the app; inspected KokoroTtsEngine.kt uses Sherpa-ONNX, sentence chunking and streaming callback output.
+   - Model card and individual voice assets have their own terms; the inspected default Kokoro catalog is not a verified Telugu voice. The repository is useful as an Apache-licensed streaming TTS reference only, not as the Telugu voice solution.
+   - Decision: do not import its UI or model assets. Compare its TTS streaming lifecycle against our existing speech-output adapter if useful.
+
+### Telugu TTS status update
+
+A Telugu neural TTS engine and model are now identified with explicit app-code and model licences. This is a candidate for selective integration, not yet a tested feature in Hello. The source's own benchmark data is not a substitute for testing on our target handset and on Telugu/Tenglish mixed sentences.
