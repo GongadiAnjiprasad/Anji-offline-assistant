@@ -218,6 +218,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speakOffline(reply)
             return
         }
+        val deviceAction = DeviceActionRouter.create(this, clean)
+        if (deviceAction != null) {
+            memory.add("user", clean)
+            val reply = deviceAction.reply
+            memory.add("assistant", reply)
+            renderConversation()
+            status.text = "Opening requested phone action…"
+            try {
+                startActivity(deviceAction.intent)
+            } catch (_: Exception) {
+                status.text = "This action is not supported by an installed app."
+            }
+            return
+        }
         memory.add("user", clean)
         if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
             renderConversation()
