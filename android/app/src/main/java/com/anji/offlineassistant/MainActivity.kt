@@ -253,9 +253,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (normalized in setOf("clear notification history", "delete notification history", "నోటిఫికేషన్ చరిత్ర తొలగించు")) {
             val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
-            val editor = p.edit().clear().putBoolean("capture_enabled", p.getBoolean("capture_enabled", true))
+            // Clear only notification records. Keep the user's capture, privacy and app-block settings.
+            val editor = p.edit()
+                .remove("latest_package")
+                .remove("latest_title")
+                .remove("latest_text")
+                .remove("latest_time")
+                .remove("history_count")
+            for (index in 0 until 30) {
+                editor.remove("history_${index}_package")
+                    .remove("history_${index}_title")
+                    .remove("history_${index}_text")
+                    .remove("history_${index}_time")
+            }
             editor.apply()
-            return if (isTelugu()) "Local notification history తొలగించాను." else "Local notification history cleared."
+            NotificationReplyBridge.clearAll()
+            return if (isTelugu()) "Local notification history తొలగించాను. Privacy, blocked apps, capture settings అలాగే ఉన్నాయి." else "Local notification history cleared. Privacy, blocked-app and capture settings were kept."
         }
         if (normalized in setOf("show notification history", "list notifications", "notification history", "నోటిఫికేషన్ చరిత్ర చూపించు")) {
             val p = getSharedPreferences("notification_inbox", MODE_PRIVATE)
