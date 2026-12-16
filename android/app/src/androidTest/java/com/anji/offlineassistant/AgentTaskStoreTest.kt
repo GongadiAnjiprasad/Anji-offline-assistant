@@ -51,6 +51,30 @@ class AgentTaskStoreTest {
     }
 
     @Test
+    fun interruptedTasksBecomeFailedAndRequireExplicitBoundedRetry() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_recovery_${System.nanoTime()}.db"
+        AgentTaskStore(context, dbName).use { store ->
+            val plan = AgentTaskPlanner.plan("reminder in 5 minutes to recover")
+            assertNotNull(plan)
+            val id = store.enqueue(plan!!.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(plan))
+            assertTrue(store.approve(id))
+            assertNotNull(store.claimNext())
+            assertEquals(1, store.recoverInterruptedTasks())
+            assertEquals(AgentTaskStore.State.FAILED, store.get(id)!!.state)
+            assertTrue(store.retry(id))
+            assertEquals(AgentTaskStore.State.QUEUED, store.get(id)!!.state)
+            assertNotNull(store.claimNext())
+            store.finish(id, success = false, error = "test")
+            assertTrue(store.retry(id))
+            assertNotNull(store.claimNext())
+            store.finish(id, success = false, error = "test")
+            assertFalse(store.retry(id))
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun plannerRejectsUnsupportedOrOutOfRangeTasks() {
         assertNull(AgentTaskPlanner.plan("send a message to mom"))
         assertNull(AgentTaskPlanner.plan("reminder in 50000 minutes to test"))
