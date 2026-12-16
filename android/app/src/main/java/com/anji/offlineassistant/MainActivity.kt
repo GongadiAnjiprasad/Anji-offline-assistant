@@ -154,7 +154,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return AgentTaskStore(this).use { tasks ->
                 val items = tasks.list(30)
                 if (items.isEmpty()) "No automation tasks queued."
-                else items.joinToString("\\n") { "#${it.id} · ${it.title} · ${it.state}" + (it.lastError?.let { error -> " · $error" } ?: "") }
+                else items.joinToString("\n") { "#${it.id} · ${it.title} · ${it.state}" + (it.lastError?.let { error -> " · $error" } ?: "") }
             }
         }
         val approveAgentTask = Regex("^agent approve #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
@@ -387,14 +387,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val note = Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
         if (note != null) {
             val old = prefs.getString("notes", "").orEmpty()
-            prefs.edit().putString("notes", (old + "\\n" + note.groupValues[2]).trim()).apply()
+            prefs.edit().putString("notes", (old + "\n" + note.groupValues[2]).trim()).apply()
             return if (isTelugu()) "ఈ ఫోన్‌లో భద్రపరిచాను." else "Saved on this phone."
         }
 
         if (normalized in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు")) {
             val notes = prefs.getString("notes", "").orEmpty()
-            val recent = memory.recent(40).filter { it.role == "user" && it.text.lowercase(Locale.ROOT) !in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు") }.takeLast(12).joinToString("\\n") { "• ${it.text}" }
-            val combined = listOf(notes, recent).filter { it.isNotBlank() }.joinToString("\\n")
+            val recent = memory.recent(40).filter { it.role == "user" && it.text.lowercase(Locale.ROOT) !in setOf("show memories", "memories chupinchu", "జ్ఞాపకాలు చూపించు", "నా జ్ఞాపకాలు చూపించు") }.takeLast(12).joinToString("\n") { "• ${it.text}" }
+            val combined = listOf(notes, recent).filter { it.isNotBlank() }.joinToString("\n")
             return if (combined.isBlank()) {
                 if (isTelugu()) "ఇంకా సంభాషణలు లేవు." else "No saved conversations yet."
             } else combined
@@ -415,7 +415,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (isTelugu()) "ఆ విషయం గురించి పాత సంభాషణలో సరిపడ సమాచారం దొరకలేదు. ఇంకొంచెం వివరంగా చెప్పగలవా?" else "I couldn't find a matching earlier discussion in local memory. Can you give me another detail?"
             } else {
                 val heading = if (isTelugu()) "మన పాత సంభాషణలో దొరికినవి:" else "I found these earlier messages:"
-                heading + "\\n" + matches.joinToString("\\n") { "• ${it.text}" }
+                heading + "\n" + matches.joinToString("\n") { "• ${it.text}" }
             }
         }
 
