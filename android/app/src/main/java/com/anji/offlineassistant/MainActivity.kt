@@ -137,9 +137,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onInit(result: Int) {
         if (!::status.isInitialized) return
-        status.text = if (result == TextToSpeech.SUCCESS)
-            "Local text commands ready. Offline speech depends on installed language models and voices."
-        else "Local text commands ready. TTS engine initialization failed."
+        status.text = if (result == TextToSpeech.SUCCESS) {
+            if (isTelugu()) "భాష: తెలుగు. ఆఫ్‌లైన్ వాయిస్ ఇన్‌స్టాల్ అయి ఉంటేనే మాట వినిపిస్తుంది."
+            else "Language: English. Offline voice is used only when installed."
+        } else {
+            if (isTelugu()) "భాష: తెలుగు. TTS ప్రారంభం కాలేదు; టెక్స్ట్ కమాండ్లు పనిచేస్తాయి."
+            else "Language: English. TTS initialization failed; text commands still work."
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
