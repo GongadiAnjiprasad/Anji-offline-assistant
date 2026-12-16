@@ -32,12 +32,20 @@ jobs:
           packages: ''
           log-accepted-android-sdk-licenses: false
       - name: Install Android build packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "platform-tools" "emulator" "system-images;android-35;google_apis;x86_64"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
       - name: Build Android debug APK
         run: gradle -p android --no-daemon assembleDebug
+      - name: Run Android emulator tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          script: gradle -p android --no-daemon connectedDebugAndroidTest
       - uses: actions/upload-artifact@v4
         with:
           name: anji-offline-assistant-debug-apk

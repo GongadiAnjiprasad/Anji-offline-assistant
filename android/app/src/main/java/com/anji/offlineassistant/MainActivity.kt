@@ -130,22 +130,32 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             gravity = Gravity.CENTER_HORIZONTAL
         }
         val title = TextView(this).apply { text = "Anji Offline Assistant"; textSize = 24f }
-        status = TextView(this).apply { text = "Starting local services…"; textSize = 14f }
+        status = TextView(this).apply { id = R.id.assistant_status; text = "Starting local services…"; textSize = 14f }
         val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val english = Button(this).apply {
+            id = R.id.english_button
             text = "English"
             setOnClickListener { selectedLanguage = "en-IN"; status.text = "Language: English (India)" }
         }
         val telugu = Button(this).apply {
+            id = R.id.telugu_button
             text = "తెలుగు"
             setOnClickListener { selectedLanguage = "te-IN"; status.text = "Language: Telugu (India)" }
         }
         languageRow.addView(english)
         languageRow.addView(telugu)
-        input = EditText(this).apply { hint = "Type English or Telugu transliteration" }
-        val run = Button(this).apply { text = "Run local command"; setOnClickListener { handle(input.text.toString()) } }
-        val listen = Button(this).apply { text = "Listen (on-device)"; setOnClickListener { startListening() } }
-        output = TextView(this).apply { text = "Ready. Type help."; textSize = 18f; setPadding(0, 24, 0, 24) }
+        input = EditText(this).apply { id = R.id.command_input; hint = "Type English or Telugu transliteration" }
+        val run = Button(this).apply {
+            id = R.id.run_command
+            text = "Run local command"
+            setOnClickListener { handle(input.text.toString()) }
+        }
+        val listen = Button(this).apply {
+            id = R.id.listen_button
+            text = "Listen (on-device)"
+            setOnClickListener { startListening() }
+        }
+        output = TextView(this).apply { id = R.id.command_output; text = "Ready. Type help."; textSize = 18f; setPadding(0, 24, 0, 24) }
         layout.addView(title)
         layout.addView(status)
         layout.addView(languageRow)

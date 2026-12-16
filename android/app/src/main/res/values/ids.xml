@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="assistant_status" type="id" />
+    <item name="command_input" type="id" />
+    <item name="command_output" type="id" />
+    <item name="run_command" type="id" />
+    <item name="english_button" type="id" />
+    <item name="telugu_button" type="id" />
+    <item name="listen_button" type="id" />
+</resources>
