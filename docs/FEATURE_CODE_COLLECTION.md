@@ -242,3 +242,81 @@ Android's official foreground-service rules are a hard requirement, not an imple
 - Semantic memory still has no approved, lightweight model for this target device. Multilingual E5 Small is MIT and covers 94 languages, but its ONNX weights are large and Tenglish accuracy/device performance remain unverified.
 - Android background microphone restrictions remain a platform constraint: the wake-word feature cannot be promised as unrestricted invisible always-on operation. User-visible start, permission, foreground notification and OS/OEM lifecycle handling are required.
 - These are research findings only. No new code from these repositories has been merged into the app by this documentation update.
+
+
+## Deep research expansion — full-feature Android assistant architectures
+
+### 23. Jandal AI — Apache-2.0
+Repository: https://github.com/NickMonrad/kernel-ai-assistant
+
+- Inspected root README and Apache-2.0 licence, recursive Git tree (5,145 paths), Android manifest, app Gradle configuration, wake-word service, mic-contention gate, wake-session journal, system VoiceInteractionService, alarm scheduler, speech foreground service, RAG repository, SQLite vector store, embedding worker and episodic distillation use case.
+- Most comprehensive Android architecture found in this research pass. It has local LiteRT/LiteRT-LM inference, deterministic QuickIntentRouter, Room/DataStore, conversation history, core memories, episodic summaries, semantic retrieval using embeddings + sqlite-vec, model management, hardware tiering, thermal controls, model-download consent, diagnostics, alarms/timers, reminders, lists, notes, calendar, media, navigation, contacts and voice interaction.
+- RAG indexes saved messages, retrieves semantically relevant past messages, and combines retrieved messages with core memories and episodic summaries. MemoryEmbeddingWorker rebuilds indexes after model changes; EpisodicDistillationUseCase summarizes conversations and stores standalone episodic memories.
+- Wake implementation includes foreground wake service, Android VoiceInteractionService integration, mic ownership/contention arbitration, pause/re-arm logic when another app records, session journal and diagnostics. This is a technical reference, not proof it will work on every OEM/device.
+- Clock scheduler uses AlarmManager and reports exact-alarm/notification constraints; fallback is inexact when exact scheduling is unavailable.
+- README says model files are not committed; some models require Hugging Face sign-in/terms acceptance. Gemma model tiers are multi-GB; embedding and speech assets are separately downloaded. This is not a ready-made zero-download bundle. Network is used for model downloads and optional Nextcloud sync, so only selected offline modules are relevant.
+- App manifest requests broad permissions including internet, location, contacts, calendar, microphone, calls, exact alarms, full-screen intent, settings and usage access. Do not copy manifest wholesale; Hello must request only feature-required permissions with clear consent.
+- Repository licence is Apache-2.0, but model weights, voice packs, wake-word assets and third-party dependencies have independent licences/notices. Audit each asset separately.
+- Decision: highest-priority selective source donor/reference for semantic memory, episodic consolidation, deterministic intents, alarm scheduling, wake lifecycle and device diagnostics. Do not copy the whole 5,145-path app. Extract narrow modules and preserve Apache notices; reconcile SDK, LiteRT versions, JNI/sqlite-vec ABI, model terms and app architecture before adoption.
+
+### 24. Dicio Android — GPL-3.0
+Repository: https://github.com/DicioTeam/dicio-android
+
+- Inspected root GPL-3.0 licence, README, WakeService, OpenWakeWordDevice and RecognitionService adapter; tree contains tests, modular skill framework, STT, wake and TTS abstractions.
+- Provides on-device skill ranking, modular voice assistant, Vosk STT, OpenWakeWord/TFLite wake detection, foreground wake service and RecognitionService integration. README language list does not include Telugu.
+- It reads current status-bar notifications as a skill, but this is not Hello's consent-first read-aloud and approved-reply experience.
+- README describes automatic model downloads and external information skills (DuckDuckGo/OpenWeatherMap/Lingva); only offline components are relevant.
+- Decision: useful architecture reference for pluggable speech devices, skills and wake lifecycle. GPL-3.0 is copyleft; do not transplant source into Hello unless the project explicitly accepts GPL obligations. Model assets need separate licence review.
+
+### 25. Nova offline Android assistant — licence not verified
+Repository: https://github.com/mathanroot/nova-ai
+
+- Inspected README and recursive source tree: state machine, foreground wake service, microphone ownership/audio focus, Vosk STT, pause/continuation detection, typed intent handlers, alarms, timers, reminders, calendar, calls, SMS, device controls, VoiceInteractionService and unit tests.
+- README claims fully offline operation and lists 20 deterministic intent handlers. Useful architecture map for Hello's command router and multi-turn follow-up handling.
+- No root LICENSE file found at inspected path. Reference only; do not copy source until a clear licence is provided. README claims are not independent proof of real-device always-on reliability or language quality.
+
+### 26. NOVA Offline AI Voice Controller — README claims MIT; root LICENSE absent
+Repository: https://github.com/Aniketsingh2104/NOVA
+
+- Inspected README and source tree for Kotlin NLU, wake-word engine, TTS, AccessibilityService-based phone control and custom neural components.
+- README states MIT, but a separate root LICENSE file was not present in the inspected path. Licence is not independently verified until actual licence text is available.
+- README claims extensive offline functions; these are not equivalent to verified source-level behaviour, security review or target-device tests.
+- Decision: architecture reference only; do not copy until licence and code quality are checked.
+
+### 27. Project Charlie — README claims MIT; root LICENSE absent
+Repository: https://github.com/vinaytz/ProjectCharlie
+
+- Inspected README and source tree for whisper.cpp + llama.cpp JNI, sequential model loading, Room fact memory, microphone capture, foreground service and Android TTS.
+- Targets a 6 GB RAM device and describes loading one large model at a time to reduce peak memory. Speech model is tiny.en, so it is not a Telugu/Tenglish solution.
+- README says MIT but no separate root LICENSE file was found in the inspected path. Treat licence as unverified; third-party whisper.cpp/llama.cpp and model licences must be checked separately.
+- Decision: architecture/performance reference only until licensing and exact source implementation are verified.
+
+### 28. Voice Relay — MIT
+Repository: https://github.com/msnilsen/voice-relay
+
+- Inspected root MIT licence, README and recursive source tree. Kotlin wake-word flow, speech recognition and TTS provider interfaces, OpenWakeWord, Android foreground wake service, notification listener, and unit tests for notification handlers and hotword service.
+- Explicitly a webhook relay: it posts transcribed speech to a configured endpoint. Its default architecture conflicts with Hello's strictly offline/no-cloud requirement.
+- Includes cloud TTS providers; an Android TTS provider does not make every pipeline offline.
+- Decision: selectively reuse only generic lifecycle/interface patterns if isolated from HTTP/webhook/cloud paths; no full-app adoption.
+
+### 29. Jarvis — GPL-3.0
+Repository: https://github.com/judejulius/jarvis
+
+- Public README confirms GPL-3.0 and describes local offline mode alongside cloud/local model providers, accessibility automation, wake word, Kokoro TTS and model downloads.
+- It explicitly notes Android restrictions: lock-screen accessibility actions are unavailable; Android 14+ may block microphone service start at boot; real-world wake reliability is not guaranteed by synthetic test data.
+- Decision: reference for task-agent safety and explicit confirmation UX only; GPL-3.0 and mixed cloud architecture make it unsuitable for direct integration under current constraints without an explicit licence/architecture decision.
+
+### 30. Research ranking after this pass
+1. Jandal AI (Apache-2.0): best broad donor/reference for memory/RAG, episodic memory, local inference, deterministic skills, reminders and mature wake lifecycle. Selective module extraction only.
+2. NO RADAR (Apache-2.0): best identified notification deduplication and RemoteInput reply source.
+3. NekoSpeak (MIT app source + CC BY 4.0 Telugu model): promising Telugu offline TTS candidate, subject to dependency and device testing.
+4. offline-telugu-asr-android (MIT source; model access/terms separate): promising Telugu ASR candidate, with large gated model preparation and device performance still to validate.
+5. OAssist (MIT): passive notification access and simple local memory-store patterns.
+6. Dicio (GPL-3.0): useful modular skills/STT/wake reference, but copyleft blocks casual source transplantation.
+7. Nova (licence unverified), NOVA (README says MIT but no root licence found), Project Charlie (README says MIT but no root licence found): reference only pending licence and source verification.
+8. Voice Relay (MIT) and Jarvis (GPL-3.0): limited isolated patterns only; webhook/cloud or copyleft constraints.
+
+### Scope and completion statement
+- This audit searches selected public GitHub repositories and inspects source paths relevant to Hello. It does not and cannot enumerate every repository on GitHub or prove no other relevant project exists.
+- Repository count is not a defensible percentage of all GitHub code. Completion should be measured against Hello's feature matrix, with source coverage, licence verification, compatibility review and device-test evidence reported separately.
+- This section records research only. It does not import code into the Android app, alter main, merge PRs, or generate an APK.
