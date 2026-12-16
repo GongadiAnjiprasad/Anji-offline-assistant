@@ -2,6 +2,9 @@ package com.anji.offlineassistant
 
 import android.Manifest
 import android.app.Activity
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -35,6 +38,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var conversationList: LinearLayout
     private lateinit var conversationScroll: ScrollView
     private var recognizer: SpeechRecognizer? = null
+    private val sherpaAsr by lazy { SherpaOfflineAsr(this) }
+    @Volatile private var sherpaRecording = false
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
@@ -251,11 +256,17 @@ No account is created, so account deletion is not applicable. This notice descri
     }
 
     private fun startListening() {
-        if (Build.VERSION.SDK_INT < 33) {
-            status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
-        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41); return
+        }
+        // Prefer the bundled-in-app Sherpa runtime when the user has imported its model.
+        // Otherwise retain Android's offline recognizer as a zero-download fallback.
+        if (sherpaAsr.isModelInstalled) {
+            startSherpaListening()
+            return
+        }
+        if (Build.VERSION.SDK_INT < 33) {
+            status.text = "On-device speech API requires Android 13+. Typed chat remains available."; return
         }
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
             status.text = "No on-device speech service. Cloud fallback is disabled."; return
@@ -285,6 +296,87 @@ No account is created, so account deletion is not applicable. This notice descri
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
         }
         recognizer?.startListening(intent)
+    }
+
+
+    /**
+     * Captures microphone PCM locally and transcribes it with the imported Sherpa model.
+     * Recording is user-triggered, bounded to 15 seconds, and stops after a short silence.
+     */
+    private fun startSherpaListening() {
+        if (sherpaRecording) return
+        sherpaRecording = true
+        status.text = "Preparing offline Telugu/English model…"
+        Thread {
+            var recorder: AudioRecord? = null
+            try {
+                if (!sherpaAsr.initialize(selectedLanguage)) {
+                    runOnUiThread { status.text = "Sherpa model files are incomplete; use Android offline voice or import a valid model." }
+                    return@Thread
+                }
+                val rate = 16000
+                val minBytes = AudioRecord.getMinBufferSize(
+                    rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
+                )
+                if (minBytes <= 0) throw IllegalStateException("Microphone buffer is unavailable")
+                recorder = AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    rate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    maxOf(minBytes, rate * 2)
+                )
+                if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                    throw IllegalStateException("Could not initialize microphone")
+                }
+                val audio = ArrayList<Float>(rate * 8)
+                val buffer = ShortArray(2048)
+                var voiced = false
+                var silenceSamples = 0
+                var capturedSamples = 0
+                runOnUiThread { status.text = "Listening offline… speak now (max 15 seconds)." }
+                recorder.startRecording()
+                while (capturedSamples < rate * 15 && sherpaRecording) {
+                    val count = recorder.read(buffer, 0, buffer.size)
+                    if (count <= 0) continue
+                    var energy = 0.0
+                    for (i in 0 until count) {
+                        val sample = buffer[i] / 32768.0f
+                        audio.add(sample)
+                        energy += sample * sample
+                    }
+                    capturedSamples += count
+                    val rms = kotlin.math.sqrt(energy / count).toFloat()
+                    if (rms > 0.012f) {
+                        voiced = true
+                        silenceSamples = 0
+                    } else if (voiced) {
+                        silenceSamples += count
+                    }
+                    if (voiced && silenceSamples >= rate * 1.2) break
+                }
+                recorder.stop()
+                if (!sherpaRecording) return@Thread
+                if (!voiced || audio.isEmpty()) {
+                    runOnUiThread { status.text = "No speech detected. Tap Voice and try again." }
+                    return@Thread
+                }
+                runOnUiThread { status.text = "Transcribing on this phone…" }
+                val transcript = sherpaAsr.transcribe(audio.toFloatArray(), rate)
+                runOnUiThread {
+                    if (transcript.isBlank()) status.text = "No words recognized. Try speaking clearly."
+                    else {
+                        status.text = "Recognized with Sherpa-ONNX offline."
+                        handle(transcript)
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread { status.text = "Offline recognition failed: ${error.message ?: "unknown error"}" }
+            } finally {
+                try { recorder?.release() } catch (_: Exception) {}
+                sherpaRecording = false
+            }
+        }.start()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -387,7 +479,9 @@ No account is created, so account deletion is not applicable. This notice descri
     }
 
     override fun onDestroy() {
+        sherpaRecording = false
         recognizer?.destroy()
+        if (this::class.java != null) { try { sherpaAsr.close() } catch (_: Exception) {} }
         tts?.stop()
         tts?.shutdown()
         if (::memory.isInitialized) memory.close()
