@@ -11,14 +11,35 @@ class NotificationInboxService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val item = sbn ?: return
         if (item.packageName == packageName) return
+        val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+        if (!prefs.getBoolean("capture_enabled", true)) return
         val extras = item.notification.extras
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
         val body = extras.getCharSequence("android.text")?.toString().orEmpty()
         if (title.isBlank() && body.isBlank()) return
-        getSharedPreferences("notification_inbox", MODE_PRIVATE).edit()
+        val safeTitle = title.take(160)
+        val safeBody = body.take(500)
+        // Keep a bounded, on-device history. Newest item is index 0.
+        val previousTime = prefs.getLong("latest_time", -1L)
+        val previousPackage = prefs.getString("latest_package", "").orEmpty()
+        val previousTitle = prefs.getString("latest_title", "").orEmpty()
+        if (previousTime == item.postTime && previousPackage == item.packageName && previousTitle == safeTitle) return
+        val editor = prefs.edit()
+        val oldCount = prefs.getInt("history_count", 0).coerceIn(0, 30)
+        for (index in minOf(oldCount, 29) downTo 1) {
+            editor.putString("history_${index}_package", prefs.getString("history_${index - 1}_package", "").orEmpty())
+            editor.putString("history_${index}_title", prefs.getString("history_${index - 1}_title", "").orEmpty())
+            editor.putString("history_${index}_text", prefs.getString("history_${index - 1}_text", "").orEmpty())
+            editor.putLong("history_${index}_time", prefs.getLong("history_${index - 1}_time", 0L))
+        }
+        editor.putString("history_0_package", item.packageName)
+            .putString("history_0_title", safeTitle)
+            .putString("history_0_text", safeBody)
+            .putLong("history_0_time", item.postTime)
+            .putInt("history_count", minOf(oldCount + 1, 30))
             .putString("latest_package", item.packageName)
-            .putString("latest_title", title.take(160))
-            .putString("latest_text", body.take(500))
+            .putString("latest_title", safeTitle)
+            .putString("latest_text", safeBody)
             .putLong("latest_time", item.postTime)
             .apply()
     }
