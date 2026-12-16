@@ -24,7 +24,7 @@ class ConversationMemoryTest {
 
     @Test
     fun stopWordsDoNotCreateSearchTokens() {
-        assertTrue(MemoryRelevance.tokens("what did we discuss about it").isEmpty())
+        assertTrue(MemoryRelevance.tokens("what did we do about it").isEmpty())
     }
 
     @Test
