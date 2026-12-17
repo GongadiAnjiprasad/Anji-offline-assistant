@@ -1,0 +1,26 @@
+package com.anji.offlineassistant
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class TenglishCommandNormalizerTest {
+    @Test
+    fun normalizesAgentTaskListAndRunCommands() {
+        assertEquals("agent tasks", TenglishCommandNormalizer.normalize("agent tasks chupinchu"))
+        assertEquals("agent tasks", TenglishCommandNormalizer.normalize("automation tasks chupinchu"))
+        assertEquals("agent run", TenglishCommandNormalizer.normalize("agent run chey"))
+    }
+
+    @Test
+    fun normalizesApproveCancelAndRetryWithTaskIds() {
+        assertEquals("agent approve #12", TenglishCommandNormalizer.normalize("agent approve chey 12"))
+        assertEquals("agent cancel #7", TenglishCommandNormalizer.normalize("task cancel chey #7"))
+        assertEquals("agent retry #3", TenglishCommandNormalizer.normalize("retry chey 3"))
+    }
+
+    @Test
+    fun leavesUnrecognizedFreeFormTextUnchanged() {
+        val phrase = "nenu ivala konchem tired ga unna"
+        assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))
+    }
+}

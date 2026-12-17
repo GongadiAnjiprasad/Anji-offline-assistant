@@ -28,7 +28,12 @@ object TenglishCommandNormalizer {
         "ippudu time entha" to "time",
         "date entha" to "date",
         "na old conversations chupinchu" to "show memories",
-        "old messages search chey" to "search memory"
+        "old messages search chey" to "search memory",
+        "agent tasks chupinchu" to "agent tasks",
+        "agent tasklu chupinchu" to "agent tasks",
+        "automation tasks chupinchu" to "agent tasks",
+        "agent run chey" to "agent run",
+        "approved task run chey" to "agent run"
     )
 
     fun normalize(raw: String): String {
@@ -36,6 +41,16 @@ object TenglishCommandNormalizer {
         val key = trimmed.lowercase(Locale.ROOT)
             .replace(Regex("[!?.,]+$"), "")
             .replace(Regex("\\s+"), " ")
+
+        val taskControl = Regex(
+            "^(?:agent\\s+)?(?:task\\s+)?(approve|cancel|retry)\\s+(?:chey|che|chesi)\\s*#?(\\d+)$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (taskControl != null) {
+            val action = taskControl.groupValues[1].lowercase(Locale.ROOT)
+            val id = taskControl.groupValues[2]
+            return "agent $action #$id"
+        }
         return aliases[key] ?: trimmed
     }
 }
