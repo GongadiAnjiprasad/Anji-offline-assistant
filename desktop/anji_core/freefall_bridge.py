@@ -53,11 +53,15 @@ class FreefallBridge:
         if self._env.get(env_name):
             return str(self._env[env_name]).strip().rstrip("/")
 
-        config_path = self._env.get("FREEFALL_CONFIG")
-        if config_path:
-            path = Path(config_path).expanduser()
-        else:
-            path = Path.home() / ".config" / "freefall" / "config.toml"
+        # Freefall's documented default user config path. Its CLI accepts
+        # --config as an argument, not FREEFALL_CONFIG; custom config paths
+        # cannot be verified by this adapter and are therefore not supported.
+        if self._env.get("FREEFALL_CONFIG"):
+            raise FreefallUnavailable(
+                "Custom Freefall config paths are not supported by Mitra. "
+                "Use ~/.config/freefall/config.toml so its model endpoint can be checked."
+            )
+        path = Path.home() / ".config" / "freefall" / "config.toml"
         if path.exists():
             try:
                 config = tomllib.loads(path.read_text(encoding="utf-8"))
