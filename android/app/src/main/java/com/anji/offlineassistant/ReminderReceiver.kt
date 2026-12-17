@@ -9,12 +9,23 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
-/** Delivers reminders; never completes one until its notification was accepted. */
+/** Delivers only the current, active reminder record; stale alarms are ignored. */
 class ReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getLongExtra("reminder_id", -1L)
-        val text = intent.getStringExtra("reminder_text") ?: return
         if (id < 0) return
+
+        // PendingIntent alarms can outlive a deleted/completed reminder. Never trust
+        // their copied text or deliver them before the persisted trigger time.
+        val reminder = ReminderStore(context).use { store ->
+            store.active().firstOrNull { it.id == id }
+        } ?: return
+        if (reminder.triggerAt > System.currentTimeMillis()) {
+            ReminderScheduler.schedule(context, reminder)
+            return
+        }
+        val text = reminder.text
+
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
