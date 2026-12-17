@@ -88,4 +88,3 @@ class LocalMemory:
     def clear(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("[]", encoding="utf-8")
-"
