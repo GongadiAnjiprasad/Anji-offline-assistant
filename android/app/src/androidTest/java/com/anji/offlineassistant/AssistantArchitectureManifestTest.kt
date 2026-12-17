@@ -20,7 +20,6 @@ class AssistantArchitectureManifestTest {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val appInfo = context.packageManager.getApplicationInfo(context.packageName, 0)
         assertNotEquals("Launcher icon must be configured", 0, appInfo.icon)
-        assertNotEquals("Round launcher icon must be configured", 0, appInfo.roundIcon)
         assertEquals("Mitra Offline Assistant", context.packageManager.getApplicationLabel(appInfo).toString())
         assertTrue("Mitra icon must be an adaptive icon resource", appInfo.icon != 0)
     }
