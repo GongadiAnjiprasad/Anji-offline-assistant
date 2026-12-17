@@ -30,7 +30,10 @@ class SherpaOfflineAsr(context: Context) : AutoCloseable {
             whisper = OfflineWhisperModelConfig(
                 encoder = File(modelDir, "encoder.onnx").absolutePath,
                 decoder = File(modelDir, "decoder.onnx").absolutePath,
-                language = if (language.startsWith("te")) "te" else "en",
+                // Empty language enables Whisper's built-in language auto-detection
+                // for multilingual models, instead of forcing Telugu or English for
+                // every utterance. The UI language remains the preferred reply/TTS language.
+                language = "",
                 task = "transcribe"
             ),
             tokens = File(modelDir, "tokens.txt").absolutePath,
