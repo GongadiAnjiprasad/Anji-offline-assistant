@@ -18,6 +18,7 @@ def test_listen_timeout_is_bounded_and_uses_local_system_speech(monkeypatch):
 
     def fake_run(command, **kwargs):
         calls["command"] = command
+        calls["command"] = command
         calls["kwargs"] = kwargs
         return subprocess.CompletedProcess(command, 0, stdout="hello mitra", stderr="")
 
@@ -42,7 +43,7 @@ def test_speak_uses_local_speech_synthesizer_and_passes_text_on_stdin(monkeypatc
     monkeypatch.setattr(windows_voice.subprocess, "run", fake_run)
     speech = windows_voice.WindowsSpeech()
     speech.speak("చెప్పు Anji")
-    assert "SpeechSynthesizer" in calls["kwargs"]["args"][0][-1] if "args" in calls["kwargs"] else True
+    assert "SpeechSynthesizer" in calls["command"][-1]
     assert calls["kwargs"]["input"] == "చెప్పు Anji"
     assert calls["kwargs"]["timeout"] == 90.0
 
