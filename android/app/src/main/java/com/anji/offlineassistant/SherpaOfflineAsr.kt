@@ -7,6 +7,15 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import java.io.File
 
+internal object WhisperLanguageSupport {
+    fun supportsTeluguEnglish(tokensText: String): Boolean {
+        val symbols = tokensText.lineSequence()
+            .mapNotNull { line -> line.trim().split(Regex("\\s+")).firstOrNull() }
+            .toSet()
+        return "<|en|>" in symbols && "<|te|>" in symbols
+    }
+}
+
 /**
  * Local sherpa-onnx Whisper adapter. Model weights are deliberately not bundled.
  * Expected files in filesDir/speech-models/whisper-multilingual:
@@ -19,8 +28,15 @@ class SherpaOfflineAsr(context: Context) : AutoCloseable {
     private var recognizer: OfflineRecognizer? = null
 
     val isModelInstalled: Boolean
-        get() = listOf("encoder.onnx", "decoder.onnx", "tokens.txt")
-            .all { File(modelDir, it).isFile && File(modelDir, it).length() > 0L }
+        get() {
+            if (!listOf("encoder.onnx", "decoder.onnx", "tokens.txt")
+                    .all { File(modelDir, it).isFile && File(modelDir, it).length() > 0L }) return false
+            return try {
+                WhisperLanguageSupport.supportsTeluguEnglish(File(modelDir, "tokens.txt").readText())
+            } catch (_: Exception) {
+                false
+            }
+        }
 
     @Synchronized
     fun initialize(language: String, autoDetect: Boolean = true): Boolean {
