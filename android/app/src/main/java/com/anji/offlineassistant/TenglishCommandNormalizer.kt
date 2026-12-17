@@ -36,6 +36,16 @@ object TenglishCommandNormalizer {
         "approved task run chey" to "agent run",
     )
 
+
+    /** Commands that must bypass conversational AI and reach deterministic task controls. */
+    fun isAgentControlCommand(raw: String): Boolean {
+        val value = normalize(raw).lowercase(Locale.ROOT)
+        return value.startsWith("agent plan ") ||
+            Regex("^agent (?:approve|cancel|retry) #?\\d+$", RegexOption.IGNORE_CASE).matches(value) ||
+            Regex("^agent (?:status|run) #?\\d+$", RegexOption.IGNORE_CASE).matches(value) ||
+            value in setOf("agent tasks", "show agent tasks", "automation tasks", "agent run", "run agent task", "execute approved task")
+    }
+
     fun normalize(raw: String): String {
         val trimmed = raw.trim()
         val key = trimmed.lowercase(Locale.ROOT)
