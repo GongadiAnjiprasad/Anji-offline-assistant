@@ -18,7 +18,6 @@ def test_listen_timeout_is_bounded_and_uses_local_system_speech(monkeypatch):
 
     def fake_run(command, **kwargs):
         calls["command"] = command
-        calls["command"] = command
         calls["kwargs"] = kwargs
         return subprocess.CompletedProcess(command, 0, stdout="hello mitra", stderr="")
 
@@ -37,6 +36,7 @@ def test_speak_uses_local_speech_synthesizer_and_passes_text_on_stdin(monkeypatc
     calls = {}
 
     def fake_run(command, **kwargs):
+        calls["command"] = command
         calls["kwargs"] = kwargs
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
