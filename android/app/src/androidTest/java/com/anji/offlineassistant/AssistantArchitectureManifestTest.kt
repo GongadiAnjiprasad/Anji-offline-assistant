@@ -43,6 +43,7 @@ class AssistantArchitectureManifestTest {
         val requested = manager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
             .requestedPermissions.orEmpty().toSet()
         assertTrue(requested.contains("android.permission.RECORD_AUDIO"))
+        assertTrue(requested.contains("android.permission.READ_PHONE_STATE"))
         assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE"))
         assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
     }
