@@ -253,7 +253,9 @@ class WakeWordForegroundService : Service() {
         }
         val localBrain = brain
         if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
-            val context = memory?.recent(12).orEmpty().dropLast(1)
+            val recent = memory?.recent(8).orEmpty().dropLast(1)
+            val related = memory?.search(text, 8).orEmpty()
+            val context = (related + recent).distinctBy { it.id }.sortedBy { it.id }.takeLast(16)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
             return try { runBlocking { localBrain.reply(text, context, AssistantIdentity.personaInstructions(language)) } }
             catch (t: Throwable) {
