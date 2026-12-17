@@ -23,18 +23,19 @@ class MitraAssistant:
         default_path = Path.home() / ".mitra-assistant" / "memory.json"
         self.memory = LocalMemory(memory_path or default_path)
         self.user_name = user_name
+        self._previous_conversation_intent: str | None = None
 
     def handle(self, text: str) -> AssistantReply:
         value = " ".join(text.strip().split())
         if not value:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
 
-        if re.search(r"^(show|list|recall) memories$|^what do you remember\??$|^gurthunna vishayalu$", value, re.I):
+        if re.search(r"^(show|list|recall) memories$|^what do you remember\\??$|^gurthunna vishayalu$", value, re.I):
             items = self.memory.all()
             if not items:
                 return AssistantReply("memory_empty", "I don't have any saved notes on this PC yet.")
             notes = [str(item.get("text", "")) for item in items[-10:] if item.get("text")]
-            return AssistantReply("memory_list", "Saved on this PC:\n" + "\n".join(f"• {note}" for note in notes))
+            return AssistantReply("memory_list", "Saved on this PC:\\n" + "\\n".join(f"• {note}" for note in notes))
 
         if re.search(r"^(forget|clear|delete) memories$|^memory clear$", value, re.I):
             self.memory.clear()
@@ -53,9 +54,11 @@ class MitraAssistant:
         if result.intent == "help":
             return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, clear memories, or help.")
 
-        conversation = conversational_reply(value, self.user_name)
+        conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
             intent, response = conversation
+            self._previous_conversation_intent = intent
             return AssistantReply(intent, response)
 
+        self._previous_conversation_intent = None
         return AssistantReply(result.intent, result.response)

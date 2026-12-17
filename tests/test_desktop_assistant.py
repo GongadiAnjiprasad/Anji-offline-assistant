@@ -50,3 +50,26 @@ def test_desktop_playful_teasing_is_explicit_and_respectful(tmp_path):
 
     serious = assistant.handle("I'm sad 😂")
     assert serious.intent == "supportive"
+
+
+def test_conversation_follow_up_preserves_playful_context(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assert assistant.handle("tease me").intent == "playful"
+    follow_up = assistant.handle("inka cheppu")
+    assert follow_up.intent == "playful"
+    assert "ఆపమంటే" in follow_up.response
+
+
+def test_conversation_follow_up_preserves_supportive_context(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assert assistant.handle("I'm worried").intent == "supportive"
+    follow_up = assistant.handle("inka cheppu")
+    assert follow_up.intent == "supportive"
+    assert "నేను వింటున్నాను" in follow_up.response
+
+
+def test_laughter_alone_does_not_trigger_personal_teasing(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    reply = assistant.handle("haha")
+    assert reply.intent == "friendly"
+    assert reply.intent != "playful"
