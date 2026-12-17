@@ -56,6 +56,14 @@ class AssistantArchitectureManifestTest {
     }
 
     @Test
+    fun wakeWordKeywordMustUseTokensFromTheSelectedModel() {
+        val tokens = "h 1\\ne 2\\ny 3\\nm 4\\ni 5\\nt 6\\nr 7\\na 8\\n"
+        assertTrue(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", tokens))
+        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", "h 1\\ne 2\\n"))
+        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @OTHER", tokens))
+    }
+
+    @Test
     fun cellularCallStateClassificationPausesOnlyForRingingOrActiveCalls() {
         assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_RINGING))
         assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_OFFHOOK))
