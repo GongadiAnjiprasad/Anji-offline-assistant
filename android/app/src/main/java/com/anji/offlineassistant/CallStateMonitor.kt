@@ -33,6 +33,11 @@ internal class CallStateMonitor(
     fun start() {
         check(!closed) { "Call-state monitor is closed." }
         telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+        val state = telephony.callState
+        val active = state == TelephonyManager.CALL_STATE_RINGING ||
+            state == TelephonyManager.CALL_STATE_OFFHOOK
+        callActive = active
+        onCallActiveChanged(active)
     }
 
     override fun close() {
