@@ -34,7 +34,6 @@ object TenglishCommandNormalizer {
         "automation tasks chupinchu" to "agent tasks",
         "agent run chey" to "agent run",
         "approved task run chey" to "agent run",
-        "agent task status" to "agent tasks"
     )
 
     fun normalize(raw: String): String {
@@ -42,6 +41,12 @@ object TenglishCommandNormalizer {
         val key = trimmed.lowercase(Locale.ROOT)
             .replace(Regex("[!?.,]+$"), "")
             .replace(Regex("\\s+"), " ")
+
+        val statusControl = Regex(
+            "^(?:agent\\\\s+)?(?:task\\\\s+)?status\\\\s+(?:cheppu\\\\s+)?#?(\\\\d+)$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (statusControl != null) return "agent status #${statusControl.groupValues[1]}"
 
         val taskControl = Regex(
             "^(?:agent\\s+)?(?:task\\s+)?(approve|cancel|retry)\\s+(?:chey|che|chesi)\\s*#?(\\d+)$",
