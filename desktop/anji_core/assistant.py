@@ -46,7 +46,7 @@ class MitraAssistant:
             )
 
         computer_task = re.fullmatch(
-            r"computer\s+(preview|guide|run)\\s+([A-Za-z0-9_.-]{1,80})\\s+(.+)",
+            r"computer\s+(preview|guide|run)\s+([A-Za-z0-9_.-]{1,80})\s+(.+)",
             value,
             re.IGNORECASE,
         )
@@ -102,7 +102,7 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, or help.")
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, computer help, or help.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
