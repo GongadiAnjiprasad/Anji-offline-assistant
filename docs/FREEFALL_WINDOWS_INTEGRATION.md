@@ -33,11 +33,11 @@ gate. Upstream project: https://github.com/walidboulanouar/freefall (MIT).
    set a variable for the brain and start it:
 
    ```powershell
-   $provider = "ollama:qwen2.5:7b"
+   $provider = "ollama:YOUR_VISION_TOOL_MODEL"
    freefall serve --host 127.0.0.1 --port 8765 --provider $provider --decider local
    ```
 
-   Replace the example model with one actually installed on your machine. If
+   Replace the placeholder with the exact model ID that is installed locally and supports both vision and tool use in Freefall. If
    Freefall's user config or `FREEFALL_OLLAMA_BASE_URL` points to a non-loopback
    host, Mitra refuses to connect. Use Freefall's default user config path
    (`~/.config/freefall/config.toml`); custom `--config` paths are not
@@ -46,7 +46,7 @@ gate. Upstream project: https://github.com/walidboulanouar/freefall (MIT).
    the desktop assistant:
 
    ```powershell
-   $env:MITRA_FREEFALL_PROVIDER = "ollama:qwen2.5:7b"
+   $env:MITRA_FREEFALL_PROVIDER = "ollama:YOUR_VISION_TOOL_MODEL"
    python desktop/main.py
    ```
 
