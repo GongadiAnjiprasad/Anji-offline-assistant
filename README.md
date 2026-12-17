@@ -24,6 +24,13 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Supports saving, recalling and clearing local notes, help and local time.
 - Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
 
+
+### Optional Freefall computer use (Windows)
+- Mitra can invoke the separately installed Freefall Windows client for app-scoped screen understanding and computer-use tasks.
+- `computer preview <app.exe> <task>` is dry-run; `computer guide <app.exe> <task>` does not act; `computer run <app.exe> <task>` explicitly enables background actions in that app.
+- This integration requires a local Ollama, LM Studio or vLLM model. Hosted providers and remote model endpoints are blocked. Freefall remains a separate preview dependency; Android does not gain PC-control features.
+- Setup and privacy details: [Freefall Windows integration](docs/FREEFALL_WINDOWS_INTEGRATION.md).
+
 ## Offline and model setup
 The app does not download model weights automatically. Users must supply compatible model files through in-app import controls:
 - **AI Model**: a supported `.litertlm` model.
