@@ -39,7 +39,9 @@ gate. Upstream project: https://github.com/walidboulanouar/freefall (MIT).
 
    Replace the example model with one actually installed on your machine. If
    Freefall's user config or `FREEFALL_OLLAMA_BASE_URL` points to a non-loopback
-   host, Mitra refuses to connect.
+   host, Mitra refuses to connect. Use Freefall's default user config path
+   (`~/.config/freefall/config.toml`); custom `--config` paths are not
+   supported by the Mitra adapter because it cannot verify their endpoint.
 4. In a separate PowerShell window, set the same provider for Mitra and start
    the desktop assistant:
 
