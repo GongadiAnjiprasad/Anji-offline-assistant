@@ -110,8 +110,12 @@ class WakeWordForegroundService : Service() {
             stopSelf()
             return
         }
-        updateNotification("Hands-free active · waiting for wake word · local voice processing")
-        startWakeDetector()
+        if (callActive) {
+            updateNotification("Cellular call active · Hey Mitra listening paused")
+        } else {
+            updateNotification("Hands-free active · waiting for wake word · local voice processing")
+            startWakeDetector()
+        }
     }
 
     private fun startWakeDetector() {
@@ -316,7 +320,7 @@ class WakeWordForegroundService : Service() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Hands-free microphone", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "Shows when Anji Assistant is actively listening for its wake word and voice commands."
+                description = "Shows when Mitra is actively listening for its wake word and voice commands."
             }
         )
     }
