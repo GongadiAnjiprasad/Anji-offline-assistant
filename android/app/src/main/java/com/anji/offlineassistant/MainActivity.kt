@@ -60,6 +60,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
     private var wakeButton: Button? = null
+    private var pendingHandsFreeStart = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
@@ -724,6 +725,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 copy(tokens, "tokens.txt")
                 runOnUiThread {
                     status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
+                    continuePendingHandsFreeStart()
                 }
             } catch (error: Exception) {
                 runOnUiThread {
@@ -827,9 +829,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 runOnUiThread {
                     wakeWordDetector?.close()
                     wakeWordDetector = SherpaWakeWordDetector(target)
-                    status.text = if (wakeWordDetector?.isModelInstalled == true)
-                        "Wake-word model imported. Tap Wake to enable background listening with a visible microphone notification."
+                    val imported = wakeWordDetector?.isModelInstalled == true
+                    status.text = if (imported)
+                        "Wake-word model imported. Continuing hands-free setup…"
                     else "Wake-word model import incomplete."
+                    if (imported) continuePendingHandsFreeStart()
                 }
             } catch (t: Throwable) {
                 runOnUiThread { status.text = "Wake-word model import failed: ${t.message ?: "check selected folder"}" }
@@ -857,6 +861,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 toggleWakeWord(button)
             }
             .show()
+    }
+
+    private fun continuePendingHandsFreeStart() {
+        if (!pendingHandsFreeStart) return
+        pendingHandsFreeStart = false
+        wakeButton?.let { toggleWakeWord(it) }
     }
 
     private fun toggleWakeWord(button: Button) {
@@ -887,12 +897,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val detector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
         if (!detector.isModelInstalled) {
+            pendingHandsFreeStart = true
             chooseWakeWordFolder()
             return
         }
         detector.close()
         if (!sherpaAsr.isModelInstalled) {
-            status.text = "Import the offline multilingual ASR model first; then tap Hands-free to start."
+            pendingHandsFreeStart = true
+            status.text = "Import the offline multilingual ASR model to finish hands-free setup."
             chooseSherpaModelFolder()
             return
         }
