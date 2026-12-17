@@ -169,7 +169,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else buildString {
                     append("Task #${task.id}: ${task.title}\\n")
                     append("Status: ${task.state} · Attempts: ${task.attempts}/${AgentTaskStore.MAX_ATTEMPTS}")
-                    task.lastError?.let { append("\\nLast error: $it") }
+                    task.lastError?.let { append("\nLast error: $it") }
                 }
             }
         }

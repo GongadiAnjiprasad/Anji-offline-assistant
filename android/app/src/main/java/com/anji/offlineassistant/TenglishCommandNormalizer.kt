@@ -43,7 +43,7 @@ object TenglishCommandNormalizer {
             .replace(Regex("\\s+"), " ")
 
         val statusControl = Regex(
-            "^(?:agent\\\\s+)?(?:task\\\\s+)?status\\\\s+(?:cheppu\\\\s+)?#?(\\\\d+)$",
+            "^(?:agent\\s+)?(?:task\\s+)?status\\s+(?:cheppu\\s+)?#?(\\d+)$",
             RegexOption.IGNORE_CASE
         ).find(key)
         if (statusControl != null) return "agent status #${statusControl.groupValues[1]}"
