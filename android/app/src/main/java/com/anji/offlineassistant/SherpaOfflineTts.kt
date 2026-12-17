@@ -18,6 +18,7 @@ import java.io.File
  */
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
+    @Volatile private var activeTrack: AudioTrack? = null
     @Volatile private var modelError: String? = null
 
     val isReady: Boolean get() = engine != null
@@ -86,6 +87,7 @@ class SherpaOfflineTts : AutoCloseable {
             .setTransferMode(AudioTrack.MODE_STATIC)
             .setBufferSizeInBytes(generated.samples.size * 4)
             .build()
+        activeTrack = track
         try {
             val written = track.write(generated.samples, 0, generated.samples.size, AudioTrack.WRITE_BLOCKING)
             check(written > 0) { "Could not queue generated speech audio." }
@@ -95,13 +97,21 @@ class SherpaOfflineTts : AutoCloseable {
                 Thread.sleep(20L)
             }
         } finally {
+            if (activeTrack === track) activeTrack = null
             try { track.stop() } catch (_: Exception) { }
             track.release()
         }
     }
 
+    fun stop() {
+        try { activeTrack?.pause() } catch (_: Exception) { }
+        try { activeTrack?.flush() } catch (_: Exception) { }
+        try { activeTrack?.stop() } catch (_: Exception) { }
+    }
+
     @Synchronized
     override fun close() {
+        stop()
         try { engine?.release() } catch (_: Exception) { }
         engine = null
     }
