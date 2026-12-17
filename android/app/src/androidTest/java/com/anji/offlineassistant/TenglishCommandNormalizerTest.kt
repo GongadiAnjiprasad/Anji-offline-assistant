@@ -19,6 +19,12 @@ class TenglishCommandNormalizerTest {
     }
 
     @Test
+    fun normalizesTaskStatusQueries() {
+        assertEquals("agent status #12", TenglishCommandNormalizer.normalize("agent status cheppu 12"))
+        assertEquals("agent status #7", TenglishCommandNormalizer.normalize("task status 7"))
+    }
+
+    @Test
     fun leavesUnrecognizedFreeFormTextUnchanged() {
         val phrase = "nenu ivala konchem tired ga unna"
         assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))

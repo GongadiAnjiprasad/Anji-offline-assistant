@@ -33,7 +33,8 @@ object TenglishCommandNormalizer {
         "agent tasklu chupinchu" to "agent tasks",
         "automation tasks chupinchu" to "agent tasks",
         "agent run chey" to "agent run",
-        "approved task run chey" to "agent run"
+        "approved task run chey" to "agent run",
+        "agent task status" to "agent tasks"
     )
 
     fun normalize(raw: String): String {

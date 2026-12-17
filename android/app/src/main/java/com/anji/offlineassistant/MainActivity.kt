@@ -160,7 +160,20 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else items.joinToString("\n") { "#${it.id} · ${it.title} · ${it.state}" + (it.lastError?.let { error -> " · $error" } ?: "") }
             }
         }
-        val approveAgentTask = Regex("^agent approve #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
+        val statusAgentTask = Regex("^agent status #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (statusAgentTask != null) {
+            val id = statusAgentTask.groupValues[1].toLongOrNull() ?: -1L
+            return AgentTaskStore(this).use { tasks ->
+                val task = if (id > 0) tasks.get(id) else null
+                if (task == null) "I couldn't find agent task #$id."
+                else buildString {
+                    append("Task #${task.id}: ${task.title}\\n")
+                    append("Status: ${task.state} · Attempts: ${task.attempts}/${AgentTaskStore.MAX_ATTEMPTS}")
+                    task.lastError?.let { append("\\nLast error: $it") }
+                }
+            }
+        }
+        val approveAgentTask = Regex("^agent approve #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (approveAgentTask != null) {
             val id = approveAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
@@ -168,7 +181,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else "Task #$id could not be approved. Check its current state with 'agent tasks'."
             }
         }
-        val cancelAgentTask = Regex("^agent cancel #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
+        val cancelAgentTask = Regex("^agent cancel #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (cancelAgentTask != null) {
             val id = cancelAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
@@ -176,7 +189,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else "Task #$id could not be cancelled. Only waiting or queued tasks can be cancelled."
             }
         }
-        val retryAgentTask = Regex("^agent retry #?([0-9]+)$", RegexOption.IGNORE_CASE).find(text)
+        val retryAgentTask = Regex("^agent retry #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (retryAgentTask != null) {
             val id = retryAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
