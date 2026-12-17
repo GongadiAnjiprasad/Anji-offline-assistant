@@ -2,6 +2,7 @@ package com.anji.offlineassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -11,7 +12,7 @@ class ReminderStoreTest {
     @Test
     fun reminderPersistsAndCanBeCompletedOrDeleted() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val dbName = "reminder_test_\${System.nanoTime()}.db"
+        val dbName = "reminder_test_${System.nanoTime()}.db"
         val store = ReminderStore(context, dbName)
         try {
             val id = store.add("Call Pavan", System.currentTimeMillis() + 60_000L)
@@ -60,9 +61,25 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun completedReminderCannotBeRevivedByAStaleAlarmDeferral() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_stale_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val id = store.add("Already completed", System.currentTimeMillis() + 60_000L)
+            store.complete(id)
+
+            val staleDeferral = store.defer(id, System.currentTimeMillis() + 900_000L)
+
+            assertNull(staleDeferral)
+            assertTrue(store.active().none { it.id == id })
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val dbName = "reminder_invalid_\${System.nanoTime()}.db"
+        val dbName = "reminder_invalid_${System.nanoTime()}.db"
         val store = ReminderStore(context, dbName)
         try {
             var rejected = false
