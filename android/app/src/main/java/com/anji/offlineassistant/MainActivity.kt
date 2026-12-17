@@ -1196,7 +1196,7 @@ No account is created, so account deletion is not applicable. This notice descri
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            status.text = "Hello detected. Listening for your command…"
+            status.text = "Hey Mitra detected. Listening for your command…"
             startListening()
         }
     }
