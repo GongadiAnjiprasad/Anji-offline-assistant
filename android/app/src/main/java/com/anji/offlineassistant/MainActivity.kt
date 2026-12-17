@@ -723,6 +723,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 copy(encoder, "encoder.onnx")
                 copy(decoder, "decoder.onnx")
                 copy(tokens, "tokens.txt")
+                require(WhisperLanguageSupport.supportsTeluguEnglish(File(target, "tokens.txt").readText())) {
+                    "Choose a multilingual Whisper model whose tokens include both English and Telugu."
+                }
                 runOnUiThread {
                     status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
                     continuePendingHandsFreeStart()
