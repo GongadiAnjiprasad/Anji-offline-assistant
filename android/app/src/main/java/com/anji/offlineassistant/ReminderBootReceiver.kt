@@ -10,8 +10,10 @@ class ReminderBootReceiver : BroadcastReceiver() {
         if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
         ReminderStore(context).use { store ->
             store.active().forEach { reminder ->
-                if (reminder.triggerAt > System.currentTimeMillis()) ReminderScheduler.schedule(context, reminder)
-                else store.complete(reminder.id)
+                val scheduled = if (reminder.triggerAt > System.currentTimeMillis()) reminder
+                else store.defer(reminder.id, System.currentTimeMillis() + ReminderReceiver.RETRY_DELAY_MS)
+                    ?: return@forEach
+                ReminderScheduler.schedule(context, scheduled)
             }
         }
     }
