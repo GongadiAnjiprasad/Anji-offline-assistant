@@ -1,4 +1,4 @@
-"""Small JSON memory store. Data stays on this device."""
+""""Small JSON memory store. Data stays on this device."""
 import json
 import re
 from pathlib import Path
@@ -36,7 +36,10 @@ _CONCEPT_BY_WORD = {
 
 
 def _tokens(text: str) -> set[str]:
-    words = re.findall(r"[\w]+", text.casefold(), flags=re.UNICODE)
+    # Python's Unicode \w excludes combining marks used by Telugu vowel signs.
+    # Include the Telugu block explicitly so a word such as "ఉద్యోగం" remains
+    # one token and can match its synonym concept.
+    words = re.findall(r"[\\w\\u0C00-\\u0C7F]+", text.casefold(), flags=re.UNICODE)
     result: set[str] = set()
     for word in words:
         if len(word) <= 1 or word in _STOP_WORDS:
@@ -85,3 +88,4 @@ class LocalMemory:
     def clear(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("[]", encoding="utf-8")
+"
