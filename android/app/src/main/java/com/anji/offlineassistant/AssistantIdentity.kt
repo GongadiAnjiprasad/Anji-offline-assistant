@@ -9,6 +9,10 @@ internal object AssistantIdentity {
     const val WAKE_PHRASE = "hey mitra"
     const val USER_NAME = "Anji"
 
+    fun wakeResponse(language: String): String =
+        if (language.startsWith("te")) "చెప్పు Anji, ఏం కావాలి?"
+        else "Cheppu Anji, em kavali?"
+
     fun matchesWakeWordLabel(label: String): Boolean {
         val normalized = label.trim().substringAfterLast('@').replace('_', ' ')
         return normalized.equals(WAKE_PHRASE, ignoreCase = true) ||
