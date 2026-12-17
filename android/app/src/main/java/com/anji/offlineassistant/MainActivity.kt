@@ -837,6 +837,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }.start()
     }
 
+    private fun showHandsFreeDisclosure(button: Button) {
+        val preferences = getSharedPreferences("wake_word", MODE_PRIVATE)
+        if (wakeWordActive || preferences.getBoolean("active", false) ||
+            preferences.getBoolean("permissions_explained", false)) {
+            toggleWakeWord(button)
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Set up Hey Mitra")
+            .setMessage(
+                "Hands-free mode needs microphone access to hear the wake phrase, notifications to show its ongoing listening status, and phone-state access to pause the microphone during cellular calls. " +
+                    "These permissions are requested by Android one at a time. Wake-word, speech and AI model files must also be imported separately. " +
+                    "Notification reading is a separate optional feature and can be enabled later in Android Settings."
+            )
+            .setNegativeButton("Not now", null)
+            .setPositiveButton("Continue") { _, _ ->
+                preferences.edit().putBoolean("permissions_explained", true).apply()
+                toggleWakeWord(button)
+            }
+            .show()
+    }
+
     private fun toggleWakeWord(button: Button) {
         val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
         if (wakeWordActive || wakePrefs.getBoolean("active", false)) {
@@ -1176,7 +1198,7 @@ No account is created, so account deletion is not applicable. This notice descri
         val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val wake = makeButton(if (getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)) "Hands-free: On" else "Hands-free: Off")
         wakeButton = wake
-        wake.setOnClickListener { toggleWakeWord(wake) }
+        wake.setOnClickListener { showHandsFreeDisclosure(wake) }
         val ttsModelButton = makeButton("TTS Model")
         ttsModelButton.setOnClickListener { chooseSherpaTtsFolder() }
         wakeRow.addView(wake, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
