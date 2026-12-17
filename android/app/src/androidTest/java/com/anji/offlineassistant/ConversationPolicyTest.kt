@@ -26,6 +26,17 @@ class ConversationPolicyTest {
         assertEquals("friendly", ConversationPolicy.reply("haha", null)!!.intent)
     }
 
+    @Test fun tenglishEmotionalCuesOutrankLaughter() {
+        assertEquals("supportive", ConversationPolicy.reply("naaku tension ga undi 😂", null)!!.intent)
+        assertEquals("supportive", ConversationPolicy.reply("badha ga undi", null)!!.intent)
+        assertEquals("supportive", ConversationPolicy.reply("baagoledu", null)!!.intent)
+    }
+
+    @Test fun tenglishTiredAndPlayfulRequestsAreRecognized() {
+        assertEquals("supportive", ConversationPolicy.reply("nenu alisipoya", null)!!.intent)
+        assertEquals("playful", ConversationPolicy.reply("aatapattinchu", null)!!.intent)
+    }
+
     @Test fun unrelatedMessageFallsThroughToLocalBrain() {
         assertNull(ConversationPolicy.reply("Explain photosynthesis", null))
     }

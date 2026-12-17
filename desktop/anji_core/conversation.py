@@ -10,13 +10,13 @@ import re
 _DISTRESS = re.compile(
     r"\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|"
     r"bad day|not okay|not ok|need help)\b|"
-    r"(బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు)",
+    r"(బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు|బాధగా ఉంది|నాకు టెన్షన్|నాకు బాధగా|ఆందోళనగా|badha ga|baadhaga|tension ga undi|naaku tension|baagoledu|kastanga undi|ibbandiga undi)",
     re.I,
 )
 _TIRED = re.compile(r"\b(tired|exhausted)\b|అలసిపోయా", re.I)
 _PLAY_REQUEST = re.compile(
     r"\b(tease me|roast me lightly|make me laugh|joke with me)\b|"
-    r"(ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు)",
+    r"(ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు|ఆట పట్టించు|aatapattinchu|saradaga matladu|navvinchu|navvu teppinchu)",
     re.I,
 )
 _PLAYFUL_CUE = re.compile(r"\b(that was funny|haha|lol|good one)\b|😄|😆|🤣", re.I)

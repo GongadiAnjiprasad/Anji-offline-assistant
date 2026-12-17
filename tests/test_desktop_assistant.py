@@ -73,3 +73,16 @@ def test_laughter_alone_does_not_trigger_personal_teasing(tmp_path):
     reply = assistant.handle("haha")
     assert reply.intent == "friendly"
     assert reply.intent != "playful"
+
+
+def test_tenglish_distress_cues_take_priority_over_laughter(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    for phrase in ("naaku tension ga undi 😂", "badha ga undi", "baagoledu"):
+        reply = assistant.handle(phrase)
+        assert reply.intent == "supportive"
+
+
+def test_tenglish_tired_and_playful_requests_are_recognized(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assert assistant.handle("nenu alisipoya").intent == "supportive"
+    assert assistant.handle("aatapattinchu").intent == "playful"

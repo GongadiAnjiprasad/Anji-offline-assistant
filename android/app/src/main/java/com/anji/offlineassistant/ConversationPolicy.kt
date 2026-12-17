@@ -9,7 +9,7 @@ data class ConversationReply(val intent: String, val text: String)
 
 object ConversationPolicy {
     private val distress = Regex(
-        """\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|bad day|not okay|not ok|need help)\b|బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు""",
+        """\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|bad day|not okay|not ok|need help)\b|బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు|బాధగా ఉంది|నాకు టెన్షన్|ఆందోళనగా|badha ga|baadhaga|tension ga undi|naaku tension|baagoledu|kastanga undi|ibbandiga undi""",
         RegexOption.IGNORE_CASE
     )
     private val tired = Regex("""\b(tired|exhausted)\b|అలసిపోయా""", RegexOption.IGNORE_CASE)
