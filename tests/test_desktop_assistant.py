@@ -125,3 +125,14 @@ def test_memory_command_ends_previous_short_conversation_thread(tmp_path):
     assistant.handle("tease me")
     assert assistant.handle("show memories").intent == "memory_empty"
     assert assistant.handle("inka cheppu").intent != "playful"
+
+
+def test_memory_search_supports_telugu_script_synonyms(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("remember I was searching for a job in Hyderabad")
+    assistant.handle("remember our wedding video project")
+    result = assistant.handle("search memory about ఉద్యోగం")
+    assert result.intent == "memory_search"
+    assert "job in Hyderabad" in result.response
+    assert "wedding video" not in result.response
+
