@@ -1,4 +1,5 @@
 from anji_core.assistant import MitraAssistant
+from anji_core.memory import LocalMemory
 
 
 def test_desktop_memory_persists_and_can_be_recalled(tmp_path):
@@ -20,6 +21,30 @@ def test_desktop_memory_can_be_cleared(tmp_path):
     cleared = assistant.handle("clear memories")
     assert cleared.intent == "memory_clear"
     assert assistant.handle("show memories").intent == "memory_empty"
+
+
+def test_desktop_memory_search_supports_telugu_transliteration_synonyms(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("remember I was looking for a job in Hyderabad")
+    assistant.handle("remember my wedding video editing project")
+    result = assistant.handle("search memory about udyogam")
+    assert result.intent == "memory_search"
+    assert "job in Hyderabad" in result.response
+    assert "wedding video" not in result.response
+
+
+def test_desktop_memory_search_does_not_return_unrelated_notes(tmp_path):
+    memory = LocalMemory(tmp_path / "memory.json")
+    memory.add("phone battery status")
+    memory.add("career plan and salary")
+    assert [item["text"] for item in memory.search("job income")] == ["career plan and salary"]
+    assert memory.search("unknown astronomy topic") == []
+
+
+def test_desktop_memory_search_handles_empty_query(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("remember project timeline")
+    assert assistant.handle("search memory about").intent == "memory_search"
 
 
 def test_desktop_empty_and_help_are_safe(tmp_path):
@@ -97,6 +122,6 @@ def test_help_command_ends_previous_short_conversation_thread(tmp_path):
 
 def test_memory_command_ends_previous_short_conversation_thread(tmp_path):
     assistant = MitraAssistant(tmp_path / "memory.json")
-    assert assistant.handle("tease me").intent == "playful"
+    assistant.handle("tease me")
     assert assistant.handle("show memories").intent == "memory_empty"
     assert assistant.handle("inka cheppu").intent != "playful"

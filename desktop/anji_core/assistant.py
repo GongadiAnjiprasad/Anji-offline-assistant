@@ -30,13 +30,29 @@ class MitraAssistant:
         if not value:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
 
-        if re.search(r"^(show|list|recall) memories$|^what do you remember\\??$|^gurthunna vishayalu$", value, re.I):
+        if re.search(r"^(show|list|recall) memories$|^what do you remember\??$|^gurthunna vishayalu$", value, re.I):
             self._previous_conversation_intent = None
             items = self.memory.all()
             if not items:
                 return AssistantReply("memory_empty", "I don't have any saved notes on this PC yet.")
             notes = [str(item.get("text", "")) for item in items[-10:] if item.get("text")]
-            return AssistantReply("memory_list", "Saved on this PC:\\n" + "\\n".join(f"• {note}" for note in notes))
+            return AssistantReply("memory_list", "Saved on this PC:\n" + "\n".join(f"• {note}" for note in notes))
+
+        recall = re.match(
+            r"^(?:search memory(?: about)?|what did we discuss(?: about)?|what we discussed(?: about)?|"
+            r"remember when|previous discussion(?: about)?|manam appudu|manam em matladam|"
+            r"appudu discuss|gurthunda|gurthu unda|మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ)\s*(.*)$",
+            value,
+            re.I,
+        )
+        if recall:
+            self._previous_conversation_intent = None
+            query = recall.group(1).strip(" ?.,!")
+            matches = self.memory.search(query, 8) if query else self.memory.all()[-8:][::-1]
+            if not matches:
+                return AssistantReply("memory_not_found", "I couldn't find a matching saved note on this PC. Try another topic word.")
+            lines = [str(item.get("text", "")) for item in matches if item.get("text")]
+            return AssistantReply("memory_search", "I found these saved notes on this PC:\n" + "\n".join(f"• {line}" for line in lines))
 
         if re.search(r"^(forget|clear|delete) memories$|^memory clear$", value, re.I):
             self._previous_conversation_intent = None
@@ -45,8 +61,6 @@ class MitraAssistant:
 
         result: CommandResult = handle_text(value)
         if result.intent not in {"unknown", "conversation"}:
-            # A device/help/time/memory command is a separate turn, not a continuation
-            # of the previous playful or supportive exchange.
             self._previous_conversation_intent = None
         if result.intent == "remember" and result.action and result.action.startswith("remember:"):
             note = result.action.partition(":")[2]
@@ -58,7 +72,7 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, clear memories, or help.")
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, or help.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
