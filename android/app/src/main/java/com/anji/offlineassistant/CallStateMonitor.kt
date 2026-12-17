@@ -14,6 +14,12 @@ internal class CallStateMonitor(
     context: Context,
     private val onCallActiveChanged: (Boolean) -> Unit
 ) : AutoCloseable {
+    companion object {
+        fun isActiveCallState(state: Int): Boolean =
+            state == TelephonyManager.CALL_STATE_RINGING ||
+                state == TelephonyManager.CALL_STATE_OFFHOOK
+    }
+
     private val telephony = context.getSystemService(Context.TELEPHONY_SERVICE) as TelephonyManager
     @Volatile private var closed = false
     @Volatile private var callActive = false
@@ -21,8 +27,7 @@ internal class CallStateMonitor(
     private val listener = object : PhoneStateListener() {
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
             if (closed) return
-            val active = state == TelephonyManager.CALL_STATE_RINGING ||
-                state == TelephonyManager.CALL_STATE_OFFHOOK
+            val active = isActiveCallState(state)
             if (callActive != active) {
                 callActive = active
                 onCallActiveChanged(active)
@@ -34,8 +39,7 @@ internal class CallStateMonitor(
         check(!closed) { "Call-state monitor is closed." }
         telephony.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
         val state = telephony.callState
-        val active = state == TelephonyManager.CALL_STATE_RINGING ||
-            state == TelephonyManager.CALL_STATE_OFFHOOK
+        val active = isActiveCallState(state)
         callActive = active
         if (active) onCallActiveChanged(true)
     }
