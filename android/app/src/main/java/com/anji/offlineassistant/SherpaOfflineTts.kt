@@ -19,6 +19,7 @@ import java.io.File
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
+    @Volatile private var interrupted = false
     @Volatile private var modelError: String? = null
 
     val isReady: Boolean get() = engine != null
@@ -62,7 +63,9 @@ class SherpaOfflineTts : AutoCloseable {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
         val clean = text.trim()
         if (clean.isEmpty()) return
+        interrupted = false
         val generated = active.generate(clean)
+        if (interrupted) return
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         val minBuffer = AudioTrack.getMinBufferSize(
             generated.sampleRate,
@@ -89,11 +92,13 @@ class SherpaOfflineTts : AutoCloseable {
             .build()
         activeTrack = track
         try {
+            if (interrupted) return
             val written = track.write(generated.samples, 0, generated.samples.size, AudioTrack.WRITE_BLOCKING)
             check(written > 0) { "Could not queue generated speech audio." }
+            if (interrupted) return
             track.play()
             val deadline = System.currentTimeMillis() + 120_000L
-            while (track.playbackHeadPosition < generated.samples.size && track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
+            while (!interrupted && track.playbackHeadPosition < generated.samples.size && track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L)
             }
         } finally {
@@ -104,8 +109,7 @@ class SherpaOfflineTts : AutoCloseable {
     }
 
     fun stop() {
-        try { activeTrack?.pause() } catch (_: Exception) { }
-        try { activeTrack?.flush() } catch (_: Exception) { }
+        interrupted = true
         try { activeTrack?.stop() } catch (_: Exception) { }
     }
 
