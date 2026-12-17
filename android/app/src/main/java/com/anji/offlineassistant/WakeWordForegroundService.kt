@@ -50,6 +50,7 @@ class WakeWordForegroundService : Service() {
     private var memory: ConversationMemory? = null
     private var androidTts: TextToSpeech? = null
     private var language = "en-IN"
+    @Volatile private var assistantMode = AssistantMode.NORMAL
     @Volatile private var previousConversationIntent: String? = null
     private var worker: Thread? = null
 
@@ -80,6 +81,7 @@ class WakeWordForegroundService : Service() {
 
         val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
         language = prefs.getString("language", "en-IN") ?: "en-IN"
+        assistantMode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
         asr = SherpaOfflineAsr(this)
         if (asr?.isModelInstalled != true) {
             updateNotification("Offline speech model missing. Open the app and import the Telugu/English ASR model.")
@@ -269,7 +271,8 @@ class WakeWordForegroundService : Service() {
             val related = memory?.search(text, 8).orEmpty()
             val context = (related + recent).distinctBy { it.id }.sortedBy { it.id }.takeLast(16)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            return try { runBlocking { localBrain.reply(text, context, AssistantIdentity.personaInstructions(language)) } }
+            val instructions = AssistantIdentity.personaInstructions(language) + "\n" + AssistantModePolicy.instructions(assistantMode)
+            return try { runBlocking { localBrain.reply(text, context, instructions) } }
             catch (t: Throwable) {
                 if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
             }
@@ -282,7 +285,7 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun speakReply(text: String) {
-        if (text.isBlank() || stopped.get() || callActive) return
+        if (text.isBlank() || stopped.get() || callActive || !assistantMode.speechEnabled) return
         val localTts = tts
         if (localTts?.isReady == true) {
             localTts.speak(text)

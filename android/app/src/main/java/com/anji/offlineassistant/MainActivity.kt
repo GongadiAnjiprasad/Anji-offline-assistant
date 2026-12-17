@@ -61,6 +61,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
     private var wakeButton: Button? = null
+    private var modeButton: Button? = null
+
+    private fun showAssistantModeDialog() {
+        val modes = AssistantMode.entries
+        val labels = modes.map { it.label }.toTypedArray()
+        val current = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+        AlertDialog.Builder(this)
+            .setTitle("Mitra mode")
+            .setSingleChoiceItems(labels, modes.indexOf(current)) { dialog, which ->
+                val selected = modes[which]
+                prefs.edit().putString("assistant_mode", selected.key).apply()
+                modeButton?.text = "Mode: ${selected.label}"
+                status.text = "Mitra mode changed to ${selected.label}."
+                dialog.dismiss()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
     private var pendingHandsFreeStart = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -1253,6 +1271,11 @@ No account is created, so account deletion is not applicable. This notice descri
         wakeRow.addView(wake, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
         wakeRow.addView(ttsModelButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
         root.addView(wakeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val mode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+        val modeControl = makeButton("Mode: ${mode.label}")
+        modeButton = modeControl
+        modeControl.setOnClickListener { showAssistantModeDialog() }
+        root.addView(modeControl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
         val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
             id = R.id.privacy_button
             gravity = Gravity.CENTER
@@ -1281,6 +1304,7 @@ No account is created, so account deletion is not applicable. This notice descri
         super.onResume()
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
+        modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
     }
 
     override fun onNewIntent(intent: Intent) {
