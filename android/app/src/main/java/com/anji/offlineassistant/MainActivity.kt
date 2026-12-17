@@ -177,7 +177,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (approveAgentTask != null) {
             val id = approveAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
-                if (id > 0 && tasks.approve(id)) "Task #$id approved and queued. Say 'agent run' to execute."
+                if (id > 0 && tasks.approve(id)) "Task #$id approved and queued. Say 'agent run #$id' to execute this exact task."
                 else "Task #$id could not be approved. Check its current state with 'agent tasks'."
             }
         }
@@ -196,6 +196,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (id > 0 && tasks.retry(id)) "Task #$id re-queued for a bounded retry. Say 'agent run' to execute."
                 else "Task #$id cannot be retried. It may not be failed or may have reached the attempt limit."
             }
+        }
+        val runSpecificAgentTask = Regex("^agent run #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (runSpecificAgentTask != null) {
+            val id = runSpecificAgentTask.groupValues[1].toLongOrNull() ?: -1L
+            val result = if (id > 0) AutomationAgent(this).run(id) else null
+                ?: return "Task #$id is not queued for execution. Approve it first or inspect 'agent status #$id'."
+            return if (result.state == AgentTaskStore.State.SUCCEEDED)
+                "Agent completed task #${result.id}: ${result.title}"
+            else "Agent task #${result.id} failed: ${result.lastError ?: "unknown error"}"
         }
         if (normalized in setOf("agent run", "run agent task", "execute approved task")) {
             val result = AutomationAgent(this).runNext()

@@ -65,12 +65,25 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         ) == 1
     }
 
-    fun claimNext(): Task? {
+    fun claimNext(): Task? = claimQueued(null)
+
+    /** Claim one exact approved task without consuming an earlier queued task. */
+    fun claim(id: Long): Task? {
+        require(id > 0) { "Task ID must be positive." }
+        return claimQueued(id)
+    }
+
+    private fun claimQueued(id: Long?): Task? {
         val db = writableDatabase
         db.beginTransaction()
         try {
-            val task = queryOne(db, "SELECT * FROM agent_tasks WHERE state=? ORDER BY created_at,id LIMIT 1",
-                arrayOf(State.QUEUED.name)) ?: return null
+            val task = if (id == null) {
+                queryOne(db, "SELECT * FROM agent_tasks WHERE state=? ORDER BY created_at,id LIMIT 1",
+                    arrayOf(State.QUEUED.name))
+            } else {
+                queryOne(db, "SELECT * FROM agent_tasks WHERE id=? AND state=?",
+                    arrayOf(id.toString(), State.QUEUED.name))
+            } ?: return null
             val values = ContentValues().apply {
                 put("state", State.RUNNING.name)
                 put("attempts", task.attempts + 1)
@@ -189,9 +202,14 @@ object AgentTaskPlanner {
 
 /** Executes only explicitly approved, allow-listed local reminder tasks. */
 class AutomationAgent(private val context: Context) {
-    fun runNext(): AgentTaskStore.Task? {
+    fun runNext(): AgentTaskStore.Task? = runClaimed { tasks -> tasks.claimNext() }
+
+    /** Run only the requested task ID; other approved queue entries remain untouched. */
+    fun run(id: Long): AgentTaskStore.Task? = runClaimed { tasks -> tasks.claim(id) }
+
+    private fun runClaimed(claim: (AgentTaskStore) -> AgentTaskStore.Task?): AgentTaskStore.Task? {
         AgentTaskStore(context).use { tasks ->
-            val task = tasks.claimNext() ?: return null
+            val task = claim(tasks) ?: return null
             try {
                 require(task.action == AgentTaskStore.ACTION_CREATE_REMINDER) { "Action is not allow-listed." }
                 val payload = JSONObject(task.payload)

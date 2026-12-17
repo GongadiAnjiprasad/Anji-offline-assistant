@@ -75,6 +75,28 @@ class AgentTaskStoreTest {
     }
 
     @Test
+    fun claimingSpecificTaskDoesNotConsumeAnotherQueuedTask() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_claim_specific_${System.nanoTime()}.db"
+        AgentTaskStore(context, dbName).use { store ->
+            val firstPlan = AgentTaskPlanner.plan("reminder in 5 minutes to first")!!
+            val secondPlan = AgentTaskPlanner.plan("reminder in 6 minutes to second")!!
+            val firstId = store.enqueue(firstPlan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(firstPlan))
+            val secondId = store.enqueue(secondPlan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(secondPlan))
+            assertTrue(store.approve(firstId))
+            assertTrue(store.approve(secondId))
+
+            val claimed = store.claim(secondId)
+            assertNotNull(claimed)
+            assertEquals(secondId, claimed!!.id)
+            assertEquals(AgentTaskStore.State.QUEUED, store.get(firstId)!!.state)
+            assertEquals(AgentTaskStore.State.RUNNING, store.get(secondId)!!.state)
+            assertNull(store.claim(firstId))
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun plannerRejectsUnsupportedOrOutOfRangeTasks() {
         assertNull(AgentTaskPlanner.plan("send a message to mom"))
         assertNull(AgentTaskPlanner.plan("reminder in 50000 minutes to test"))
