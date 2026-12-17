@@ -22,7 +22,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 ## Windows / desktop
 - Local text-mode Mitra shell with persistent JSON memory.
 - Supports saving, recalling and clearing local notes, help and local time.
-- No desktop wake-word, speech recognition, speech synthesis, Windows device-control adapter or desktop automation parity is claimed yet.
+- Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
 
 ## Offline and model setup
 The app does not download model weights automatically. Users must supply compatible model files through in-app import controls:
@@ -34,9 +34,9 @@ The app does not download model weights automatically. Users must supply compati
 Model weights and model-card licences are separate from the runtime library licence. Check each model's terms before redistribution. The app does not bundle model weights or silently use a network service as a fallback.
 
 ## Known limitations
-- Telugu and code-switched Tenglish ASR accuracy, latency and memory use are not yet verified on the user's physical phone.
-- Telugu neural TTS requires a compatible Telugu VITS voice model; a generic VITS model does not imply Telugu support.
-- Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply.
+- Telugu and code-switched Tenglish ASR accuracy, latency and memory use are not yet verified on the user's physical phone. The IndicConformer Android project is a possible separate integration route, but its model preparation/weights and pipeline are not drop-in replacements for the current Sherpa Whisper adapter; no gated model weights are copied or bundled here.
+- Telugu neural TTS requires a compatible Telugu VITS voice model; a generic VITS model does not imply Telugu support. The current VITS importer cannot reliably infer a model's spoken language from filenames alone, so users must verify the model card/license and test Telugu output before relying on it.
+- Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply. The imported KWS keyword token sequence is now checked against that model's `tokens.txt`, but this validates vocabulary consistency, not acoustic detection accuracy.
 - Cellular call pause/resume is implemented through Android telephony call state; third-party VoIP call detection is not guaranteed.
 - Local memory retrieval is lexical/keyword-based, not neural semantic retrieval.
 - Automation currently supports approval-gated reminder tasks, not a full autonomous workflow engine.
