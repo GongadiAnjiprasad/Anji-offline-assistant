@@ -9,6 +9,7 @@ import re
 
 from .commands import CommandResult, handle_text
 from .conversation import conversational_reply
+from .freefall_bridge import FreefallBridge, FreefallUnavailable
 from .memory import LocalMemory
 
 
@@ -23,12 +24,41 @@ class MitraAssistant:
         default_path = Path.home() / ".mitra-assistant" / "memory.json"
         self.memory = LocalMemory(memory_path or default_path)
         self.user_name = user_name
+        self.freefall = FreefallBridge()
         self._previous_conversation_intent: str | None = None
 
     def handle(self, text: str) -> AssistantReply:
         value = " ".join(text.strip().split())
         if not value:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
+
+        if value.casefold() in {"computer help", "freefall help"}:
+            self._previous_conversation_intent = None
+            return AssistantReply(
+                "computer_help",
+                "Freefall computer use (Windows):\\n"
+                "• computer preview <app.exe> <task> — dry-run only, no input is sent\\n"
+                "• computer guide <app.exe> <task> — explain/point, never act\\n"
+                "• computer run <app.exe> <task> — explicit background execution in that app\\n"
+                "First install Freefall's Windows brain/client and run its local brain with an Ollama, "
+                "LM Studio, or vLLM model. Set MITRA_FREEFALL_PROVIDER to that local model spec. "
+                "Mitra blocks hosted providers and remote model endpoints.",
+            )
+
+        computer_task = re.fullmatch(
+            r"computer\\s+(preview|guide|run)\\s+([A-Za-z0-9_.-]{1,80})\\s+(.+)",
+            value,
+            re.IGNORECASE,
+        )
+        if computer_task:
+            self._previous_conversation_intent = None
+            action, target_app, task = computer_task.groups()
+            mode = {"preview": "dry-run", "guide": "guide", "run": "background"}[action.lower()]
+            try:
+                report = self.freefall.run_task(task, target_app, mode)
+                return AssistantReply("computer_task", report)
+            except FreefallUnavailable as exc:
+                return AssistantReply("computer_unavailable", str(exc))
 
         if re.search(r"^(show|list|recall) memories$|^what do you remember\??$|^gurthunna vishayalu$", value, re.I):
             self._previous_conversation_intent = None
