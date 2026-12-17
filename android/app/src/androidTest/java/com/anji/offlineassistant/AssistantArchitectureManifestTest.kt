@@ -50,6 +50,12 @@ class AssistantArchitectureManifestTest {
     }
 
     @Test
+    fun whisperModelMustContainBothTeluguAndEnglishLanguageTokens() {
+        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n<|te|> 2\n"))
+        assertFalse(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n"))
+    }
+
+    @Test
     fun cellularCallStateClassificationPausesOnlyForRingingOrActiveCalls() {
         assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_RINGING))
         assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_OFFHOOK))
