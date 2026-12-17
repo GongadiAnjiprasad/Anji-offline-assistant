@@ -848,8 +848,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41)
-            status.text = "Allow microphone permission, then tap Wake again."
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 43)
+            status.text = "Allow microphone permission to start Hey Mitra hands-free listening."
             return
         }
         if (Build.VERSION.SDK_INT >= 33 &&
@@ -1036,8 +1036,21 @@ No account is created, so account deletion is not applicable. This notice descri
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 41 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
-        else if (requestCode == 41) status.text = "Microphone permission denied."
+        when (requestCode) {
+            41 -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
+                else status.text = "Microphone permission denied. Voice input remains off."
+            }
+            42, 43 -> {
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    wakeButton?.let { toggleWakeWord(it) }
+                } else {
+                    status.text = if (requestCode == 43)
+                        "Microphone permission denied. Hey Mitra hands-free listening was not started."
+                    else "Notification permission denied. Enable notifications before starting hands-free listening."
+                }
+            }
+        }
     }
 
     override fun onInit(result: Int) {
