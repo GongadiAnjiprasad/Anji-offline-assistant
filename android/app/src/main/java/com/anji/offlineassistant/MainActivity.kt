@@ -54,6 +54,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     @Volatile private var sherpaRecording = false
     private var tts: TextToSpeech? = null
     private var selectedLanguage = "en-IN"
+    private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
     private val localBrain = LiteRtLocalBrain()
@@ -512,6 +513,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         memory.add("user", clean)
+        val conversation = ConversationPolicy.reply(clean, previousConversationIntent)
+        if (conversation != null) {
+            previousConversationIntent = conversation.intent
+            memory.add("assistant", conversation.text)
+            renderConversation()
+            speakOffline(conversation.text)
+            return
+        }
         if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
             renderConversation()
             status.text = "Generating privately on this device…"
