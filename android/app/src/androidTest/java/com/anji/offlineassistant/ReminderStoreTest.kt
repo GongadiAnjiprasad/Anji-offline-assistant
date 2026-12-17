@@ -44,6 +44,22 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun deferringReminderKeepsItActiveAndUpdatesNextDeliveryTime() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_defer_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val id = store.add("Permission pending", System.currentTimeMillis() + 60_000L)
+            val nextAttempt = System.currentTimeMillis() + 900_000L
+            val deferred = store.defer(id, nextAttempt)
+            assertTrue(deferred != null)
+            assertTrue(deferred!!.enabled)
+            assertTrue(deferred.triggerAt >= nextAttempt - 1_000L)
+            assertTrue(store.active().any { it.id == id })
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_invalid_\${System.nanoTime()}.db"
