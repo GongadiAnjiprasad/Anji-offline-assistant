@@ -38,22 +38,22 @@ class MitraAssistant:
                 "computer_help",
                 "Freefall computer use (Windows):\n"
                 "• computer preview <app.exe> <task> — dry-run only, no input is sent\n"
-                "• computer guide <app.exe> <task> — explain/point, never act\n"
-                "• computer run <app.exe> <task> — explicit background execution in that app\n"
-                "First install Freefall's Windows brain/client and run its local brain with an Ollama, "
-                "LM Studio, or vLLM model. Set MITRA_FREEFALL_PROVIDER to that local model spec. "
-                "Mitra blocks hosted providers and remote model endpoints.",
+                "• computer run <app.exe> <task> — explicit live execution\n"
+                "Freefall CLI captures the whole screen (not just the named app). Set "
+                "MITRA_FREEFALL_ALLOW_WHOLE_SCREEN=1 only after accepting that privacy choice. "
+                "Install Freefall and set MITRA_FREEFALL_PROVIDER to a local Ollama, LM Studio, or vLLM model. "
+                "Hosted providers and remote model endpoints are blocked.",
             )
 
         computer_task = re.fullmatch(
-            r"computer\s+(preview|guide|run)\s+([A-Za-z0-9_.-]{1,80})\s+(.+)",
+            r"computer\s+(preview|run)\s+([A-Za-z0-9_.-]{1,80})\s+(.+)",
             value,
             re.IGNORECASE,
         )
         if computer_task:
             self._previous_conversation_intent = None
             action, target_app, task = computer_task.groups()
-            mode = {"preview": "dry-run", "guide": "guide", "run": "background"}[action.lower()]
+            mode = {"preview": "dry-run", "run": "live"}[action.lower()]
             try:
                 report = self.freefall.run_task(task, target_app, mode)
                 return AssistantReply("computer_task", report)
