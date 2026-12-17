@@ -39,6 +39,8 @@ class WakeWordForegroundService : Service() {
 
     @Volatile private var active = false
     @Volatile private var commandInProgress = false
+    @Volatile private var callActive = false
+    private var callStateMonitor: CallStateMonitor? = null
     private val stopped = AtomicBoolean(false)
     private var detector: SherpaWakeWordDetector? = null
     private var asr: SherpaOfflineAsr? = null
@@ -62,7 +64,8 @@ class WakeWordForegroundService : Service() {
 
     private fun startHandsFreeSession() {
         if (active || stopped.get()) return
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             stopSelf(); return
         }
         createChannel()
@@ -99,12 +102,20 @@ class WakeWordForegroundService : Service() {
         }
         active = true
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", true).apply()
+        callStateMonitor = CallStateMonitor(this) { inCall -> onCallStateChanged(inCall) }
+        try {
+            callStateMonitor?.start()
+        } catch (t: Throwable) {
+            updateNotification("Call-state monitoring unavailable: " + (t.message ?: "permission error"))
+            stopSelf()
+            return
+        }
         updateNotification("Hands-free active · waiting for wake word · local voice processing")
         startWakeDetector()
     }
 
     private fun startWakeDetector() {
-        if (!active || stopped.get() || commandInProgress) return
+        if (!active || stopped.get() || commandInProgress || callActive) return
         val modelDirectory = File(filesDir, "wake-word/english-kws")
         val next = SherpaWakeWordDetector(modelDirectory)
         if (!next.isModelInstalled) {
@@ -148,8 +159,12 @@ class WakeWordForegroundService : Service() {
         } finally {
             commandInProgress = false
             if (active && !stopped.get()) {
-                updateNotification("Hands-free active · waiting for wake word")
-                restartWakeDetector()
+                if (callActive) {
+                    updateNotification("Call active · Hey Mitra listening paused")
+                } else {
+                    updateNotification("Hands-free active · waiting for wake word")
+                    restartWakeDetector()
+                }
             } else {
                 stopSelf()
             }
@@ -172,7 +187,7 @@ class WakeWordForegroundService : Service() {
             var silence = 0
             var total = 0
             recorder.startRecording()
-            while (active && !stopped.get() && total < rate * 15) {
+            while (active && !stopped.get() && !callActive && total < rate * 15) {
                 val count = recorder.read(buffer, 0, buffer.size)
                 if (count <= 0) continue
                 var energy = 0.0
@@ -240,7 +255,7 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun speakReply(text: String) {
-        if (text.isBlank() || stopped.get()) return
+        if (text.isBlank() || stopped.get() || callActive) return
         val localTts = tts
         if (localTts?.isReady == true) {
             localTts.speak(text)
@@ -277,10 +292,24 @@ class WakeWordForegroundService : Service() {
         androidTts = null
     }
 
+    private fun onCallStateChanged(inCall: Boolean) {
+        callActive = inCall
+        if (inCall) {
+            detector?.close()
+            detector = null
+            try { androidTts?.stop() } catch (_: Exception) { }
+            try { tts?.stop() } catch (_: Exception) { }
+            updateNotification("Call active · Hey Mitra microphone listening paused")
+        } else if (active && !stopped.get()) {
+            updateNotification("Call ended · resuming Hey Mitra wake listening")
+            restartWakeDetector()
+        }
+    }
+
     private fun restartWakeDetector() {
         detector?.close()
         detector = null
-        if (active && !stopped.get()) startWakeDetector()
+        if (active && !stopped.get() && !callActive) startWakeDetector()
     }
 
     private fun createChannel() {
@@ -317,6 +346,7 @@ class WakeWordForegroundService : Service() {
         stopped.set(true)
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
         detector?.close(); detector = null
+        try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
         try { asr?.close() } catch (_: Exception) { }; asr = null
         try { tts?.close() } catch (_: Exception) { }; tts = null
         try { brain?.close() } catch (_: Exception) { }; brain = null
