@@ -9,15 +9,15 @@ data class ConversationReply(val intent: String, val text: String)
 
 object ConversationPolicy {
     private val distress = Regex(
-        """\\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|bad day|not okay|not ok|need help)\\b|బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు""",
+        """\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|bad day|not okay|not ok|need help)\b|బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు""",
         RegexOption.IGNORE_CASE
     )
-    private val tired = Regex("""\\b(tired|exhausted)\\b|అలసిపోయా""", RegexOption.IGNORE_CASE)
+    private val tired = Regex("""\b(tired|exhausted)\b|అలసిపోయా""", RegexOption.IGNORE_CASE)
     private val playfulRequest = Regex(
-        """\\b(tease me|roast me lightly|make me laugh|joke with me)\\b|ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు""",
+        """\b(tease me|roast me lightly|make me laugh|joke with me)\b|ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు""",
         RegexOption.IGNORE_CASE
     )
-    private val playfulCue = Regex("""\\b(that was funny|haha|lol|good one)\\b|😄|😆|🤣""", RegexOption.IGNORE_CASE)
+    private val playfulCue = Regex("""\b(that was funny|haha|lol|good one)\b|😄|😆|🤣""", RegexOption.IGNORE_CASE)
     private val continueCue = Regex("""^(inka cheppu|ఇంకా చెప్పు|continue|go on|tell me more)[!. ]*$""", RegexOption.IGNORE_CASE)
     private val greeting = Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)[!. ]*$""", RegexOption.IGNORE_CASE)
 
