@@ -858,6 +858,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Allow notifications so Android can show microphone-listening status and wake alerts. Then tap Wake again."
             return
         }
+        if (checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.READ_PHONE_STATE), 44)
+            status.text = "Allow phone-state access so Hey Mitra can pause its microphone during cellular calls."
+            return
+        }
         val detector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
         if (!detector.isModelInstalled) {
             chooseWakeWordFolder()
@@ -1041,13 +1046,15 @@ No account is created, so account deletion is not applicable. This notice descri
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) startListening()
                 else status.text = "Microphone permission denied. Voice input remains off."
             }
-            42, 43 -> {
+            42, 43, 44 -> {
                 if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
                     wakeButton?.let { toggleWakeWord(it) }
                 } else {
-                    status.text = if (requestCode == 43)
-                        "Microphone permission denied. Hey Mitra hands-free listening was not started."
-                    else "Notification permission denied. Enable notifications before starting hands-free listening."
+                    status.text = when (requestCode) {
+                        43 -> "Microphone permission denied. Hey Mitra hands-free listening was not started."
+                        44 -> "Phone-state permission denied. Hands-free mode was not started because call-aware microphone pausing cannot be guaranteed."
+                        else -> "Notification permission denied. Enable notifications before starting hands-free listening."
+                    }
                 }
             }
         }
