@@ -23,3 +23,7 @@ class LocalMemory:
         if not isinstance(data, list):
             raise ValueError("Memory file must contain a JSON list")
         return data
+
+    def clear(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.write_text("[]", encoding="utf-8")
