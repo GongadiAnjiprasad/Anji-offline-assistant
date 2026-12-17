@@ -93,7 +93,7 @@ class SherpaOfflineTts : AutoCloseable {
             check(written > 0) { "Could not queue generated speech audio." }
             track.play()
             val deadline = System.currentTimeMillis() + 120_000L
-            while (track.playbackHeadPosition < generated.samples.size && System.currentTimeMillis() < deadline) {
+            while (track.playbackHeadPosition < generated.samples.size && track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L)
             }
         } finally {
