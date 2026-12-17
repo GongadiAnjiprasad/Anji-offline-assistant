@@ -29,22 +29,27 @@ gate. Upstream project: https://github.com/walidboulanouar/freefall (MIT).
    official project/release instructions. The Windows client is a preview.
 2. Install and start a local model server (Ollama, LM Studio or vLLM) and make
    sure the selected model is already available locally.
-3. In PowerShell, set the provider spec to your installed local model. Example:
+3. Choose a model that is already installed locally. In a PowerShell window,
+   set a variable for the brain and start it:
+
+   ```powershell
+   $provider = "ollama:qwen2.5:7b"
+   freefall serve --host 127.0.0.1 --port 8765 --provider $provider --decider local
+   ```
+
+   Replace the example model with one actually installed on your machine. If
+   Freefall's user config or `FREEFALL_OLLAMA_BASE_URL` points to a non-loopback
+   host, Mitra refuses to connect.
+4. In a separate PowerShell window, set the same provider for Mitra and start
+   the desktop assistant:
 
    ```powershell
    $env:MITRA_FREEFALL_PROVIDER = "ollama:qwen2.5:7b"
+   python desktop/main.py
    ```
 
-   Replace the model name with one actually installed on your machine. If
-   Freefall's user config or `FREEFALL_OLLAMA_BASE_URL` points to a non-loopback
-   host, Mitra refuses to run it.
-4. In another PowerShell window, start the local brain:
-
-   ```powershell
-   freefall serve --host 127.0.0.1 --port 8765 --provider $env:MITRA_FREEFALL_PROVIDER --decider local
-   ```
-
-5. Start Mitra in the same environment and use the commands below.
+   Environment variables are per process tree, so set this variable in the
+   terminal where Mitra itself is launched.
 
 ## Mitra commands
 
