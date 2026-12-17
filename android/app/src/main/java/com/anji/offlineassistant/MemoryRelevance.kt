@@ -15,20 +15,20 @@ internal object MemoryRelevance {
         "appudu", "matladam", "em", "enti", "undhi", "undi", "unna", "chesam", "chesanu"
     )
     private val synonymGroups = listOf(
-        "pelli wedding marriage vivaham kalyanam",
-        "job work employment career udhyogam udyogam pani",
-        "family kutumbam intivallu parents amma nanna",
-        "home house illu intlo residence",
-        "money dabbu salary income earnings",
-        "friend snehithudu snehithuralu dosth",
-        "phone mobile cellphone device",
-        "food tindi bhojanam meal",
-        "travel trip journey yatra prayanam",
-        "study education chaduvu learning",
-        "business company vyaparam",
+        "pelli wedding marriage vivaham kalyanam పెళ్లి వివాహం కళ్యాణం",
+        "job work employment career udhyogam udyogam pani ఉద్యోగం వృత్తి పని",
+        "family kutumbam intivallu parents amma nanna కుటుంబం తల్లిదండ్రులు అమ్మ నాన్న",
+        "home house illu intlo residence ఇల్లు ఇంట్లో",
+        "money dabbu salary income earnings డబ్బు జీతం ఆదాయం",
+        "friend snehithudu snehithuralu dosth స్నేహితుడు స్నేహితురాలు",
+        "phone mobile cellphone device ఫోన్ మొబైల్",
+        "food tindi bhojanam meal ఆహారం భోజనం తిండి",
+        "travel trip journey yatra prayanam ప్రయాణం యాత్ర",
+        "study education chaduvu learning చదువు విద్య",
+        "business company vyaparam వ్యాపారం కంపెనీ",
         "health aarogyam doctor hospital",
-        "video editing edit premiere montage",
-        "memory gurthupettuko gurthunchuko remember"
+        "video editing edit premiere montage వీడియో ఎడిటింగ్",
+        "memory gurthupettuko gurthunchuko remember జ్ఞాపకం జ్ఞాపకాలు గుర్తు"
     )
     private val conceptByWord: Map<String, String> = synonymGroups.flatMapIndexed { index, group ->
         group.split(' ').map { it to "concept$index" }
