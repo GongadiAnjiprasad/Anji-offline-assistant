@@ -32,6 +32,21 @@ class TenglishCommandNormalizerTest {
     }
 
     @Test
+    fun recognizesTargetedAgentControlsAsBuiltInCommands() {
+        listOf(
+            "agent approve #12",
+            "agent cancel #12",
+            "retry chey 12",
+            "agent status cheppu 12",
+            "task run 12",
+            "agent plan remind me in 10 minutes to call mom",
+            "agent tasks chupinchu"
+        ).forEach { assertEquals(true, TenglishCommandNormalizer.isAgentControlCommand(it)) }
+
+        assertEquals(false, TenglishCommandNormalizer.isAgentControlCommand("nenu tired ga unna"))
+    }
+
+    @Test
     fun leavesUnrecognizedFreeFormTextUnchanged() {
         val phrase = "nenu ivala konchem tired ga unna"
         assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))
