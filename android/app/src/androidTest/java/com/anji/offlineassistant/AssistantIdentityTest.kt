@@ -14,6 +14,12 @@ class AssistantIdentityTest {
     }
 
     @Test
+    fun wakeResponseUsesAgreedPhraseInBothLanguageModes() {
+        assertEquals("Cheppu Anji, em kavali?", AssistantIdentity.wakeResponse("en-IN"))
+        assertEquals("చెప్పు Anji, ఏం కావాలి?", AssistantIdentity.wakeResponse("te-IN"))
+    }
+
+    @Test
     fun sherpaWakeWordLabelsMatchPhraseWithoutFalsePositive() {
         assertTrue(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
         assertTrue(AssistantIdentity.matchesWakeWordLabel("@HEY_MITRA"))
