@@ -273,6 +273,11 @@ class WakeWordForegroundService : Service() {
             engine.shutdown()
             throw IllegalStateException("No speech engine is ready")
         }
+        if (callActive || stopped.get()) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
         val wanted = if (language.startsWith("te")) "te" else "en"
         engine.setLanguage(Locale.forLanguageTag(language))
         val voice = engine.voices?.firstOrNull { it.locale.language == wanted && !it.isNetworkConnectionRequired }
@@ -286,11 +291,17 @@ class WakeWordForegroundService : Service() {
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
             override fun onDone(utteranceId: String?) { spoken.countDown() }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { spoken.countDown() }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { spoken.countDown() }
             override fun onError(utteranceId: String?, errorCode: Int) { spoken.countDown() }
         })
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "anji_handsfree_reply")
+        if (callActive || stopped.get()) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
         spoken.await(90, TimeUnit.SECONDS)
         engine.shutdown()
         androidTts = null
