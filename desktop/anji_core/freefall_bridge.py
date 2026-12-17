@@ -118,10 +118,10 @@ class FreefallBridge:
             "--text", scoped_task, "--provider", provider, "--decider", "local",
         ]
         try:
-            result = self._runner(
-                command, capture_output=True, text=True, encoding="utf-8",
-                errors="replace", timeout=130, check=False,
-            )
+            # Inherit the console: Freefall's consent and safety confirmations
+            # must remain visible and interactive. Capturing stdout would hide
+            # prompts and could leave a live action waiting invisibly.
+            result = self._runner(command, timeout=130, check=False)
         except subprocess.TimeoutExpired as exc:
             raise FreefallUnavailable("Freefall task exceeded Mitra 130-second safety timeout.") from exc
         except OSError as exc:
@@ -130,4 +130,4 @@ class FreefallBridge:
         if result.returncode != 0:
             detail = output[-2400:] if output else f"Freefall exited with code {result.returncode}."
             raise FreefallUnavailable(detail)
-        return output[-3000:] if output else "Freefall finished without a text report."
+        return output[-3000:] if output else "Freefall finished. Review the Freefall console output for its task report."
