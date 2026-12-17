@@ -43,6 +43,7 @@ class WakeWordForegroundService : Service() {
     private var callStateMonitor: CallStateMonitor? = null
     private val stopped = AtomicBoolean(false)
     private var detector: SherpaWakeWordDetector? = null
+    @Volatile private var commandRecorder: AudioRecord? = null
     private var asr: SherpaOfflineAsr? = null
     private var tts: SherpaOfflineTts? = null
     private var brain: LiteRtLocalBrain? = null
@@ -176,6 +177,7 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun captureAndTranscribe(): String {
+        if (!active || stopped.get() || callActive) return ""
         val rate = 16000
         val minBytes = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         require(minBytes > 0) { "Microphone buffer unavailable" }
@@ -190,7 +192,13 @@ class WakeWordForegroundService : Service() {
             var voiced = false
             var silence = 0
             var total = 0
+            commandRecorder = recorder
+            if (callActive || !active || stopped.get()) return ""
             recorder.startRecording()
+            if (callActive) {
+                try { recorder.stop() } catch (_: Exception) { }
+                return ""
+            }
             while (active && !stopped.get() && !callActive && total < rate * 15) {
                 val count = recorder.read(buffer, 0, buffer.size)
                 if (count <= 0) continue
@@ -210,6 +218,7 @@ class WakeWordForegroundService : Service() {
             updateNotification("Transcribing your command locally")
             return asr?.transcribe(samples.toFloatArray(), rate).orEmpty().trim()
         } finally {
+            if (commandRecorder === recorder) commandRecorder = null
             try { recorder.stop() } catch (_: Exception) { }
             recorder.release()
         }
@@ -312,6 +321,7 @@ class WakeWordForegroundService : Service() {
         if (inCall) {
             detector?.close()
             detector = null
+            try { commandRecorder?.stop() } catch (_: Exception) { }
             try { androidTts?.stop() } catch (_: Exception) { }
             try { tts?.stop() } catch (_: Exception) { }
             updateNotification("Call active · Hey Mitra microphone listening paused")
@@ -361,6 +371,7 @@ class WakeWordForegroundService : Service() {
         stopped.set(true)
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
         detector?.close(); detector = null
+        try { commandRecorder?.stop() } catch (_: Exception) { }; commandRecorder = null
         try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
         try { asr?.close() } catch (_: Exception) { }; asr = null
         try { tts?.close() } catch (_: Exception) { }; tts = null
