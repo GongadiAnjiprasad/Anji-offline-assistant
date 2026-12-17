@@ -13,7 +13,7 @@ _DISTRESS = re.compile(
     r"(బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు|బాధగా ఉంది|నాకు టెన్షన్|నాకు బాధగా|ఆందోళనగా|badha ga|baadhaga|tension ga undi|naaku tension|baagoledu|kastanga undi|ibbandiga undi)",
     re.I,
 )
-_TIRED = re.compile(r"\b(tired|exhausted)\b|అలసిపోయా", re.I)
+_TIRED = re.compile(r"\b(tired|exhausted)\b|అలసిపోయా|అలసిపోయాను|alisipoya|alasipoya|chala tired", re.I)
 _PLAY_REQUEST = re.compile(
     r"\b(tease me|roast me lightly|make me laugh|joke with me)\b|"
     r"(ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు|ఆట పట్టించు|aatapattinchu|saradaga matladu|navvinchu|navvu teppinchu)",
