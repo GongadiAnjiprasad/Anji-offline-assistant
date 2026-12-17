@@ -34,8 +34,10 @@ internal object MemoryRelevance {
         group.split(' ').map { it to "concept$index" }
     }.toMap()
 
+    // Telugu vowel signs are Unicode combining marks (p{M}), not letters.
+    // Keep them attached to their base letters or Telugu words split and fail lookup.
     fun tokens(text: String): Set<String> =
-        Regex("[\\p{L}\\p{N}]+").findAll(text.lowercase(Locale.ROOT))
+        Regex("[\\p{L}\\p{M}\\p{N}]+").findAll(text.lowercase(Locale.ROOT))
             .map { it.value }
             .filter { it.length > 1 && it !in stopWords }
             .flatMap { word -> sequenceOf(word, conceptByWord[word]).filterNotNull() }
