@@ -1,0 +1,55 @@
+"""Mitra desktop text assistant with persistent, local-only memory.
+
+This is a Windows-friendly text shell foundation, not a voice or LLM implementation.
+"""
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+import re
+
+from .commands import CommandResult, handle_text
+from .memory import LocalMemory
+
+
+@dataclass(frozen=True)
+class AssistantReply:
+    intent: str
+    response: str
+
+
+class MitraAssistant:
+    def __init__(self, memory_path: str | Path | None = None, user_name: str = "Anji"):
+        default_path = Path.home() / ".mitra-assistant" / "memory.json"
+        self.memory = LocalMemory(memory_path or default_path)
+        self.user_name = user_name
+
+    def handle(self, text: str) -> AssistantReply:
+        value = " ".join(text.strip().split())
+        if not value:
+            return AssistantReply("empty", "Cheppu Anji, em help kavali?")
+
+        if re.search(r"^(show|list|recall) memories$|^what do you remember\??$|^gurthunna vishayalu$", value, re.I):
+            items = self.memory.all()
+            if not items:
+                return AssistantReply("memory_empty", "I don't have any saved notes on this PC yet.")
+            notes = [str(item.get("text", "")) for item in items[-10:] if item.get("text")]
+            return AssistantReply("memory_list", "Saved on this PC:\n" + "\n".join(f"• {note}" for note in notes))
+
+        if re.search(r"^(forget|clear|delete) memories$|^memory clear$", value, re.I):
+            self.memory.clear()
+            return AssistantReply("memory_clear", "Local memories cleared from this PC.")
+
+        result: CommandResult = handle_text(value)
+        if result.intent == "remember" and result.action and result.action.startswith("remember:"):
+            note = result.action.partition(":")[2]
+            self.memory.add(note)
+            return AssistantReply("remember", f"I saved this locally, Anji: {note}")
+
+        if result.intent == "time":
+            now = datetime.now().astimezone().strftime("%I:%M %p")
+            return AssistantReply("time", f"Anji, the local PC time is {now}.")
+
+        if result.intent == "help":
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, clear memories, or help.")
+
+        return AssistantReply(result.intent, result.response)
