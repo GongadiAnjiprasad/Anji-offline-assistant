@@ -36,17 +36,17 @@ class MitraAssistant:
             self._previous_conversation_intent = None
             return AssistantReply(
                 "computer_help",
-                "Freefall computer use (Windows):\\n"
-                "• computer preview <app.exe> <task> — dry-run only, no input is sent\\n"
-                "• computer guide <app.exe> <task> — explain/point, never act\\n"
-                "• computer run <app.exe> <task> — explicit background execution in that app\\n"
+                "Freefall computer use (Windows):\n"
+                "• computer preview <app.exe> <task> — dry-run only, no input is sent\n"
+                "• computer guide <app.exe> <task> — explain/point, never act\n"
+                "• computer run <app.exe> <task> — explicit background execution in that app\n"
                 "First install Freefall's Windows brain/client and run its local brain with an Ollama, "
                 "LM Studio, or vLLM model. Set MITRA_FREEFALL_PROVIDER to that local model spec. "
                 "Mitra blocks hosted providers and remote model endpoints.",
             )
 
         computer_task = re.fullmatch(
-            r"computer\\s+(preview|guide|run)\\s+([A-Za-z0-9_.-]{1,80})\\s+(.+)",
+            r"computer\s+(preview|guide|run)\\s+([A-Za-z0-9_.-]{1,80})\\s+(.+)",
             value,
             re.IGNORECASE,
         )
