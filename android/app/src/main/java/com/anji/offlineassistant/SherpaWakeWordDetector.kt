@@ -142,13 +142,27 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     @Synchronized
     fun stop() {
         running = false
-        releaseAudio()
+        // Stop the blocking microphone read first, but keep the native stream and
+        // spotter alive until the decode worker exits. Releasing either while
+        // acceptWaveform/decode is in progress can race native Sherpa resources.
+        try { recorder?.stop() } catch (_: Exception) { }
         val activeWorker = worker
         if (activeWorker != null && activeWorker !== Thread.currentThread()) {
-            try { activeWorker.join(700) } catch (_: InterruptedException) { }
+            try {
+                activeWorker.join(1_500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
         }
-        worker = null
-        releaseSpotter()
+        if (activeWorker == null || !activeWorker.isAlive) {
+            // The worker's finally block normally owns cleanup. This is also
+            // safe for a detector stopped before its worker was created.
+            releaseAudio()
+            releaseSpotter()
+            worker = null
+        }
+        // If native decoding is still finishing, its finally block releases
+        // the recorder, stream and spotter when it exits.
     }
 
     private fun releaseAudio() {
