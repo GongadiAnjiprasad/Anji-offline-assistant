@@ -91,7 +91,7 @@ class AgentTaskStoreTest {
             assertEquals(secondId, claimed!!.id)
             assertEquals(AgentTaskStore.State.QUEUED, store.get(firstId)!!.state)
             assertEquals(AgentTaskStore.State.RUNNING, store.get(secondId)!!.state)
-            assertNull(store.claim(firstId))
+            assertNull(store.claim(secondId))
         }
         context.deleteDatabase(dbName)
     }
