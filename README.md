@@ -11,7 +11,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 ## Android implementation
 - Local conversation history and lexical memory retrieval using SQLite.
 - Optional LiteRT-LM local language model import; inference has no cloud fallback.
-- Optional Sherpa-ONNX multilingual ASR import for on-device speech recognition.
+- Optional Sherpa-ONNX multilingual ASR import with Whisper language auto-detection for compatible multilingual models; a fixed language mode remains available for single-language model setups.
 - Optional Sherpa-ONNX VITS TTS import for local neural speech output.
 - User-started hands-free foreground service: local wake-word detection → command capture → ASR → local command/AI response → spoken reply → wake-word listening.
 - Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
