@@ -50,6 +50,7 @@ class WakeWordForegroundService : Service() {
     private var memory: ConversationMemory? = null
     private var androidTts: TextToSpeech? = null
     private var language = "en-IN"
+    @Volatile private var previousConversationIntent: String? = null
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -95,6 +96,7 @@ class WakeWordForegroundService : Service() {
             try { runBlocking { brain?.initialize(brainDirectory) } } catch (_: Exception) { }
         }
         memory = ConversationMemory(this)
+        previousConversationIntent = null
         try {
             asr?.initialize(language)
         } catch (t: Throwable) {
@@ -146,7 +148,7 @@ class WakeWordForegroundService : Service() {
 
     private fun processOneCommand() {
         try {
-            speakReply(if (language.startsWith("te")) "చెప్పండి, వింటున్నాను." else "Yes, I'm listening.")
+            speakReply(AssistantIdentity.wakeResponse(language))
             val transcript = captureAndTranscribe()
             if (transcript.isBlank()) {
                 speakReply(if (language.startsWith("te")) "మీ మాటలు వినిపించలేదు. మళ్లీ చెప్పండి." else "I didn't catch that. Please say it again.")
@@ -230,19 +232,23 @@ class WakeWordForegroundService : Service() {
         if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
             active = false
             getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            previousConversationIntent = null
             return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
         }
         if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత")) {
+            previousConversationIntent = null
             val now = java.time.LocalDateTime.now()
             return if (language.startsWith("te")) "ఇప్పుడు సమయం ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}." else "The time is ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}."
         }
         if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి")) {
+            previousConversationIntent = null
             val battery = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
             val percent = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
             return if (language.startsWith("te")) "మీ ఫోన్ battery ${percent} శాతం ఉంది." else "Your phone battery is at ${percent} percent."
         }
         val action = DeviceActionRouter.create(this, text)
         if (action != null) {
+            previousConversationIntent = null
             try {
                 action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 startActivity(action.intent)
@@ -251,6 +257,12 @@ class WakeWordForegroundService : Service() {
                 return if (language.startsWith("te")) "ఈ action పూర్తి చేయడానికి ఫోన్ unlock చేసి assistant‌ను తెరవండి." else "Please unlock your phone and open the assistant to complete that action."
             }
         }
+        val conversation = ConversationPolicy.reply(text, previousConversationIntent)
+        if (conversation != null) {
+            previousConversationIntent = conversation.intent
+            return conversation.text
+        }
+        previousConversationIntent = null
         val localBrain = brain
         if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
             val recent = memory?.recent(8).orEmpty().dropLast(1)
