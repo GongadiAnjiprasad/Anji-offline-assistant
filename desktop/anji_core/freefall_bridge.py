@@ -55,7 +55,7 @@ class FreefallBridge:
             return str(self._env[env_name]).strip().rstrip("/")
         if self._env.get("FREEFALL_CONFIG"):
             raise FreefallUnavailable(
-                "Custom Freefall config paths cannot be verified by Mitra. Use "~
+                "Custom Freefall config paths cannot be verified by Mitra. Use "
                 "~/.config/freefall/config.toml or an explicit FREEFALL_<VENDOR>_BASE_URL."
             )
         path = Path.home() / ".config" / "freefall" / "config.toml"
@@ -79,13 +79,13 @@ class FreefallBridge:
         vendor, separator, model = spec.partition(":")
         if not separator or vendor not in self.DEFAULT_BASE_URLS or not self.MODEL_NAME.fullmatch(model):
             raise FreefallUnavailable(
-                "Freefall is disabled until a local model is selected. Set MITRA_FREEFALL_PROVIDER to "~
+                "Freefall is disabled until a local model is selected. Set MITRA_FREEFALL_PROVIDER to "
                 "ollama:<installed-model>, lmstudio:<model>, or vllm:<model>. Hosted providers are blocked."
             )
         endpoint = self._configured_base_url(vendor)
         if not self._loopback(endpoint):
             raise FreefallUnavailable(
-                f"Freefall {vendor} endpoint is not loopback ({endpoint}). "~
+                f"Freefall {vendor} endpoint is not loopback ({endpoint}). "
                 "Mitra blocks remote model endpoints to avoid cloud use or charges."
             )
         return spec
@@ -103,8 +103,8 @@ class FreefallBridge:
             raise FreefallUnavailable("Use the target app executable name only, e.g. notepad.exe.")
         if self._env.get("MITRA_FREEFALL_ALLOW_WHOLE_SCREEN") != "1":
             raise FreefallUnavailable(
-                "Freefall CLI captures the whole screen by default; it does not expose Private-mode capture "~
-                "in this CLI workflow. Review that privacy choice, then set "~
+                "Freefall CLI captures the whole screen by default; it does not expose Private-mode capture "
+                "in this CLI workflow. Review that privacy choice, then set "
                 "MITRA_FREEFALL_ALLOW_WHOLE_SCREEN=1 to opt in."
             )
         provider = self._local_provider()
