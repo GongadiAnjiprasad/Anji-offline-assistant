@@ -13,20 +13,20 @@ _STOP_WORDS = {
     "matladam", "em", "enti", "undhi", "undi", "unna", "chesam",
 }
 _SYNONYM_GROUPS = (
-    "pelli wedding marriage vivaham kalyanam",
-    "job work employment career udhyogam udyogam pani",
-    "family kutumbam intivallu parents amma nanna",
-    "home house illu intlo residence",
-    "money dabbu salary income earnings",
-    "friend snehithudu snehithuralu dosth",
-    "phone mobile cellphone device",
-    "food tindi bhojanam meal",
-    "travel trip journey yatra prayanam",
-    "study education chaduvu learning",
-    "business company vyaparam",
-    "video editing edit premiere montage",
+    "pelli wedding marriage vivaham kalyanam పెళ్లి వివాహం కళ్యాణం",
+    "job work employment career udhyogam udyogam pani ఉద్యోగం వృత్తి పని",
+    "family kutumbam intivallu parents amma nanna కుటుంబం తల్లిదండ్రులు అమ్మ నాన్న",
+    "home house illu intlo residence ఇల్లు ఇంట్లో",
+    "money dabbu salary income earnings డబ్బు జీతం ఆదాయం",
+    "friend snehithudu snehithuralu dosth స్నేహితుడు స్నేహితురాలు",
+    "phone mobile cellphone device ఫోన్ మొబైల్",
+    "food tindi bhojanam meal ఆహారం భోజనం తిండి",
+    "travel trip journey yatra prayanam ప్రయాణం యాత్ర",
+    "study education chaduvu learning చదువు విద్య",
+    "business company vyaparam వ్యాపారం కంపెనీ",
+    "video editing edit premiere montage వీడియో ఎడిటింగ్",
     "website site web app application",
-    "memory gurthupettuko gurthunchuko remember",
+    "memory gurthupettuko gurthunchuko remember జ్ఞాపకం జ్ఞాపకాలు గుర్తు",
 )
 _CONCEPT_BY_WORD = {
     word: f"concept{index}"
