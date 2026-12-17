@@ -521,6 +521,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speakOffline(conversation.text)
             return
         }
+        // A new, unrelated turn ends the previous short conversational thread.
+        // This prevents a stale playful/supportive intent from hijacking a later "inka cheppu".
+        previousConversationIntent = null
         if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
             renderConversation()
             status.text = "Generating privately on this device…"
