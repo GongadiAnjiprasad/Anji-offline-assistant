@@ -167,7 +167,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val task = if (id > 0) tasks.get(id) else null
                 if (task == null) "I couldn't find agent task #$id."
                 else buildString {
-                    append("Task #${task.id}: ${task.title}\\n")
+                    append("Task #${task.id}: ${task.title}\n")
                     append("Status: ${task.state} · Attempts: ${task.attempts}/${AgentTaskStore.MAX_ATTEMPTS}")
                     task.lastError?.let { append("\nLast error: $it") }
                 }
