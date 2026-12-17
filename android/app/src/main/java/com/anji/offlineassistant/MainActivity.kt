@@ -147,7 +147,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return try {
                 AgentTaskStore(this).use { tasks ->
                     val id = tasks.enqueue(plan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(plan))
-                    if (isTelugu()) "Task #$id approval కోసం queue చేశాను. అమలు చేయడానికి 'agent approve #$id' తర్వాత 'agent run' చెప్పండి." else "Queued task #$id for approval. To execute it, say 'agent approve #$id' and then 'agent run'."
+                    if (isTelugu()) "Task #$id approval కోసం queue చేశాను. అదే task అమలు చేయడానికి 'agent approve #$id' తర్వాత 'agent run #$id' చెప్పండి." else "Queued task #$id for approval. To execute this exact task, say 'agent approve #$id' and then 'agent run #$id'."
                 }
             } catch (t: Throwable) {
                 "Could not queue agent task: ${t.message ?: "error"}"
@@ -193,7 +193,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (retryAgentTask != null) {
             val id = retryAgentTask.groupValues[1].toLongOrNull() ?: -1L
             return AgentTaskStore(this).use { tasks ->
-                if (id > 0 && tasks.retry(id)) "Task #$id re-queued for a bounded retry. Say 'agent run' to execute."
+                if (id > 0 && tasks.retry(id)) "Task #$id re-queued for a bounded retry. Say 'agent run #$id' to execute this task."
                 else "Task #$id cannot be retried. It may not be failed or may have reached the attempt limit."
             }
         }

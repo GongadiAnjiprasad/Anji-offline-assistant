@@ -19,6 +19,13 @@ class TenglishCommandNormalizerTest {
     }
 
     @Test
+    fun normalizesTargetedTaskRunCommands() {
+        assertEquals("agent run #12", TenglishCommandNormalizer.normalize("agent run chey 12"))
+        assertEquals("agent run #7", TenglishCommandNormalizer.normalize("task run 7"))
+        assertEquals("agent run #3", TenglishCommandNormalizer.normalize("approved task run chey #3"))
+    }
+
+    @Test
     fun normalizesTaskStatusQueries() {
         assertEquals("agent status #12", TenglishCommandNormalizer.normalize("agent status cheppu 12"))
         assertEquals("agent status #7", TenglishCommandNormalizer.normalize("task status 7"))

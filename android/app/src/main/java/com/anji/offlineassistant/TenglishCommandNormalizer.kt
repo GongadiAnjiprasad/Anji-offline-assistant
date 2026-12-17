@@ -48,6 +48,12 @@ object TenglishCommandNormalizer {
         ).find(key)
         if (statusControl != null) return "agent status #${statusControl.groupValues[1]}"
 
+        val runControl = Regex(
+            "^(?:agent\\s+)?(?:approved\\s+)?(?:task\\s+)?run(?:\\s+chey)?\\s+#?(\\d+)$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (runControl != null) return "agent run #${runControl.groupValues[1]}"
+
         val taskControl = Regex(
             "^(?:agent\\s+)?(?:task\\s+)?(approve|cancel|retry)\\s+(?:chey|che|chesi)\\s*#?(\\d+)$",
             RegexOption.IGNORE_CASE
