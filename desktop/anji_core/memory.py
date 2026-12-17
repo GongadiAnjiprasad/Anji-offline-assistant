@@ -39,7 +39,7 @@ def _tokens(text: str) -> set[str]:
     # Python's Unicode \w excludes combining marks used by Telugu vowel signs.
     # Include the Telugu block explicitly so a word such as "ఉద్యోగం" remains
     # one token and can match its synonym concept.
-    words = re.findall(r"[\\w\\u0C00-\\u0C7F]+", text.casefold(), flags=re.UNICODE)
+    words = re.findall(r"[\w\u0C00-\u0C7F]+", text.casefold(), flags=re.UNICODE)
     result: set[str] = set()
     for word in words:
         if len(word) <= 1 or word in _STOP_WORDS:
