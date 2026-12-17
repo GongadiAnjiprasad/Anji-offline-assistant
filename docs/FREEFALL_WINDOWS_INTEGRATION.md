@@ -1,76 +1,74 @@
-# Freefall computer-use integration for Mitra (Windows)
+# Freefall integration for Mitra (Windows)
 
-Mitra now has an optional adapter for the native Freefall Windows client. This
-is an integration, not a vendored copy: Freefall remains separately installed
-and retains its own screen capture, UI Automation, command executor and safety
-gate. Upstream project: https://github.com/walidboulanouar/freefall (MIT).
+Mitra uses Freefall's documented Python CLI. Freefall is a separately installed
+MIT-licensed project; no upstream source or binaries are bundled here:
+https://github.com/walidboulanouar/freefall
 
-## Safety and privacy
+## Important Windows and privacy limits
 
-- Mitra does not install or start Freefall automatically.
-- Capture is always scoped to one executable selected in the command
-  (Freefall `--private APP`); Mitra never requests whole-screen capture.
-- The default command is a dry run. It plans and reports but does not inject
-  keyboard or mouse input.
-- Actual input requires the explicit `computer run APP.exe ...` command and
-  uses Freefall's `background` mode. Freefall's own safety gate and
-  confirmation rules remain in force.
-- Drive mode is deliberately not exposed. Freefall's Windows client documents
-  it as unavailable pending a consent UI.
-- Mitra accepts only local Ollama, LM Studio or vLLM provider specs and checks
-  that the configured model endpoint is loopback. Hosted providers and remote
-  endpoints are rejected. No API keys are requested or stored by this adapter.
-- The brain must be started manually so screen/model processing is never
-  silently activated by Mitra.
+- Freefall describes Windows as a preview and says it still needs testing on
+  real machines. Its Windows MSI is currently unsigned.
+- This adapter uses the documented `freefall run --dry-run` / `--live`
+  CLI, not an invented Windows client command.
+- The CLI captures the whole screen by default. It does not expose the
+  app's Private-mode capture switch in this workflow. The executable name in
+  a Mitra command is task context only; it does not restrict screen capture.
+- Mitra refuses to start Freefall until the user explicitly sets
+  `MITRA_FREEFALL_ALLOW_WHOLE_SCREEN=1`.
+- Mitra permits only local Ollama, LM Studio or vLLM provider strings and
+  verifies that the configured model endpoint is loopback. Hosted providers
+  and remote endpoints are rejected.
+- Dry-run is the default. Actual input requires the explicit `computer run`
+  command and Freefall's own safety/consent prompts. Mitra never passes
+  Freefall's `--yes` option.
+- Do not use this integration if whole-screen capture is not acceptable.
 
 ## Setup
 
-1. Install Freefall's Windows brain and `freefall-windows` client from its
-   official project/release instructions. The Windows client is a preview.
-2. Install and start a local model server (Ollama, LM Studio or vLLM) and make
-   sure the selected model is already available locally.
-3. Choose a model that is already installed locally. In a PowerShell window,
-   set a variable for the brain and start it:
+1. Install the official Freefall Windows preview from its releases page:
+   https://github.com/walidboulanouar/freefall/releases
+2. Install a local model server (Ollama, LM Studio or vLLM) and download a
+   model that supports both vision and tool use. The model is not bundled.
+3. Verify the Freefall CLI is on PATH:
 
    ```powershell
-   $provider = "ollama:YOUR_VISION_TOOL_MODEL"
-   freefall serve --host 127.0.0.1 --port 8765 --provider $provider --decider local
+   freefall --help
    ```
 
-   Replace the placeholder with the exact model ID that is installed locally and supports both vision and tool use in Freefall. If
-   Freefall's user config or `FREEFALL_OLLAMA_BASE_URL` points to a non-loopback
-   host, Mitra refuses to connect. Use Freefall's default user config path
-   (`~/.config/freefall/config.toml`); custom `--config` paths are not
-   supported by the Mitra adapter because it cannot verify their endpoint.
-4. In a separate PowerShell window, set the same provider for Mitra and start
-   the desktop assistant:
+4. In the PowerShell window used to launch Mitra, configure the local model
+   and explicitly accept whole-screen capture:
 
    ```powershell
-   $env:MITRA_FREEFALL_PROVIDER = "ollama:YOUR_VISION_TOOL_MODEL"
+   $env:MITRA_FREEFALL_PROVIDER = "ollama:YOUR_INSTALLED_VISION_TOOL_MODEL"
+   $env:MITRA_FREEFALL_ALLOW_WHOLE_SCREEN = "1"
    python desktop/main.py
    ```
 
-   Environment variables are per process tree, so set this variable in the
-   terminal where Mitra itself is launched.
+   Replace the placeholder with the exact model identifier already installed
+   locally. Freefall's CLI must be able to reach the corresponding local
+   endpoint. Mitra checks the default loopback endpoint or an explicitly
+   configured `FREEFALL_OLLAMA_BASE_URL`,
+   `FREEFALL_LMSTUDIO_BASE_URL`, or `FREEFALL_VLLM_BASE_URL`.
 
 ## Mitra commands
 
-- `computer help` — show usage.
-- `computer preview notepad.exe find the Save button` — dry-run, no input.
-- `computer guide notepad.exe point out the title bar` — guide mode, no input.
+- `computer help` — show usage and privacy requirements.
+- `computer preview notepad.exe find the Save button` — dry-run; posts no
+  keyboard or mouse input.
 - `computer run notepad.exe type a short note into the document` — explicit
-  background action in that app; Freefall may still request confirmation.
+  live execution; Freefall's own safety gate may ask for confirmation.
 
-The app argument must be the executable name (for example `notepad.exe`),
-not a window title or a path. The brain listens only on loopback port 8765.
-Each task is capped at 120 seconds (130-second process timeout).
+The app name is included as context in the task prompt; it is not an enforced
+capture boundary. Freefall may still ask for consent before sending screen
+frames to the selected provider. The adapter never auto-accepts that prompt.
 
 ## Limits
 
-- This adapter is Windows-only and requires Freefall's separate native client
-  and brain to be installed. It does not make Mitra's Android app control a PC.
-- The local model must support vision and tool use as required by Freefall.
-  Mitra cannot confirm the model's capabilities before a task is attempted.
-- The Freefall Windows client and its background automation remain preview
-  software. Real Windows desktop testing is still required.
-- No screen capture, task transcript or model output is persisted by Mitra.
+- The adapter is Windows-only. macOS/Linux support is not claimed.
+- Real Windows integration cannot be verified in GitHub's Linux CI runner;
+  testing on a Windows machine with the official preview and a local vision
+  model remains necessary.
+- Freefall's Windows preview may change CLI behavior. If its CLI differs from
+  the documented README commands, Mitra fails with the CLI error rather than
+  silently switching to another execution path.
+- No screen frames, task transcripts or model outputs are persisted by Mitra.
