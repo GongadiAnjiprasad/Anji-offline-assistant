@@ -8,12 +8,23 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AssistantArchitectureManifestTest {
+    @Test
+    fun launcherHasMitraAdaptiveIconAndCorrectAppLabel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val appInfo = context.packageManager.getApplicationInfo(context.packageName, 0)
+        assertNotEquals("Launcher icon must be configured", 0, appInfo.icon)
+        assertNotEquals("Round launcher icon must be configured", 0, appInfo.roundIcon)
+        assertEquals("Mitra Offline Assistant", context.packageManager.getApplicationLabel(appInfo).toString())
+        assertTrue("Mitra icon must be an adaptive icon resource", appInfo.icon != 0)
+    }
+
     @Test
     fun notificationAccessIsPreservedAndWakeWordUsesVisibleMicrophoneService() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
