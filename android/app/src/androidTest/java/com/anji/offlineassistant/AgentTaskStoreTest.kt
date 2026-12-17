@@ -80,4 +80,18 @@ class AgentTaskStoreTest {
         assertNull(AgentTaskPlanner.plan("reminder in 50000 minutes to test"))
         assertNull(AgentTaskPlanner.plan("reminder in 0 minutes to test"))
     }
+
+    @Test
+    fun plannerSupportsTenglishReminderPhrasesAndFixedTimeMath() {
+        val now = 1_800_000_000_000L
+        val minutes = AgentTaskPlanner.plan("gurthu chey 10 nimishallo call amma", now)
+        assertNotNull(minutes)
+        assertEquals("call amma", minutes!!.reminderText)
+        assertEquals(now + 10 * 60_000L, minutes.triggerAt)
+
+        val hours = AgentTaskPlanner.plan("gurthuchey 2 gantalo meeting ki vellali", now)
+        assertNotNull(hours)
+        assertEquals("meeting ki vellali", hours!!.reminderText)
+        assertEquals(now + 2 * 3_600_000L, hours.triggerAt)
+    }
 }

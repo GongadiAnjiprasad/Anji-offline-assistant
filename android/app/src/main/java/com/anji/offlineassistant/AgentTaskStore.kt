@@ -163,13 +163,15 @@ object AgentTaskPlanner {
     data class Plan(val title: String, val reminderText: String, val triggerAt: Long)
 
     fun plan(raw: String, now: Long = System.currentTimeMillis()): Plan? {
+        // Keep an explicit reminder verb as a safety boundary. Supports English and
+        // common Tenglish forms such as "gurthu chey 10 nimishallo call amma".
         val match = Regex(
-            """^(?:agent\s+)?(?:plan\s+)?(?:remind me|reminder)\s+in\s+(\d{1,5})\s+(minutes?|mins?|hours?|hrs?)\s+(?:to\s+)?(.+)$""",
+            """^(?:agent\s+)?(?:plan\s+)?(?:remind me|reminder|gurthu\s+chey|gurthuchey)\s+(?:in\s+)?(\d{1,5})\s+(minutes?|mins?|nimish(?:am|alu|allo|alaki)?|hours?|hrs?|gant(?:am|alu|alo|alaki)?)(?:\s+(?:to\s+)?)?(.+)$""",
             RegexOption.IGNORE_CASE
         ).find(raw.trim()) ?: return null
         val amount = match.groupValues[1].toLongOrNull() ?: return null
         val unit = match.groupValues[2].lowercase()
-        val isHours = unit.startsWith("h")
+        val isHours = unit.startsWith("h") || unit.startsWith("gant")
         val max = if (isHours) 720L else 43_200L
         if (amount !in 1..max) return null
         val text = match.groupValues[3].trim().take(240)
