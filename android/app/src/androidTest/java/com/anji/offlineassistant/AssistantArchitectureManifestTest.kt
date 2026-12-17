@@ -3,6 +3,7 @@ package com.anji.offlineassistant
 import android.content.ComponentName
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.telephony.TelephonyManager
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
@@ -46,6 +47,13 @@ class AssistantArchitectureManifestTest {
         assertTrue(requested.contains("android.permission.READ_PHONE_STATE"))
         assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE"))
         assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+    }
+
+    @Test
+    fun cellularCallStateClassificationPausesOnlyForRingingOrActiveCalls() {
+        assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_RINGING))
+        assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_OFFHOOK))
+        assertFalse(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_IDLE))
     }
 
     @Test
