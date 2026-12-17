@@ -37,7 +37,7 @@ internal class CallStateMonitor(
         val active = state == TelephonyManager.CALL_STATE_RINGING ||
             state == TelephonyManager.CALL_STATE_OFFHOOK
         callActive = active
-        onCallActiveChanged(active)
+        if (active) onCallActiveChanged(true)
     }
 
     override fun close() {
