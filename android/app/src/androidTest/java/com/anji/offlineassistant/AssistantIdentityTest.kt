@@ -31,5 +31,9 @@ class AssistantIdentityTest {
         assertTrue(prompt.contains("situation"))
         assertTrue(prompt.contains("canned"))
         assertTrue(prompt.contains("confirmation"))
+        assertTrue(prompt.contains("playful teasing"))
+        assertTrue(prompt.contains("distressed"))
+        assertTrue(prompt.contains("saved memories"))
+        assertTrue(prompt.contains("driving mode"))
     }
 }

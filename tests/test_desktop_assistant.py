@@ -26,3 +26,27 @@ def test_desktop_empty_and_help_are_safe(tmp_path):
     assistant = MitraAssistant(tmp_path / "memory.json")
     assert assistant.handle("  ").intent == "empty"
     assert assistant.handle("help").intent == "help"
+
+
+def test_desktop_conversation_uses_friendly_greeting(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    reply = assistant.handle("hello")
+    assert reply.intent == "friendly_greeting"
+    assert "Anji" in reply.response
+
+
+def test_desktop_conversation_responds_supportively_to_explicit_distress(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    reply = assistant.handle("I'm tired")
+    assert reply.intent == "supportive"
+    assert "take it easy" in reply.response
+
+
+def test_desktop_playful_teasing_is_explicit_and_respectful(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    playful = assistant.handle("tease me")
+    assert playful.intent == "playful"
+    assert "సరదా" in playful.response
+
+    serious = assistant.handle("I'm sad 😂")
+    assert serious.intent == "supportive"

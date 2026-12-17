@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 
 from .commands import CommandResult, handle_text
+from .conversation import conversational_reply
 from .memory import LocalMemory
 
 
@@ -51,5 +52,10 @@ class MitraAssistant:
 
         if result.intent == "help":
             return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, clear memories, or help.")
+
+        conversation = conversational_reply(value, self.user_name)
+        if conversation:
+            intent, response = conversation
+            return AssistantReply(intent, response)
 
         return AssistantReply(result.intent, result.response)
