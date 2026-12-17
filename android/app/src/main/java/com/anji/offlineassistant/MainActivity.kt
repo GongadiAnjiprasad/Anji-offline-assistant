@@ -1113,7 +1113,7 @@ No account is created, so account deletion is not applicable. This notice descri
             setPadding(dp(18), dp(24), dp(18), dp(14))
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(14)) }
-        header.addView(makeText("ANJI", 13f, Color.rgb(255, 196, 105), true))
+        header.addView(makeText("MITRA", 13f, Color.rgb(255, 196, 105), true))
         header.addView(makeText("Offline Assistant", 27f, Color.WHITE, true))
         header.addView(makeText("Your private conversations, remembered locally.", 13f, Color.rgb(167, 174, 190)))
         root.addView(header)
