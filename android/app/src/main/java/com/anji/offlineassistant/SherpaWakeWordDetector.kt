@@ -11,6 +11,23 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import java.io.File
 import kotlin.concurrent.thread
 
+internal object WakeWordKeywordSupport {
+    /** Reject a Hey Mitra tag whose token sequence cannot be resolved by this model tokenizer. */
+    fun containsValidHeyMitraKeyword(keywordsText: String, tokensText: String): Boolean {
+        val vocabulary = tokensText.lineSequence()
+            .mapNotNull { it.trim().split(Regex("\\s+")).firstOrNull()?.takeIf(String::isNotBlank) }
+            .toSet()
+        if (vocabulary.isEmpty()) return false
+        return keywordsText.lineSequence().any { line ->
+            val parts = line.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+            val tagIndex = parts.indexOfLast { it.startsWith("@") }
+            tagIndex > 0 &&
+                parts[tagIndex].equals("@HEY_MITRA", ignoreCase = true) &&
+                parts.take(tagIndex).all { it in vocabulary }
+        }
+    }
+}
+
 /**
  * Local wake-word detector used by the user-started hands-free foreground service.
  */
@@ -37,8 +54,10 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             // Sherpa returns the original @tag from the keyword file. Do not accept
             // a stock "hello" model that would silently never trigger Hey Mitra.
             return try {
-                File(modelDirectory, "keywords.txt").readText()
-                    .lineSequence().any { it.substringAfterLast('@', "").trim().equals("HEY_MITRA", true) }
+                WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                    File(modelDirectory, "keywords.txt").readText(),
+                    File(modelDirectory, "tokens.txt").readText()
+                )
             } catch (_: Exception) { false }
         }
 
