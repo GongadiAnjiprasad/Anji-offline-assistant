@@ -86,3 +86,17 @@ def test_tenglish_tired_and_playful_requests_are_recognized(tmp_path):
     assistant = MitraAssistant(tmp_path / "memory.json")
     assert assistant.handle("nenu alisipoya").intent == "supportive"
     assert assistant.handle("aatapattinchu").intent == "playful"
+
+
+def test_help_command_ends_previous_short_conversation_thread(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assert assistant.handle("tease me").intent == "playful"
+    assert assistant.handle("help").intent == "help"
+    assert assistant.handle("inka cheppu").intent != "playful"
+
+
+def test_memory_command_ends_previous_short_conversation_thread(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assert assistant.handle("tease me").intent == "playful"
+    assert assistant.handle("show memories").intent == "memory_empty"
+    assert assistant.handle("inka cheppu").intent != "playful"

@@ -31,6 +31,7 @@ class MitraAssistant:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
 
         if re.search(r"^(show|list|recall) memories$|^what do you remember\\??$|^gurthunna vishayalu$", value, re.I):
+            self._previous_conversation_intent = None
             items = self.memory.all()
             if not items:
                 return AssistantReply("memory_empty", "I don't have any saved notes on this PC yet.")
@@ -38,10 +39,15 @@ class MitraAssistant:
             return AssistantReply("memory_list", "Saved on this PC:\\n" + "\\n".join(f"• {note}" for note in notes))
 
         if re.search(r"^(forget|clear|delete) memories$|^memory clear$", value, re.I):
+            self._previous_conversation_intent = None
             self.memory.clear()
             return AssistantReply("memory_clear", "Local memories cleared from this PC.")
 
         result: CommandResult = handle_text(value)
+        if result.intent not in {"unknown", "conversation"}:
+            # A device/help/time/memory command is a separate turn, not a continuation
+            # of the previous playful or supportive exchange.
+            self._previous_conversation_intent = None
         if result.intent == "remember" and result.action and result.action.startswith("remember:"):
             note = result.action.partition(":")[2]
             self.memory.add(note)
