@@ -10,7 +10,7 @@ import re
 _DISTRESS = re.compile(
     r"\b(stressed|upset|sad|depressed|anxious|worried|tired|exhausted|frustrated|"
     r"bad day|not okay|not ok|need help)\b|"
-    r"(బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు|బాధగా ఉంది|నాకు టెన్షన్|నాకు బాధగా|ఆందోళనగా|badha ga|baadhaga|tension ga undi|naaku tension|baagoledu|kastanga undi|ibbandiga undi)",
+    r"(బాధగా|అలసిపోయా|టెన్షన్|కష్టంగా|బాగోలేదు|బాధగా ఉంది|నాకు టెన్షన్|నాకు బాధగా|ఆందోళనగా|badha ga|baadhaga|tension ga undi|naaku tension|baagoledu|kastanga undi|ibbandiga undi|alisipoya|alasipoya|chala tired)",
     re.I,
 )
 _TIRED = re.compile(r"\b(tired|exhausted)\b|అలసిపోయా|అలసిపోయాను|alisipoya|alasipoya|chala tired", re.I)
