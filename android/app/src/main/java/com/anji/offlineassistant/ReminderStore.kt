@@ -56,6 +56,14 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         }
         return out
     }
+    /** Keep a blocked/overdue reminder active and move its next delivery attempt forward. */
+    fun defer(id: Long, triggerAt: Long): Reminder? {
+        require(triggerAt > System.currentTimeMillis())
+        val values = ContentValues().apply { put("trigger_at", triggerAt) }
+        writableDatabase.update("reminders", values, "id=? AND enabled=1", arrayOf(id.toString()))
+        return active().firstOrNull { it.id == id }
+    }
+
     fun complete(id: Long) { writableDatabase.execSQL("UPDATE reminders SET enabled=0 WHERE id=?", arrayOf(id)) }
     fun delete(id: Long) { writableDatabase.delete("reminders", "id=?", arrayOf(id.toString())) }
 }
