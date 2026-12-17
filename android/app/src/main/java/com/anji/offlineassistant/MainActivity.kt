@@ -200,7 +200,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val runSpecificAgentTask = Regex("^agent run #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (runSpecificAgentTask != null) {
             val id = runSpecificAgentTask.groupValues[1].toLongOrNull() ?: -1L
-            val result = if (id > 0) AutomationAgent(this).run(id) else null
+            val result = (if (id > 0) AutomationAgent(this).run(id) else null)
                 ?: return "Task #$id is not queued for execution. Approve it first or inspect 'agent status #$id'."
             return if (result.state == AgentTaskStore.State.SUCCEEDED)
                 "Agent completed task #${result.id}: ${result.title}"
