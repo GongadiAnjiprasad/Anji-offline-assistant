@@ -104,7 +104,7 @@ class OllamaToolAgent:
         if name == "read_home_text_file":
             filename = str(arguments.get("filename", "")).strip()
             if (not filename or len(filename) > 180 or "/" in filename or "\\" in filename
-                    or Path(filename).name != filename):
+                    or any(char in filename for char in "*?[]") or Path(filename).name != filename):
                 return "Rejected: provide an exact filename, not a path."
             if Path(filename).suffix.casefold() not in {".txt", ".md", ".csv", ".json", ".xml", ".log"}:
                 return "Only TXT, MD, CSV, JSON, XML and LOG files can be read."
