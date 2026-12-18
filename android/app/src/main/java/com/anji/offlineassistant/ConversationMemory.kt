@@ -85,13 +85,13 @@ class ConversationMemory(
         val bytes = ByteBuffer.allocate(vector.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
             vector.forEach { putFloat(it) }
         }.array()
-        val values = ContentValues().apply {
-            put("message_id", messageId)
-            put("model_id", modelId)
-            put("dimensions", vector.size)
-            put("vector", bytes)
-        }
-        writableDatabase.insertWithOnConflict("semantic_embeddings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+        // The transcript may have been cleared while embedding inference was running.
+        // Insert only if the source message still exists, preventing orphaned private vectors.
+        writableDatabase.execSQL(
+            "INSERT OR REPLACE INTO semantic_embeddings(message_id, model_id, dimensions, vector) " +
+                "SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM messages WHERE id=?)",
+            arrayOf(messageId, modelId, vector.size, bytes, messageId)
+        )
     }
 
     /** Return transcript rows not yet indexed by the currently selected model. */
