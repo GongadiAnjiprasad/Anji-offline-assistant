@@ -424,9 +424,10 @@ class WakeWordForegroundService : Service() {
             detector = null
             try { commandRecorder?.stop() } catch (_: Exception) { }
             try { androidTts?.stop() } catch (_: Exception) { }
-            try { tts?.stop() } catch (_: Exception) { }
+            try { tts?.pause() } catch (_: Exception) { }
             updateNotification("Call active · Hey Mitra microphone listening paused")
         } else if (active && !stopped.get()) {
+            try { tts?.resume() } catch (_: Exception) { }
             updateNotification("Call ended · resuming Hey Mitra wake listening")
             restartWakeDetector()
         }
