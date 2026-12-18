@@ -52,6 +52,13 @@ internal object HandsFreeLocalCommands {
         }
 
         val inbox = context.getSharedPreferences("notification_inbox", Context.MODE_PRIVATE)
+        if (normalized == "notification reply status") {
+            val title = inbox.getString("latest_title", "").orEmpty()
+            val body = inbox.getString("latest_text", "").orEmpty()
+            return if (title.isBlank() && body.isBlank()) "No recent notification was captured."
+            else "A recent notification is available from $title."
+        }
+
         if (normalized in setOf("show notifications", "read notifications", "read notifications aloud", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు")) {
             val title = inbox.getString("latest_title", "").orEmpty()
             val body = if (inbox.getBoolean("hide_content", false)) "" else inbox.getString("latest_text", "").orEmpty()
