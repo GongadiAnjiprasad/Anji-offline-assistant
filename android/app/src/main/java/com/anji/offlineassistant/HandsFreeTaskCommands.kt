@@ -85,7 +85,7 @@ internal object HandsFreeTaskCommands {
             val result = (if (id != null) AutomationAgent(context).run(id) else AutomationAgent(context).runNext())
                 ?: return "No approved automation task is waiting to run."
             return if (result.state == AgentTaskStore.State.SUCCEEDED)
-                "Completed task #${result.id}: ${result.title}."
+                "Completed task #${result.id}: ${result.title}." + (result.resultMessage ?: "")
             else "Task #${result.id} failed: ${result.lastError ?: "unknown error"}."
         }
 

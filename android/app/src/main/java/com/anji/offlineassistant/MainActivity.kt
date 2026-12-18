@@ -224,14 +224,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val result = (if (id > 0) AutomationAgent(this).run(id) else null)
                 ?: return "Task #$id is not queued for execution. Approve it first or inspect 'agent status #$id'."
             return if (result.state == AgentTaskStore.State.SUCCEEDED)
-                "Agent completed task #${result.id}: ${result.title}"
+                "Agent completed task #${result.id}: ${result.title}" + (result.resultMessage?.let { " $it" } ?: "")
             else "Agent task #${result.id} failed: ${result.lastError ?: "unknown error"}"
         }
         if (normalized in setOf("agent run", "run agent task", "execute approved task")) {
             val result = AutomationAgent(this).runNext()
                 ?: return "No approved automation tasks are waiting to run."
             return if (result.state == AgentTaskStore.State.SUCCEEDED)
-                "Agent completed task #${result.id}: ${result.title}"
+                "Agent completed task #${result.id}: ${result.title}" + (result.resultMessage?.let { " $it" } ?: "")
             else "Agent task #${result.id} failed: ${result.lastError ?: "unknown error"}"
         }
 

@@ -35,6 +35,24 @@ class AgentTaskStoreTest {
     }
 
     @Test
+    fun successfulTaskCanPersistDeliveryNotice() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_notice_${System.nanoTime()}.db"
+        AgentTaskStore(context, dbName).use { store ->
+            val plan = AgentTaskPlanner.plan("remind me in 10 minutes to test notice")!!
+            val id = store.enqueue(plan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(plan))
+            assertTrue(store.approve(id))
+            assertNotNull(store.claim(id))
+            store.finish(id, success = true, resultMessage = "Reminder scheduled approximately.")
+            val saved = store.get(id)!!
+            assertEquals(AgentTaskStore.State.SUCCEEDED, saved.state)
+            assertEquals("Reminder scheduled approximately.", saved.resultMessage)
+            assertNull(saved.lastError)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun cancelOnlyAffectsWaitingOrQueuedTasks() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "agent_cancel_${System.nanoTime()}.db"
