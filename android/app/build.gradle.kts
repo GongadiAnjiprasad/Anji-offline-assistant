@@ -12,6 +12,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     buildFeatures { buildConfig = true }
+    packaging {
+        jniLibs {
+            // sherpa-onnx v2.0.1 and the Java ONNX Runtime API both ship this
+            // native library. Keep one copy; both dependencies are pinned to 1.28.2.
+            pickFirsts += "**/libonnxruntime.so"
+        }
+    }
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
@@ -46,7 +53,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Optional user-imported multilingual embedding model; inference is local only.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.2")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
