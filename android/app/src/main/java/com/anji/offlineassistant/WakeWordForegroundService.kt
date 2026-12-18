@@ -95,7 +95,7 @@ class WakeWordForegroundService : Service() {
         tts = SherpaOfflineTts()
         val ttsDirectory = File(filesDir, "speech-models/tts-vits")
         if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
-            try { tts?.initialize(ttsDirectory) } catch (_: Exception) { }
+            try { tts?.initialize(ttsDirectory, language) } catch (t: Exception) { updateNotification("Offline TTS unavailable: ${t.message ?: "model compatibility error"}") }
         }
         brain = LiteRtLocalBrain()
         val brainDirectory = File(filesDir, "local-brain")
