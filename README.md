@@ -9,7 +9,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Responses should be contextual and natural; fixed sample phrases are not a required response template.
 
 ## Android implementation
-- Local conversation history and lexical memory retrieval using SQLite.
+- Local conversation history and SQLite lexical retrieval; when a LiteRT-LM model is installed, Mitra also asks that local model for bounded Telugu/English/Tenglish memory-search variants. No cloud fallback or embedding/vector index is used.
 - Optional LiteRT-LM local language model import; inference has no cloud fallback.
 - Optional Sherpa-ONNX multilingual ASR import with Whisper language auto-detection for compatible multilingual models; a fixed language mode remains available for single-language model setups.
 - Optional Sherpa-ONNX VITS TTS import for local neural speech output.
@@ -21,7 +21,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 
 ## Windows / desktop
 - Local text-mode Mitra shell with persistent JSON memory and local mode preferences.
-- Supports saving, recalling and clearing local notes, help and local time.
+- Supports saving, recalling and clearing local notes, help, local time, and allowlisted Windows app launches (`settings`, `calculator`, `notepad`, `file explorer`, `task manager`). Arbitrary shell commands and paths are rejected.
 - Supports `mode normal`, `mode fast`, `mode focus`, `mode driving`, `mode learning`, and `mode silent`; the selection persists locally. Silent mode keeps text replies but suppresses voice output. Driving mode blocks live Freefall computer execution, and Focus mode avoids playful diversions.
 - Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
 
@@ -46,11 +46,11 @@ Model weights and model-card licences are separate from the runtime library lice
 - Telugu neural TTS requires a compatible Telugu VITS voice model; a generic VITS model does not imply Telugu support. The current VITS importer cannot reliably infer a model's spoken language from filenames alone, so users must verify the model card/license and test Telugu output before relying on it.
 - Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply. The imported KWS keyword token sequence is now checked against that model's `tokens.txt`, but this validates vocabulary consistency, not acoustic detection accuracy.
 - Cellular call pause/resume is implemented through Android telephony call state; third-party VoIP call detection is not guaranteed.
-- Local memory retrieval is lexical/keyword-based, not neural semantic retrieval.
-- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. It remains a bounded local action runner, not a general-purpose autonomous workflow engine; background monitoring and arbitrary multi-step workflows are not implemented.
+- Local memory uses lexical/synonym search. An installed LiteRT-LM can optionally expand a query into multilingual search variants, but there is no embedding/vector index or guarantee of true semantic recall; without a local model the original lexical search is used.
+- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. Ordered workflows of 2–10 individually supported steps can be planned together, atomically approved, and run in order; execution stops on failure and can resume after a successful prefix. It remains a bounded allowlisted runner, not a general-purpose autonomous agent or background monitor.
 - Reminder creation waits for Android 13+ notification permission before saving. Notification-denied reminders stop after three retries and remain visible as blocked; Android 12+ may deliver reminders approximately when exact-alarm access is unavailable. Recurring reminders support fixed intervals from one minute through 30 days and skip missed occurrences after downtime.
 - File management is read-only and limited to the folder explicitly selected by the user.
-- Windows desktop integration is not yet at Android feature parity.
+- Windows desktop integration is not at Android feature parity: Windows app launching is limited to a fixed allowlist, and Android-specific telephony, notification, reminder, SAF and full hands-free lifecycle features are not ported.
 - A CI-built APK is not proof of successful installation or real-device acceptance.
 
 ## Validation
