@@ -64,3 +64,11 @@ GitHub Actions runs Python tests, Android debug and unsigned release builds, and
 - Wake-word runtime failures use bounded exponential recovery (five attempts). If recovery is exhausted, the foreground session stops visibly and the user must start it again; the service does not spin indefinitely.
 
 - Recommended open Telugu VITS import candidate: [bolo-syspin-telugu-male](https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male). Its published files include `model.onnx` (114 MB) and `tokens.txt`; the model card identifies it as Sherpa-ONNX VITS, with MIT weights and CC-BY-4.0 SYSPIN training data. This repository does not bundle the weights. The Mitra runtime still needs to initialize and synthesize successfully on the target Android build before the candidate can be called validated.
+
+## First-launch guided setup
+
+- The first app launch opens a guided setup hub, and the **Setup & permissions** control reopens it later.
+- The hub groups hands-free setup (microphone, Android notification permission, phone-state permission, wake-word model and multilingual ASR model), optional notification-listener access, optional read-only folder selection through Android's Storage Access Framework, optional local AI model import, and optional offline TTS voice import.
+- Android still presents runtime permission prompts and special-access Settings screens separately; Mitra does not and cannot silently grant them. Users can skip optional features and continue using typed chat.
+- Mitra does not request broad all-files/storage access. File listing remains read-only and restricted to the folder the user explicitly selects.
+- Hands-free listening starts only after the user selects that setup action, grants the required permissions, imports compatible wake/ASR models, and the foreground service successfully starts. The service remains visible with Android's ongoing microphone notification.
