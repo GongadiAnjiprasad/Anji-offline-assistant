@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class ConversationMemory(
     context: Context,
     databaseName: String = "conversation_memory.db"
-) : SQLiteOpenHelper(context, databaseName, null, 2) {
+) : SQLiteOpenHelper(context, databaseName, null, 3) {
     data class Message(val id: Long, val role: String, val text: String, val createdAt: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -26,7 +26,7 @@ class ConversationMemory(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        if (oldVersion < 2) createSearchIndex(db, rebuild = true)
+        if (oldVersion < 3) createSearchIndex(db, rebuild = true)
     }
 
     fun add(role: String, text: String) {
@@ -84,15 +84,26 @@ class ConversationMemory(
     }
 
     private fun createSearchIndex(db: SQLiteDatabase, rebuild: Boolean = false) {
-        db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts4(body, content='messages', tokenize=unicode61)")
+        if (rebuild) {
+            db.execSQL("DROP TRIGGER IF EXISTS messages_ai")
+            db.execSQL("DROP TRIGGER IF EXISTS messages_ad")
+            db.execSQL("DROP TRIGGER IF EXISTS messages_au")
+            db.execSQL("DROP TABLE IF EXISTS messages_fts")
+        }
+        // Keep FTS4 self-contained. Android's SQLite FTS4 external-content delete
+        // protocol is inconsistent across platform builds; explicit row deletes
+        // keep clear/update operations reliable on supported Android versions.
+        db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts4(body, tokenize=unicode61)")
         db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN " +
             "INSERT INTO messages_fts(docid, body) VALUES (new.id, new.body); END")
         db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN " +
-            "INSERT INTO messages_fts(messages_fts, docid, body) VALUES ('delete', old.id, old.body); END")
+            "DELETE FROM messages_fts WHERE docid=old.id; END")
         db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN " +
-            "INSERT INTO messages_fts(messages_fts, docid, body) VALUES ('delete', old.id, old.body); " +
+            "DELETE FROM messages_fts WHERE docid=old.id; " +
             "INSERT INTO messages_fts(docid, body) VALUES (new.id, new.body); END")
-        if (rebuild) db.execSQL("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
+        if (rebuild) {
+            db.execSQL("INSERT INTO messages_fts(docid, body) SELECT id, body FROM messages")
+        }
     }
 
     private fun fetchMessages(sql: String, args: Array<String>): List<Message> {
