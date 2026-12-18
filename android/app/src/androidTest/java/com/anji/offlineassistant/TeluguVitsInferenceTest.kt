@@ -16,16 +16,28 @@ import org.junit.runner.RunWith
 class TeluguVitsInferenceTest {
     @Test
     fun sherpaRuntimeGeneratesTeluguAudioFromSyspinModel() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
         val externalFiles = context.getExternalFilesDir(null)
             ?: error("Android returned no external files directory for ${context.packageName}")
         val modelDirectory = File(externalFiles, "mitra-test-tts")
-        check(modelDirectory.isDirectory) {
-            "CI model directory missing: package=${context.packageName}, path=${modelDirectory.absolutePath}, parentExists=${externalFiles.exists()}, parentFiles=${externalFiles.list()?.toList()}"
+        check(modelDirectory.mkdirs() || modelDirectory.isDirectory) {
+            "Cannot create Telugu VITS test directory: ${modelDirectory.absolutePath}"
         }
+
+        // CI stages large test-only weights in /data/local/tmp. Copy them through
+        // UiAutomation so the test writes into the exact app-scoped path returned
+        // by targetContext, rather than relying on a guessed /sdcard/Android/data path.
+        val stagedDirectory = "/data/local/tmp/mitra-test-tts"
+        val shell = "cp '$stagedDirectory/model.onnx' '${File(modelDirectory, "model.onnx").absolutePath}' && " +
+            "cp '$stagedDirectory/tokens.txt' '${File(modelDirectory, "tokens.txt").absolutePath}'"
+        instrumentation.uiAutomation.executeShellCommand(shell).use { descriptor ->
+            descriptor.fileDescriptor.sync()
+        }
+
         val modelFile = File(modelDirectory, "model.onnx")
         check(modelFile.length() > 1_000_000L) {
-            "Telugu VITS ONNX model missing/truncated: package=${context.packageName}, path=${modelFile.absolutePath}, exists=${modelFile.exists()}, bytes=${modelFile.length()}, directoryFiles=${modelDirectory.list()?.toList()}"
+            "Telugu VITS ONNX model missing/truncated after app-scoped staging: package=${context.packageName}, path=${modelFile.absolutePath}, exists=${modelFile.exists()}, bytes=${modelFile.length()}, directoryFiles=${modelDirectory.list()?.toList()}"
         }
         check(File(modelDirectory, "tokens.txt").length() > 0L) {
             "Telugu VITS tokens.txt is missing: ${File(modelDirectory, "tokens.txt").absolutePath}"
