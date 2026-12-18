@@ -7,6 +7,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
+import java.io.FileInputStream
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,15 +26,15 @@ class TeluguVitsInferenceTest {
             "Cannot create Telugu VITS test directory: ${modelDirectory.absolutePath}"
         }
 
-        // CI stages large test-only weights in /data/local/tmp. Copy them through
-        // UiAutomation so the test writes into the exact app-scoped path returned
-        // by targetContext, rather than relying on a guessed /sdcard/Android/data path.
+        // Copy the large CI-only weights through the instrumentation shell into
+        // the exact app-scoped directory returned by targetContext.
         val stagedDirectory = "/data/local/tmp/mitra-test-tts"
         val shell = "cp '$stagedDirectory/model.onnx' '${File(modelDirectory, "model.onnx").absolutePath}' && " +
-            "cp '$stagedDirectory/tokens.txt' '${File(modelDirectory, "tokens.txt").absolutePath}'"
-        instrumentation.uiAutomation.executeShellCommand(shell).use { descriptor ->
-            descriptor.fileDescriptor.sync()
+            "cp '$stagedDirectory/tokens.txt' '${File(modelDirectory, "tokens.txt").absolutePath}' 2>&1"
+        val shellOutput = instrumentation.uiAutomation.executeShellCommand(shell).use { descriptor ->
+            FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
         }
+        check(shellOutput.isBlank()) { "Could not stage Telugu VITS model into app files: $shellOutput" }
 
         val modelFile = File(modelDirectory, "model.onnx")
         check(modelFile.length() > 1_000_000L) {
