@@ -213,7 +213,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     /** Read a small text file by exact name inside the SAF folder the user selected. */
     private fun readSelectedTextFile(requestedName: String): String {
         val name = requestedName.trim()
-        if (name.isBlank() || name.length > 180 || name.contains('/') || name.contains('\\\\')) {
+        if (name.isBlank() || name.length > 180 || name.contains('/') || name.contains('\\')) {
             return "Rejected: provide an exact filename, not a path."
         }
         val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
