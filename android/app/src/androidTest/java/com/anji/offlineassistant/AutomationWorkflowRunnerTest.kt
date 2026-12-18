@@ -20,7 +20,7 @@ class AutomationWorkflowRunnerTest {
             loadTask = { id -> task(id, if (id == 1L) AgentTaskStore.State.QUEUED else AgentTaskStore.State.WAITING_APPROVAL) },
             execute = { calls++; task(it, AgentTaskStore.State.SUCCEEDED) }
         )
-        assertTrue(result.error!!.contains("approve every step"))
+        assertTrue(result.error!!.contains("approve or recover every remaining step"))
         assertEquals(0, calls)
     }
 
