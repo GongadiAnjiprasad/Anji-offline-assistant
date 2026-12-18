@@ -15,8 +15,6 @@ class ReminderReceiver : BroadcastReceiver() {
         val id = intent.getLongExtra("reminder_id", -1L)
         if (id < 0) return
 
-        // PendingIntent alarms can outlive a deleted/completed reminder. Never trust
-        // their copied text or deliver them before the persisted trigger time.
         val reminder = ReminderStore(context).use { store ->
             store.active().firstOrNull { it.id == id }
         } ?: return
@@ -24,25 +22,24 @@ class ReminderReceiver : BroadcastReceiver() {
             ReminderScheduler.schedule(context, reminder)
             return
         }
-        val text = reminder.text
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= 26) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "Reminders", NotificationManager.IMPORTANCE_HIGH))
             if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) {
-                defer(context, id, text)
+                defer(context, id)
                 return
             }
         }
         val notifications = NotificationManagerCompat.from(context)
         if (!notifications.areNotificationsEnabled()) {
-            defer(context, id, text)
+            defer(context, id)
             return
         }
         val notification = NotificationCompat.Builder(context, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Hello reminder")
-            .setContentText(text)
+            .setContentTitle("Mitra reminder")
+            .setContentText(reminder.text)
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .build()
@@ -50,11 +47,11 @@ class ReminderReceiver : BroadcastReceiver() {
             notifications.notify(id.toInt(), notification)
             ReminderStore(context).use { it.complete(id) }
         } catch (_: SecurityException) {
-            defer(context, id, text)
+            defer(context, id)
         }
     }
 
-    private fun defer(context: Context, id: Long, text: String) {
+    private fun defer(context: Context, id: Long) {
         ReminderStore(context).use { store ->
             store.defer(id, System.currentTimeMillis() + RETRY_DELAY_MS)?.let {
                 ReminderScheduler.schedule(context, it)

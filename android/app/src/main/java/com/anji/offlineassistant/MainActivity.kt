@@ -329,8 +329,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (normalized in setOf("show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు", "reminders chupinchu", "reminders choopinchu")) {
             return ReminderStore(this).use { store ->
                 val items = store.active()
-                if (items.isEmpty()) if (isTelugu()) "ప్రస్తుతం reminders ఏవీ లేవు." else "You have no active reminders."
-                else items.joinToString("\n") { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
+                val blocked = store.blocked()
+                if (items.isEmpty() && blocked.isEmpty()) {
+                    if (isTelugu()) "ప్రస్తుతం reminders ఏవీ లేవు." else "You have no active reminders."
+                } else {
+                    val pendingLines = items.map { " #${it.id} · ${it.text} · ${java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.triggerAt))}" }
+                    val blockedLines = blocked.map { " #${it.id} · ${it.text} · notifications disabled; delivery stopped after ${it.deliveryAttempts} retries." }
+                    (pendingLines + blockedLines).joinToString("\n")
+                }
             }
         }
 

@@ -11,7 +11,7 @@ class ReminderBootReceiver : BroadcastReceiver() {
         ReminderStore(context).use { store ->
             store.active().forEach { reminder ->
                 val scheduled = if (reminder.triggerAt > System.currentTimeMillis()) reminder
-                else store.defer(reminder.id, System.currentTimeMillis() + ReminderReceiver.RETRY_DELAY_MS)
+                else store.postpone(reminder.id, System.currentTimeMillis() + ReminderReceiver.RETRY_DELAY_MS)
                     ?: return@forEach
                 ReminderScheduler.schedule(context, scheduled)
             }
@@ -19,7 +19,6 @@ class ReminderBootReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        /** Rebuild AlarmManager state after reboot or app replacement/update. */
         fun isRestoreAction(action: String?): Boolean =
             action == Intent.ACTION_BOOT_COMPLETED ||
                 action == Intent.ACTION_MY_PACKAGE_REPLACED

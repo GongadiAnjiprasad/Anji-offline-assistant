@@ -5,25 +5,43 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-/** Local-only persistent reminder records. */
-class ReminderStore(context: Context, databaseName: String = "reminders.db") : SQLiteOpenHelper(context, databaseName, null, 2) {
-    data class Reminder(val id: Long, val text: String, val triggerAt: Long, val enabled: Boolean)
+/** Local-only persistent reminder records with bounded notification-delivery retries. */
+class ReminderStore(context: Context, databaseName: String = "reminders.db") : SQLiteOpenHelper(context, databaseName, null, 3) {
+    data class Reminder(
+        val id: Long,
+        val text: String,
+        val triggerAt: Long,
+        val enabled: Boolean,
+        val deliveryAttempts: Int = 0,
+        val deliveryState: String = STATE_PENDING
+    )
+
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, trigger_at INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, source_task_id INTEGER)")
+        db.execSQL("CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, trigger_at INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, source_task_id INTEGER, delivery_attempts INTEGER NOT NULL DEFAULT 0, delivery_state TEXT NOT NULL DEFAULT 'pending')")
         db.execSQL("CREATE UNIQUE INDEX reminders_source_task ON reminders(source_task_id) WHERE source_task_id IS NOT NULL")
         db.execSQL("CREATE INDEX reminders_trigger ON reminders(enabled, trigger_at)")
     }
+
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 2) {
             db.execSQL("ALTER TABLE reminders ADD COLUMN source_task_id INTEGER")
             db.execSQL("CREATE UNIQUE INDEX reminders_source_task ON reminders(source_task_id) WHERE source_task_id IS NOT NULL")
         }
+        if (oldVersion < 3) {
+            db.execSQL("ALTER TABLE reminders ADD COLUMN delivery_attempts INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE reminders ADD COLUMN delivery_state TEXT NOT NULL DEFAULT 'pending'")
+        }
     }
+
     fun add(text: String, triggerAt: Long): Long {
         require(text.isNotBlank() && triggerAt > System.currentTimeMillis())
-        val values = ContentValues().apply { put("text", text.trim()); put("trigger_at", triggerAt); put("enabled", 1) }
+        val values = ContentValues().apply {
+            put("text", text.trim()); put("trigger_at", triggerAt); put("enabled", 1)
+            put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
+        }
         return writableDatabase.insertOrThrow("reminders", null, values)
     }
+
     /** Idempotent creation prevents duplicate reminders when an interrupted agent task is retried. */
     fun addForAgent(text: String, triggerAt: Long, taskId: Long): Long {
         require(text.isNotBlank() && triggerAt > System.currentTimeMillis() && taskId > 0)
@@ -40,6 +58,7 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
             val values = ContentValues().apply {
                 put("text", text.trim()); put("trigger_at", triggerAt)
                 put("enabled", 1); put("source_task_id", taskId)
+                put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
             }
             val id = db.insertOrThrow("reminders", null, values)
             db.setTransactionSuccessful()
@@ -49,21 +68,75 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         }
     }
 
-    fun active(): List<Reminder> {
+    fun active(): List<Reminder> = readReminders("enabled=1", null)
+
+    /** Reminders stopped after repeated notification denial remain visible as blocked records. */
+    fun blocked(): List<Reminder> = readReminders("delivery_state='blocked'", null)
+
+    private fun readReminders(selection: String, args: Array<String>?): List<Reminder> {
         val out = mutableListOf<Reminder>()
-        readableDatabase.rawQuery("SELECT id,text,trigger_at,enabled FROM reminders WHERE enabled=1 ORDER BY trigger_at", null).use { c ->
-            while (c.moveToNext()) out += Reminder(c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1)
+        readableDatabase.rawQuery(
+            "SELECT id,text,trigger_at,enabled,delivery_attempts,delivery_state FROM reminders WHERE $selection ORDER BY trigger_at",
+            args
+        ).use { c ->
+            while (c.moveToNext()) out += Reminder(
+                c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4), c.getString(5)
+            )
         }
         return out
     }
-    /** Keep a blocked/overdue reminder active and move its next delivery attempt forward. */
-    fun defer(id: Long, triggerAt: Long): Reminder? {
+
+    /** Move an overdue alarm without counting it as a notification-delivery failure. */
+    fun postpone(id: Long, triggerAt: Long): Reminder? {
         require(triggerAt > System.currentTimeMillis())
-        val values = ContentValues().apply { put("trigger_at", triggerAt) }
-        writableDatabase.update("reminders", values, "id=? AND enabled=1", arrayOf(id.toString()))
+        writableDatabase.update(
+            "reminders", ContentValues().apply { put("trigger_at", triggerAt) },
+            "id=? AND enabled=1", arrayOf(id.toString())
+        )
         return active().firstOrNull { it.id == id }
     }
 
-    fun complete(id: Long) { writableDatabase.execSQL("UPDATE reminders SET enabled=0 WHERE id=?", arrayOf(id)) }
+    /** Returns null after the retry budget is exhausted and marks the record visibly blocked. */
+    fun defer(id: Long, triggerAt: Long): Reminder? {
+        require(triggerAt > System.currentTimeMillis())
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val attempts = db.rawQuery(
+                "SELECT delivery_attempts FROM reminders WHERE id=? AND enabled=1",
+                arrayOf(id.toString())
+            ).use { c -> if (c.moveToFirst()) c.getInt(0) else return null }
+            if (attempts >= MAX_DELIVERY_RETRIES) {
+                val values = ContentValues().apply {
+                    put("enabled", 0); put("delivery_state", STATE_BLOCKED)
+                }
+                db.update("reminders", values, "id=? AND enabled=1", arrayOf(id.toString()))
+                db.setTransactionSuccessful()
+                return null
+            }
+            val values = ContentValues().apply {
+                put("trigger_at", triggerAt)
+                put("delivery_attempts", attempts + 1)
+            }
+            db.update("reminders", values, "id=? AND enabled=1", arrayOf(id.toString()))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        return active().firstOrNull { it.id == id }
+    }
+
+    fun complete(id: Long) {
+        val values = ContentValues().apply { put("enabled", 0); put("delivery_state", STATE_DELIVERED) }
+        writableDatabase.update("reminders", values, "id=?", arrayOf(id.toString()))
+    }
+
     fun delete(id: Long) { writableDatabase.delete("reminders", "id=?", arrayOf(id.toString())) }
+
+    companion object {
+        const val MAX_DELIVERY_RETRIES = 3
+        const val STATE_PENDING = "pending"
+        const val STATE_BLOCKED = "blocked"
+        const val STATE_DELIVERED = "delivered"
+    }
 }
