@@ -241,7 +241,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         var total = 0
                         while (true) {
                             val count = stream.read(buffer, 0, minOf(buffer.size, 64 * 1024 + 1 - total))
-                            if (count < 0) break
+                            if (count <= 0) break
                             total += count
                             if (total > 64 * 1024) return@use "File is larger than the 64 KB local-agent read limit."
                             output.write(buffer, 0, count)
