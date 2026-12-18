@@ -11,11 +11,11 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { buildConfig = true }
     packaging {
         jniLibs {
-            // Both sherpa-onnx and ONNX Runtime package this JNI library.
-            // Select one copy explicitly for each supported Android ABI.
+            // The Microsoft Java API must load its matching ONNX Runtime native library.
+            // Keep the official runtime first when Sherpa also contributes a library with
+            // the same soname; Sherpa links dynamically against this packaged runtime.
             pickFirsts += setOf(
                 "lib/arm64-v8a/libonnxruntime.so",
                 "lib/armeabi-v7a/libonnxruntime.so",
@@ -56,9 +56,10 @@ dependencies {
     // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Optional user-imported multilingual embedding model; inference is local only.
+    // Declare before Sherpa so packaging pickFirst keeps the official matching JNI runtime.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")
     androidTestImplementation("androidx.test:runner:1.6.2")
