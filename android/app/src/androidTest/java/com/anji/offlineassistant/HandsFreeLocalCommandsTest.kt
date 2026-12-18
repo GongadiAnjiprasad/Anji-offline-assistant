@@ -55,6 +55,35 @@ class HandsFreeLocalCommandsTest {
     }
 
     @Test
+    fun removingOrUpdatingNotificationClearsOnlyItsReplyAction() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun target(key: String, request: Int) = NotificationReplyBridge.Target(
+            notificationKey = key,
+            packageName = "com.example.messaging",
+            title = key,
+            pendingIntent = android.app.PendingIntent.getBroadcast(
+                context, request, android.content.Intent(context, ReminderReceiver::class.java),
+                android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+            ),
+            remoteInputs = arrayOf(android.app.RemoteInput.Builder("reply").build())
+        )
+        val first = target("first", 99124)
+        val second = target("second", 99125)
+        try {
+            NotificationReplyBridge.update(first)
+            NotificationReplyBridge.update(second)
+            NotificationReplyBridge.clear("first")
+            assertEquals("second", NotificationReplyBridge.target?.notificationKey)
+            NotificationReplyBridge.clear("second")
+            assertEquals(null, NotificationReplyBridge.target)
+        } finally {
+            NotificationReplyBridge.clearAll()
+            first.pendingIntent.cancel()
+            second.pendingIntent.cancel()
+        }
+    }
+
+    @Test
     fun notificationPrivacyPreventsHandsFreeReadoutOfMessageBodies() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val inbox = context.getSharedPreferences("notification_inbox", 0)

@@ -36,6 +36,10 @@ class NotificationInboxService : NotificationListenerService() {
                     remoteInputs = remoteInputs
                 )
             )
+        } else {
+            // A notification update can remove its inline-reply action while retaining
+            // the same key. Do not leave an expired/stale action available to Mitra.
+            NotificationReplyBridge.clear(item.key)
         }
         if (!prefs.getBoolean("capture_enabled", false)) return
         val extras = item.notification.extras
