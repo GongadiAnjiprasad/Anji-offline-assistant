@@ -1,6 +1,11 @@
 package com.anji.offlineassistant
 
+import android.Manifest
+import android.app.NotificationManager
 import android.content.ContentValues
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationManagerCompat
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
@@ -9,7 +14,7 @@ import java.util.Locale
 
 /** Persistent, local-only task queue. Every task starts behind an approval gate. */
 class AgentTaskStore(context: Context, databaseName: String = "automation_agent.db") :
-    SQLiteOpenHelper(context, databaseName, null, 1) {
+    SQLiteOpenHelper(context, databaseName, null, 2) {
 
     enum class State { WAITING_APPROVAL, QUEUED, RUNNING, SUCCEEDED, FAILED, CANCELLED }
 
@@ -21,6 +26,7 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         val state: State,
         val attempts: Int,
         val lastError: String?,
+        val resultMessage: String?,
         val createdAt: Long,
         val updatedAt: Long
     )
@@ -30,12 +36,14 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
             "CREATE TABLE agent_tasks (" +
                 "id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, action TEXT NOT NULL, " +
                 "payload TEXT NOT NULL, state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, " +
-                "last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
+                "last_error TEXT, result_message TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)"
         )
         db.execSQL("CREATE INDEX agent_tasks_state_created ON agent_tasks(state, created_at)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE agent_tasks ADD COLUMN result_message TEXT")
+    }
 
     fun enqueue(title: String, action: String, payload: String): Long {
         require(title.isNotBlank() && title.length <= 240)
@@ -114,16 +122,18 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         val values = ContentValues().apply {
             put("state", State.QUEUED.name)
             putNull("last_error")
+            putNull("result_message")
             put("updated_at", System.currentTimeMillis())
         }
         return writableDatabase.update("agent_tasks", values, "id=? AND state=? AND attempts<?",
             arrayOf(id.toString(), State.FAILED.name, MAX_ATTEMPTS.toString())) == 1
     }
 
-    fun finish(id: Long, success: Boolean, error: String? = null) {
+    fun finish(id: Long, success: Boolean, error: String? = null, resultMessage: String? = null) {
         val values = ContentValues().apply {
             put("state", if (success) State.SUCCEEDED.name else State.FAILED.name)
             put("last_error", error?.take(500))
+            put("result_message", resultMessage?.take(500))
             put("updated_at", System.currentTimeMillis())
         }
         writableDatabase.update("agent_tasks", values, "id=? AND state=?",
@@ -162,6 +172,7 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         state = State.valueOf(c.getString(c.getColumnIndexOrThrow("state"))),
         attempts = c.getInt(c.getColumnIndexOrThrow("attempts")),
         lastError = c.getString(c.getColumnIndexOrThrow("last_error")),
+        resultMessage = c.getString(c.getColumnIndexOrThrow("result_message")),
         createdAt = c.getLong(c.getColumnIndexOrThrow("created_at")),
         updatedAt = c.getLong(c.getColumnIndexOrThrow("updated_at"))
     )
@@ -268,16 +279,32 @@ class AutomationAgent(private val context: Context) {
             val task = claim(tasks) ?: return null
             try {
                 val payload = JSONObject(task.payload)
+                var resultMessage: String? = null
                 when (task.action) {
                     AgentTaskStore.ACTION_CREATE_REMINDER -> {
                         val text = payload.getString("text").trim()
                         val triggerAt = payload.getLong("triggerAt")
                         require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
                         require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
+                        if (Build.VERSION.SDK_INT >= 33 &&
+                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            throw IllegalStateException("Notification permission is not granted. Enable Mitra notifications and retry; no reminder was created.")
+                        }
+                        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                        if (!NotificationManagerCompat.from(context).areNotificationsEnabled() ||
+                            (Build.VERSION.SDK_INT >= 26 &&
+                                notificationManager.getNotificationChannel(ReminderReceiver.CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE)) {
+                            throw IllegalStateException("Mitra notifications are disabled. Enable them in Android Settings and retry; no reminder was created.")
+                        }
                         ReminderStore(context).use { reminders ->
                             val id = reminders.addForAgent(text, triggerAt, task.id)
                             val reminder = reminders.active().first { it.id == id }
-                            ReminderScheduler.schedule(context, reminder)
+                            val precision = ReminderScheduler.schedule(context, reminder)
+                            resultMessage = if (precision == ReminderScheduler.Precision.APPROXIMATE) {
+                                "Reminder saved, but Android may deliver it late because exact-alarm access is unavailable."
+                            } else {
+                                "Reminder saved with exact-alarm scheduling."
+                            }
                         }
                     }
                     AgentTaskStore.ACTION_OPEN_APP -> {
@@ -307,7 +334,7 @@ class AutomationAgent(private val context: Context) {
                     }
                     else -> throw IllegalArgumentException("Action is not allow-listed.")
                 }
-                tasks.finish(task.id, success = true)
+                tasks.finish(task.id, success = true, resultMessage = resultMessage)
                 return tasks.get(task.id)
             } catch (t: Throwable) {
                 tasks.finish(task.id, success = false, error = t.message ?: t.javaClass.simpleName)
