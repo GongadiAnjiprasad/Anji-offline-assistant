@@ -307,7 +307,7 @@ object AgentTaskPlanner {
             .filter { it.isNotEmpty() }
         if (steps.size !in 2..10) return null
         val plans = mutableListOf<Plan>()
-        for (step in steps) plans += plan(step, now) ?: return null
+        for (step in steps) plans += plan(TenglishCommandNormalizer.normalize(step), now) ?: return null
         return plans
     }
 
