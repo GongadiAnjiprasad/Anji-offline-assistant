@@ -1,5 +1,6 @@
 package com.anji.offlineassistant
 
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /** A tool exposed to the on-device reasoning loop. Mutating tools must require approval. */
@@ -58,6 +59,8 @@ class LocalAgentLoop(
             }
             val result = try {
                 tool.execute(args).take(2000)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Throwable) {
                 "Tool failed safely: ${error.message ?: error.javaClass.simpleName}"
             }
