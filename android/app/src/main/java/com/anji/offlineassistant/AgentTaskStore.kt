@@ -61,7 +61,50 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
         return writableDatabase.insertOrThrow("agent_tasks", null, values)
     }
 
+    /** Queue a complete workflow atomically; no partial sequence is left on failure. */
+    fun enqueueSequence(plans: List<AgentTaskPlanner.Plan>): List<Long> {
+        require(plans.size in 2..10) { "A workflow must contain 2 to 10 tasks." }
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val ids = plans.map { plan ->
+                enqueue(plan.title, plan.action, AgentTaskPlanner.encode(plan))
+            }
+            db.setTransactionSuccessful()
+            return ids
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     fun approve(id: Long): Boolean = transition(id, State.WAITING_APPROVAL, State.QUEUED)
+
+    /** Approve all workflow steps together, or approve none of them. */
+    fun approveSequence(ids: List<Long>): Boolean {
+        if (ids.size !in 2..10 || ids.any { it <= 0L } || ids.distinct().size != ids.size) return false
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            val tasks = ids.map { id ->
+                queryOne(db, "SELECT * FROM agent_tasks WHERE id=?", arrayOf(id.toString()))
+                    ?: return false
+            }
+            if (tasks.any { it.state != State.WAITING_APPROVAL }) return false
+            val now = System.currentTimeMillis()
+            for (id in ids) {
+                val values = ContentValues().apply {
+                    put("state", State.QUEUED.name)
+                    put("updated_at", now)
+                }
+                if (db.update("agent_tasks", values, "id=? AND state=?",
+                        arrayOf(id.toString(), State.WAITING_APPROVAL.name)) != 1) return false
+            }
+            db.setTransactionSuccessful()
+            return true
+        } finally {
+            db.endTransaction()
+        }
+    }
 
     fun cancel(id: Long): Boolean {
         val values = ContentValues().apply {
