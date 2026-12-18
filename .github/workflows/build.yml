@@ -64,6 +64,7 @@ jobs:
             curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true" --output "$MODEL_DIR/model.onnx"
             curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true" --output "$MODEL_DIR/tokens.txt"
             test "$(stat -c%s "$MODEL_DIR/model.onnx")" -gt 1000000
+            adb shell mkdir -p /data/local/tmp/mitra-test-tts
             adb push "$MODEL_DIR/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx
             adb push "$MODEL_DIR/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
             gradle -p android --no-daemon connectedDebugAndroidTest
