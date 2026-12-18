@@ -235,7 +235,8 @@ class WakeWordForegroundService : Service() {
             }
             while (active && !stopped.get() && !callActive && total < rate * 15) {
                 val count = recorder.read(buffer, 0, buffer.size)
-                if (count <= 0) continue
+                AudioRecordReadPolicy.requireValidCount(count)
+                if (count == 0) continue
                 var energy = 0.0
                 for (i in 0 until count) {
                     val sample = buffer[i] / 32768.0f
