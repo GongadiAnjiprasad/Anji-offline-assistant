@@ -10,7 +10,8 @@ class ReminderBootReceiver : BroadcastReceiver() {
         if (!isRestoreAction(intent.action)) return
         ReminderStore(context).use { store ->
             store.active().forEach { reminder ->
-                val scheduled = if (reminder.triggerAt > System.currentTimeMillis()) reminder
+                val recalculateWallClock = isClockChangeAction(intent.action) && reminder.wallClockMinute != null
+                val scheduled = if (reminder.triggerAt > System.currentTimeMillis() && !recalculateWallClock) reminder
                 else store.postpone(reminder.id, System.currentTimeMillis() + ReminderReceiver.RETRY_DELAY_MS)
                     ?: return@forEach
                 ReminderScheduler.schedule(context, scheduled)
@@ -19,6 +20,9 @@ class ReminderBootReceiver : BroadcastReceiver() {
     }
 
     companion object {
+        fun isClockChangeAction(action: String?): Boolean =
+            action == Intent.ACTION_TIME_CHANGED || action == Intent.ACTION_TIMEZONE_CHANGED
+
         fun isRestoreAction(action: String?): Boolean =
             action == Intent.ACTION_BOOT_COMPLETED ||
                 action == Intent.ACTION_MY_PACKAGE_REPLACED ||
