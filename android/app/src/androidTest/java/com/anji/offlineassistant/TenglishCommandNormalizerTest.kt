@@ -64,3 +64,4 @@ class TenglishCommandNormalizerTest {
         assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))
     }
 }
+

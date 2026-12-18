@@ -52,6 +52,8 @@ class WakeWordForegroundService : Service() {
     private var language = "en-IN"
     @Volatile private var assistantMode = AssistantMode.NORMAL
     @Volatile private var previousConversationIntent: String? = null
+    @Volatile private var pendingNotificationReply: String? = null
+    @Volatile private var pendingNotificationTarget: NotificationReplyBridge.Target? = null
     private var worker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -236,6 +238,41 @@ class WakeWordForegroundService : Service() {
             getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
             previousConversationIntent = null
             return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
+        }
+        val replyRequest = Regex("^(?:reply notification with|reply to notification)\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (replyRequest != null) {
+            val message = replyRequest.groupValues[1].trim().take(500)
+            val target = NotificationReplyBridge.target
+                ?: return if (language.startsWith("te")) "ఇటీవల reply చేయగల notification లేదు." else "No active notification with an inline-reply action is available."
+            if (message.isBlank()) return "The reply message is empty."
+            pendingNotificationTarget = target
+            pendingNotificationReply = message
+            return "Reply preview: $message. Nothing has been sent. Say 'confirm send reply' to send it, or 'cancel reply' to discard it."
+        }
+        if (normalized in setOf("confirm send reply", "confirm reply", "reply confirm chey")) {
+            val target = pendingNotificationTarget
+                ?: return "There is no pending reply to send."
+            val message = pendingNotificationReply
+                ?: return "There is no pending reply to send."
+            pendingNotificationTarget = null
+            pendingNotificationReply = null
+            return try {
+                val fillIn = Intent()
+                val results = android.os.Bundle().apply {
+                    putCharSequence(target.remoteInputs.first().resultKey, message)
+                }
+                android.app.RemoteInput.addResultsToIntent(target.remoteInputs, fillIn, results)
+                target.pendingIntent.send(this, 0, fillIn)
+                "Reply sent to ${target.packageName}."
+            } catch (_: Exception) {
+                "Reply could not be sent. The notification may have expired."
+            }
+        }
+        if (normalized in setOf("cancel reply", "discard reply", "reply cancel chey")) {
+            val hadPending = pendingNotificationReply != null
+            pendingNotificationReply = null
+            pendingNotificationTarget = null
+            return if (hadPending) "Discarded the pending reply. Nothing was sent." else "There is no pending reply to cancel."
         }
         if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత")) {
             previousConversationIntent = null
