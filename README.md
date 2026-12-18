@@ -20,8 +20,9 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Local reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
 
 ## Windows / desktop
-- Local text-mode Mitra shell with persistent JSON memory.
+- Local text-mode Mitra shell with persistent JSON memory and local mode preferences.
 - Supports saving, recalling and clearing local notes, help and local time.
+- Supports `mode normal`, `mode fast`, `mode focus`, `mode driving`, `mode learning`, and `mode silent`; the selection persists locally. Silent mode keeps text replies but suppresses voice output. Driving mode blocks live Freefall computer execution, and Focus mode avoids playful diversions.
 - Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
 
 

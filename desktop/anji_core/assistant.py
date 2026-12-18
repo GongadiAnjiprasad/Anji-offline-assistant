@@ -147,7 +147,7 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, computer help, or help.")
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, or help.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
