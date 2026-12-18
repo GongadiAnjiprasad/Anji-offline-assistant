@@ -82,7 +82,7 @@ internal object HandsFreeTaskCommands {
         val run = Regex("^agent run(?: #?(\\d+))?$").find(normalized)
         if (run != null || normalized in setOf("run agent task", "execute approved task")) {
             val id = run?.groupValues?.getOrNull(1)?.toLongOrNull()
-            val result = if (id != null) AutomationAgent(context).run(id) else AutomationAgent(context).runNext()
+            val result = (if (id != null) AutomationAgent(context).run(id) else AutomationAgent(context).runNext())
                 ?: return "No approved automation task is waiting to run."
             return if (result.state == AgentTaskStore.State.SUCCEEDED)
                 "Completed task #${result.id}: ${result.title}."
