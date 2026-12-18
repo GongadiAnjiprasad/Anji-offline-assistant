@@ -113,6 +113,7 @@ def test_windows_agent_reads_only_bounded_exact_text_files_under_home(tmp_path):
     with patch("anji_core.agent.Path.home", return_value=tmp_path):
         assert agent._call_tool("read_home_text_file", {"filename": "plan.md"}) == "offline plan"
         assert "not a path" in agent._call_tool("read_home_text_file", {"filename": "../outside.txt"})
+        assert "not a path" in agent._call_tool("read_home_text_file", {"filename": "*.txt"})
         assert "Only TXT" in agent._call_tool("read_home_text_file", {"filename": "video.mp4"})
         (tmp_path / "huge.txt").write_text("x" * (64 * 1024 + 1), encoding="utf-8")
         assert "No exact matching" in agent._call_tool("read_home_text_file", {"filename": "huge.txt"})
