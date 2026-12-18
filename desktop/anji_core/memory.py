@@ -1,6 +1,9 @@
 """"Small JSON memory store. Data stays on this device."""
 import json
+import os
 import re
+import tempfile
+from .embeddings import EmbeddingUnavailable, cosine_similarity
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -52,8 +55,35 @@ def _tokens(text: str) -> set[str]:
 
 
 class LocalMemory:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, embedding_provider=None):
         self.path = Path(path)
+        self.vector_path = self.path.with_suffix(self.path.suffix + ".vectors.json")
+        self.embedding_provider = embedding_provider
+
+    def _read_vectors(self) -> list[dict]:
+        try:
+            value = json.loads(self.vector_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        return [item for item in value if isinstance(item, dict)
+                and isinstance(item.get("text"), str)
+                and isinstance(item.get("vector"), list)] if isinstance(value, list) else []
+
+    @staticmethod
+    def _write_atomic(path: Path, value: object) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=path.name + ".", dir=path.parent)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                json.dump(value, stream, ensure_ascii=False, indent=2)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, path)
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
 
     def add(self, text: str) -> None:
         item = text.strip()
@@ -62,7 +92,16 @@ class LocalMemory:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         items = self.all()
         items.append({"text": item, "created_at": datetime.now(timezone.utc).isoformat()})
-        self.path.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        self._write_atomic(self.path, items)
+        if self.embedding_provider is not None:
+            try:
+                vector = self.embedding_provider.embed(item)
+                vectors = self._read_vectors()
+                vectors.append({"text": item, "created_at": items[-1]["created_at"], "vector": vector})
+                self._write_atomic(self.vector_path, vectors)
+            except (EmbeddingUnavailable, OSError, ValueError):
+                # A local model being offline never prevents a note from being saved.
+                pass
 
     def all(self) -> list[dict]:
         if not self.path.exists():
@@ -73,6 +112,20 @@ class LocalMemory:
         return [item for item in data if isinstance(item, dict) and isinstance(item.get("text"), str)]
 
     def search(self, query: str, limit: int = 8) -> list[dict]:
+        if self.embedding_provider is not None:
+            try:
+                query_vector = self.embedding_provider.embed(query)
+                ranked_vectors = []
+                for index, item in enumerate(self._read_vectors()):
+                    score = cosine_similarity(query_vector, item["vector"])
+                    if score >= 0.20:
+                        ranked_vectors.append((score, index, item))
+                ranked_vectors.sort(key=lambda row: (row[0], row[1]), reverse=True)
+                if ranked_vectors:
+                    return [{"text": item["text"], "created_at": item.get("created_at", "")}
+                            for _, _, item in ranked_vectors[:max(1, min(limit, 30))]]
+            except (EmbeddingUnavailable, OSError, ValueError):
+                pass
         query_tokens = _tokens(query)
         if not query_tokens:
             return []
@@ -87,4 +140,5 @@ class LocalMemory:
 
     def clear(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text("[]", encoding="utf-8")
+        self._write_atomic(self.path, [])
+        self._write_atomic(self.vector_path, [])
