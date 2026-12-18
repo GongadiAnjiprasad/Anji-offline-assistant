@@ -88,7 +88,9 @@ class WindowsActions:
                 if not root.is_dir():
                     continue
                 resolved_root = root.resolve()
-                for candidate in root.rglob("*.lnk"):
+                for index, candidate in enumerate(root.rglob("*.lnk")):
+                    if index >= 2000:
+                        break
                     try:
                         resolved = candidate.resolve(strict=True)
                         resolved.relative_to(resolved_root)
