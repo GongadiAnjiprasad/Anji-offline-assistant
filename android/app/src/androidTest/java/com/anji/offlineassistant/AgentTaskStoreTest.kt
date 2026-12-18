@@ -140,4 +140,67 @@ class AgentTaskStoreTest {
         assertEquals("meeting ki vellali", hours!!.reminderText)
         assertEquals(now + 2 * 3_600_000L, hours.triggerAt)
     }
+
+    @Test
+    fun plannerSupportsApprovalGatedTimersWithSafeBounds() {
+        val seconds = AgentTaskPlanner.plan("set timer for 30 seconds")
+        assertNotNull(seconds)
+        assertEquals(AgentTaskStore.ACTION_SET_TIMER, seconds!!.action)
+        assertEquals(30L, org.json.JSONObject(AgentTaskPlanner.encode(seconds)).getLong("seconds"))
+
+        val hours = AgentTaskPlanner.plan("timer for 2 hours")
+        assertNotNull(hours)
+        assertEquals(7_200L, org.json.JSONObject(AgentTaskPlanner.encode(hours!!)).getLong("seconds"))
+        assertNull(AgentTaskPlanner.plan("timer for 0 seconds"))
+        assertNull(AgentTaskPlanner.plan("timer for 25 hours"))
+    }
+
+    @Test
+    fun plannerSupportsApprovalGatedAlarmsAndConvertsMeridiem() {
+        val pm = AgentTaskPlanner.plan("set alarm for 7:30 pm")
+        assertNotNull(pm)
+        assertEquals(AgentTaskStore.ACTION_SET_ALARM, pm!!.action)
+        val pmPayload = org.json.JSONObject(AgentTaskPlanner.encode(pm))
+        assertEquals(19, pmPayload.getInt("hour"))
+        assertEquals(30, pmPayload.getInt("minute"))
+
+        val morning = AgentTaskPlanner.plan("alarm at 7 am")
+        assertNotNull(morning)
+        val morningPayload = org.json.JSONObject(AgentTaskPlanner.encode(morning!!))
+        assertEquals(7, morningPayload.getInt("hour"))
+        assertEquals(0, morningPayload.getInt("minute"))
+        assertNull(AgentTaskPlanner.plan("alarm for 13 pm"))
+        assertNull(AgentTaskPlanner.plan("alarm for 8:75"))
+    }
+
+    @Test
+    fun teluguTransliteratedTimerAndAlarmPlansAreNormalizedBeforePlanning() {
+        val timerPhrase = TenglishCommandNormalizer.normalize("timer pettu 5 nimishalu")
+        val timer = AgentTaskPlanner.plan(timerPhrase)
+        assertNotNull(timer)
+        assertEquals(300L, org.json.JSONObject(AgentTaskPlanner.encode(timer!!)).getLong("seconds"))
+
+        val alarmPhrase = TenglishCommandNormalizer.normalize("alarm pettu 7:30 pm")
+        val alarm = AgentTaskPlanner.plan(alarmPhrase)
+        assertNotNull(alarm)
+        val payload = org.json.JSONObject(AgentTaskPlanner.encode(alarm!!))
+        assertEquals(19, payload.getInt("hour"))
+        assertEquals(30, payload.getInt("minute"))
+    }
+
+    @Test
+    fun timerAndAlarmTasksStillRequireExplicitApproval() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_clock_${System.nanoTime()}.db"
+        AgentTaskStore(context, dbName).use { store ->
+            val plan = AgentTaskPlanner.plan("set timer for 5 minutes")!!
+            val id = store.enqueue(plan.title, plan.action, AgentTaskPlanner.encode(plan))
+            assertEquals(AgentTaskStore.State.WAITING_APPROVAL, store.get(id)!!.state)
+            assertNull(store.claim(id))
+            assertTrue(store.approve(id))
+            assertEquals(AgentTaskStore.State.RUNNING, store.claim(id)!!.state)
+        }
+        context.deleteDatabase(dbName)
+    }
+
 }

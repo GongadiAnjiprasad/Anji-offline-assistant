@@ -47,7 +47,7 @@ Model weights and model-card licences are separate from the runtime library lice
 - Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply. The imported KWS keyword token sequence is now checked against that model's `tokens.txt`, but this validates vocabulary consistency, not acoustic detection accuracy.
 - Cellular call pause/resume is implemented through Android telephony call state; third-party VoIP call detection is not guaranteed.
 - Local memory retrieval is lexical/keyword-based, not neural semantic retrieval.
-- Automation currently supports approval-gated reminder tasks, not a full autonomous workflow engine.
+- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. It remains a bounded local action runner, not a general-purpose autonomous workflow engine; recurring schedules, background monitoring and arbitrary multi-step workflows are not implemented.
 - File management is read-only and limited to the folder explicitly selected by the user.
 - Windows desktop integration is not yet at Android feature parity.
 - A CI-built APK is not proof of successful installation or real-device acceptance.

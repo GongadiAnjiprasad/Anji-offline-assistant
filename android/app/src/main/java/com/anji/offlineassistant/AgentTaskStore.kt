@@ -38,7 +38,7 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
 
     fun enqueue(title: String, action: String, payload: String): Long {
         require(title.isNotBlank() && title.length <= 240)
-        require(action in setOf(ACTION_CREATE_REMINDER, ACTION_OPEN_APP)) { "Unsupported automation action." }
+        require(action in setOf(ACTION_CREATE_REMINDER, ACTION_OPEN_APP, ACTION_SET_TIMER, ACTION_SET_ALARM)) { "Unsupported automation action." }
         require(payload.length <= 2000)
         val now = System.currentTimeMillis()
         val values = ContentValues().apply {
@@ -168,6 +168,8 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
     companion object {
         const val ACTION_CREATE_REMINDER = "CREATE_REMINDER"
         const val ACTION_OPEN_APP = "OPEN_APP"
+        const val ACTION_SET_TIMER = "SET_TIMER"
+        const val ACTION_SET_ALARM = "SET_ALARM"
         const val MAX_ATTEMPTS = 3
     }
 }
@@ -187,6 +189,41 @@ object AgentTaskPlanner {
             if (appName.isBlank() || appName.equals("app", ignoreCase = true)) return null
             return Plan("Open app: $appName", appName, 0L, AgentTaskStore.ACTION_OPEN_APP)
         }
+        // Clock actions are queued for explicit approval; planning never launches them.
+        val timer = Regex(
+            """^(?:set\\s+)?timer(?:\\s+for)?\\s+(\\d{1,5})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$""",
+            RegexOption.IGNORE_CASE
+        ).find(raw.trim())
+        if (timer != null) {
+            val amount = timer.groupValues[1].toLongOrNull() ?: return null
+            val unit = timer.groupValues[2].lowercase()
+            val multiplier = when {
+                unit.startsWith("h") -> 3600L
+                unit.startsWith("m") -> 60L
+                else -> 1L
+            }
+            val seconds = amount * multiplier
+            if (seconds !in 1L..86_400L) return null
+            return Plan("Set timer: $amount $unit", seconds.toString(), 0L, AgentTaskStore.ACTION_SET_TIMER)
+        }
+
+        val alarm = Regex(
+            """^(?:set\\s+)?alarm(?:\\s+(?:for|at))?\\s+(\\d{1,2})(?::(\\d{2}))?(?:\\s*(am|pm))?$""",
+            RegexOption.IGNORE_CASE
+        ).find(raw.trim())
+        if (alarm != null) {
+            var hour = alarm.groupValues[1].toIntOrNull() ?: return null
+            val minute = alarm.groupValues[2].ifBlank { "0" }.toIntOrNull() ?: return null
+            val meridiem = alarm.groupValues[3].lowercase()
+            if (minute !in 0..59 || hour !in 0..23) return null
+            if (meridiem.isNotBlank()) {
+                if (hour !in 1..12) return null
+                hour = (hour % 12) + if (meridiem == "pm") 12 else 0
+            }
+            val time = "%02d:%02d".format(Locale.ROOT, hour, minute)
+            return Plan("Set alarm: $time", time, 0L, AgentTaskStore.ACTION_SET_ALARM)
+        }
+
         // Keep an explicit reminder verb as a safety boundary. Supports English and
         // common Tenglish forms such as "gurthu chey 10 nimishallo call amma".
         val match = Regex(
@@ -207,6 +244,11 @@ object AgentTaskPlanner {
 
     fun encode(plan: Plan): String = when (plan.action) {
         AgentTaskStore.ACTION_OPEN_APP -> JSONObject().put("appName", plan.reminderText).toString()
+        AgentTaskStore.ACTION_SET_TIMER -> JSONObject().put("seconds", plan.reminderText.toLong()).toString()
+        AgentTaskStore.ACTION_SET_ALARM -> {
+            val parts = plan.reminderText.split(":")
+            JSONObject().put("hour", parts[0].toInt()).put("minute", parts[1].toInt()).toString()
+        }
         AgentTaskStore.ACTION_CREATE_REMINDER -> JSONObject()
             .put("text", plan.reminderText).put("triggerAt", plan.triggerAt).toString()
         else -> throw IllegalArgumentException("Unsupported automation action.")
@@ -242,6 +284,21 @@ class AutomationAgent(private val context: Context) {
                         require(appName.isNotBlank() && appName.length <= 60) { "App name is invalid." }
                         val action = DeviceActionRouter.create(context, "open $appName")
                             ?: throw IllegalArgumentException("Could not resolve the requested app.")
+                        context.startActivity(action.intent)
+                    }
+                    AgentTaskStore.ACTION_SET_TIMER -> {
+                        val seconds = payload.getLong("seconds")
+                        require(seconds in 1L..86_400L) { "Timer duration is outside the supported range." }
+                        val action = DeviceActionRouter.create(context, "timer for $seconds seconds")
+                            ?: throw IllegalArgumentException("Could not create the timer.")
+                        context.startActivity(action.intent)
+                    }
+                    AgentTaskStore.ACTION_SET_ALARM -> {
+                        val hour = payload.getInt("hour")
+                        val minute = payload.getInt("minute")
+                        require(hour in 0..23 && minute in 0..59) { "Alarm time is invalid." }
+                        val action = DeviceActionRouter.create(context, "set alarm for $hour:$minute")
+                            ?: throw IllegalArgumentException("Could not create the alarm.")
                         context.startActivity(action.intent)
                     }
                     else -> throw IllegalArgumentException("Action is not allow-listed.")

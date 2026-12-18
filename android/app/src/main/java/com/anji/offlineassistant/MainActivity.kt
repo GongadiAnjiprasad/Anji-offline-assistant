@@ -163,8 +163,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Offline automation agent: planning is separate from approval and execution.
         if (normalized.startsWith("agent plan ")) {
-            val plan = AgentTaskPlanner.plan(text.removePrefix("agent plan ").trim())
-                ?: return if (isTelugu()) "ఈ agent reminders మరియు apps open చేయడం support చేస్తుంది. ఉదా: agent plan remind me in 10 minutes to call mom లేదా agent plan open app YouTube" else "Supported plans: reminders and local app launches. Examples: agent plan remind me in 10 minutes to call mom; agent plan open app YouTube"
+            val plan = AgentTaskPlanner.plan(TenglishCommandNormalizer.normalize(text.removePrefix("agent plan ").trim()))
+                ?: return if (isTelugu()) "ఈ agent reminders, apps, timers మరియు alarms support చేస్తుంది. ఉదా: agent plan remind me in 10 minutes to call mom; agent plan open app YouTube; agent plan timer pettu 5 nimishalu; agent plan alarm pettu 7:30 pm" else "Supported plans: reminders, local app launches, Clock timers and alarms. Examples: agent plan remind me in 10 minutes to call mom; agent plan open app YouTube; agent plan set timer for 5 minutes; agent plan set alarm for 7:30 pm"
             return try {
                 AgentTaskStore(this).use { tasks ->
                     val id = tasks.enqueue(plan.title, plan.action, AgentTaskPlanner.encode(plan))
