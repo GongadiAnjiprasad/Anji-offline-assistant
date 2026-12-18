@@ -95,6 +95,16 @@ class DeviceActionRouterInstrumentedTest {
         assertNull(DeviceActionRouter.create(context, "alarm 25"))
     }
 
+
+    @Test
+    fun appLaunchDoesNotGuessFromPartialAppName() {
+        // Partial labels are ambiguous and must not launch an arbitrary matching app.
+        val action = DeviceActionRouter.create(context, "open xyz-unlikely-app-fragment")
+        assertNotNull(action)
+        assertEquals(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, action!!.intent.action)
+        assertTrue(action.reply.contains("won't guess"))
+    }
+
     @Test
     fun unrelatedCommandsAreNotMisrouted() {
         assertNull(DeviceActionRouter.create(context, "tell me a funny joke"))
