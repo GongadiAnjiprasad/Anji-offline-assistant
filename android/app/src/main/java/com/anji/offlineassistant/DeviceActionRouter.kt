@@ -13,7 +13,9 @@ object DeviceActionRouter {
     data class Action(val reply: String, val intent: Intent)
 
     fun create(context: Context, raw: String): Action? {
-        val text = raw.trim()
+        // Run the shared deterministic alias layer before routing so Tenglish aliases
+        // reach the same guarded Android intents as their English equivalents.
+        val text = TenglishCommandNormalizer.normalize(raw).trim()
         val lower = text.lowercase(Locale.ROOT)
         when {
             lower in setOf("open settings", "settings open", "settings తెరువు", "సెట్టింగ్స్ తెరువు") ->

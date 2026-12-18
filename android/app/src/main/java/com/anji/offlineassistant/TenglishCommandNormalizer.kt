@@ -52,6 +52,33 @@ object TenglishCommandNormalizer {
             .replace(Regex("[!?.,]+$"), "")
             .replace(Regex("\\s+"), " ")
 
+        val timerPettu = Regex(
+            "^(?:timer|countdown)\\s+pettu\\s+(\\d{1,5})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?|sekandla?|nimish(?:am|alu|allo|alaki)?|gant(?:am|alu|alo|alaki)?)$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (timerPettu != null) {
+            val amount = timerPettu.groupValues[1]
+            val unit = timerPettu.groupValues[2].lowercase(Locale.ROOT)
+            val englishUnit = when {
+                unit.startsWith("nimish") -> "minutes"
+                unit.startsWith("gant") -> "hours"
+                unit.startsWith("sek") -> "seconds"
+                else -> unit
+            }
+            return "timer for $amount $englishUnit"
+        }
+
+        val alarmPettu = Regex(
+            "^(?:alarm|alaram)\\s+pettu\\s+(\\d{1,2})(?::(\\d{2}))?(?:\\s+(am|pm))?$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (alarmPettu != null) {
+            val time = alarmPettu.groupValues[1] +
+                alarmPettu.groupValues[2].takeIf { it.isNotBlank() }?.let { ":$it" }.orEmpty() +
+                alarmPettu.groupValues[3].takeIf { it.isNotBlank() }?.let { " $it" }.orEmpty()
+            return "set alarm for $time"
+        }
+
         val statusControl = Regex(
             "^(?:agent\\s+)?(?:task\\s+)?status\\s+(?:cheppu\\s+)?#?(\\d+)$",
             RegexOption.IGNORE_CASE

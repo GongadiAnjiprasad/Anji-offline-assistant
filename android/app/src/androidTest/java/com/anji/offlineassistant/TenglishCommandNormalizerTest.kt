@@ -32,6 +32,15 @@ class TenglishCommandNormalizerTest {
     }
 
     @Test
+    fun normalizesTenglishDeviceActionAliases() {
+        assertEquals("open settings", TenglishCommandNormalizer.normalize("settings open chey"))
+        assertEquals("open wifi settings", TenglishCommandNormalizer.normalize("wifi settings open chey"))
+        assertEquals("timer for 5 minutes", TenglishCommandNormalizer.normalize("timer pettu 5 nimishalu"))
+        assertEquals("timer for 30 seconds", TenglishCommandNormalizer.normalize("countdown pettu 30 seconds"))
+        assertEquals("set alarm for 7:30 pm", TenglishCommandNormalizer.normalize("alarm pettu 7:30 pm"))
+    }
+
+    @Test
     fun recognizesTargetedAgentControlsAsBuiltInCommands() {
         listOf(
             "agent approve #12",

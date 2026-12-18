@@ -23,6 +23,12 @@ class DeviceActionRouterInstrumentedTest {
     }
 
     @Test
+    fun tenglishSettingsAliasesReachAndroidSettingsIntents() {
+        assertEquals(Settings.ACTION_SETTINGS, DeviceActionRouter.create(context, "settings open chey")?.intent?.action)
+        assertEquals(Settings.ACTION_WIFI_SETTINGS, DeviceActionRouter.create(context, "wifi settings open chey")?.intent?.action)
+    }
+
+    @Test
     fun dialCommandOnlyOpensDialerAndDoesNotPlaceCall() {
         val action = DeviceActionRouter.create(context, "call +91 98765 43210")
         assertNotNull(action)
@@ -50,6 +56,20 @@ class DeviceActionRouterInstrumentedTest {
         assertEquals(19, action.intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
         assertEquals(5, action.intent.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
         assertEquals(false, action.intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
+    }
+
+    @Test
+    fun tenglishTimerAndAlarmCommandsReachClock() {
+        val timer = DeviceActionRouter.create(context, "timer pettu 5 nimishalu")
+        assertNotNull(timer)
+        assertEquals(AlarmClock.ACTION_SET_TIMER, timer!!.intent.action)
+        assertEquals(300, timer.intent.getIntExtra(AlarmClock.EXTRA_LENGTH, -1))
+
+        val alarm = DeviceActionRouter.create(context, "alarm pettu 7:30 pm")
+        assertNotNull(alarm)
+        assertEquals(AlarmClock.ACTION_SET_ALARM, alarm!!.intent.action)
+        assertEquals(19, alarm.intent.getIntExtra(AlarmClock.EXTRA_HOUR, -1))
+        assertEquals(30, alarm.intent.getIntExtra(AlarmClock.EXTRA_MINUTES, -1))
     }
 
     @Test
