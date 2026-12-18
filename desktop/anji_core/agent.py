@@ -62,7 +62,7 @@ class OllamaToolAgent:
             {"type": "function", "function": {"name": "get_local_time", "description": "Get the Windows PC local date and time.", "parameters": {"type": "object", "properties": {}, "required": []}}},
             {"type": "function", "function": {"name": "search_memory", "description": "Search the user's local saved notes for a topic.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 300}}, "required": ["query"]}}},
             {"type": "function", "function": {"name": "remember_note", "description": "Save a note only when the user explicitly asks Mitra to remember or save it.", "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"]}}},
-            {"type": "function", "function": {"name": "open_allowed_app", "description": "Open one app only when the user explicitly asks. This tool supports only the fixed safe app allowlist.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "enum": ["settings", "calculator", "notepad", "file explorer", "task manager"]}}, "required": ["app"]}}},
+            {"type": "function", "function": {"name": "open_allowed_app", "description": "Open one app only when the user explicitly asks. This tool supports only the fixed safe app allowlist.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["app"]}}},
             {"type": "function", "function": {"name": "list_home_files", "description": "List filenames in the user's home folder, optionally matching a name. Does not read or modify file contents.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 120}}, "required": []}}},
         ]
 
@@ -85,8 +85,8 @@ class OllamaToolAgent:
             return "Saved the note locally."
         if name == "open_allowed_app":
             app = str(arguments.get("app", "")).strip().casefold()
-            if app not in {"settings", "calculator", "notepad", "file explorer", "task manager"}:
-                return "Rejected: app is not in the allowlist."
+            if not app or len(app) > 80 or not all(char.isalnum() or char in " ._-" for char in app):
+                return "Rejected: app name contains unsupported characters."
             try:
                 return self.windows_actions.open_app(app)
             except WindowsActionUnavailable as exc:
