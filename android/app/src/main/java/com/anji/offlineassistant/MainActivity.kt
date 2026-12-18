@@ -164,10 +164,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // Offline automation agent: planning is separate from approval and execution.
         if (normalized.startsWith("agent plan ")) {
             val plan = AgentTaskPlanner.plan(text.removePrefix("agent plan ").trim())
-                ?: return if (isTelugu()) "ఈ agent ప్రస్తుతం reminder plans మాత్రమే support చేస్తుంది. ఉదా: agent plan remind me in 10 minutes to call mom" else "This agent currently supports reminder plans only. Example: agent plan remind me in 10 minutes to call mom"
+                ?: return if (isTelugu()) "ఈ agent reminders మరియు apps open చేయడం support చేస్తుంది. ఉదా: agent plan remind me in 10 minutes to call mom లేదా agent plan open app YouTube" else "Supported plans: reminders and local app launches. Examples: agent plan remind me in 10 minutes to call mom; agent plan open app YouTube"
             return try {
                 AgentTaskStore(this).use { tasks ->
-                    val id = tasks.enqueue(plan.title, AgentTaskStore.ACTION_CREATE_REMINDER, AgentTaskPlanner.encode(plan))
+                    val id = tasks.enqueue(plan.title, plan.action, AgentTaskPlanner.encode(plan))
                     if (isTelugu()) "Task #$id approval కోసం queue చేశాను. అదే task అమలు చేయడానికి 'agent approve #$id' తర్వాత 'agent run #$id' చెప్పండి." else "Queued task #$id for approval. To execute this exact task, say 'agent approve #$id' and then 'agent run #$id'."
                 }
             } catch (t: Throwable) {

@@ -38,7 +38,7 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
 
     fun enqueue(title: String, action: String, payload: String): Long {
         require(title.isNotBlank() && title.length <= 240)
-        require(action == ACTION_CREATE_REMINDER) { "Unsupported automation action." }
+        require(action in setOf(ACTION_CREATE_REMINDER, ACTION_OPEN_APP)) { "Unsupported automation action." }
         require(payload.length <= 2000)
         val now = System.currentTimeMillis()
         val values = ContentValues().apply {
@@ -167,15 +167,26 @@ class AgentTaskStore(context: Context, databaseName: String = "automation_agent.
 
     companion object {
         const val ACTION_CREATE_REMINDER = "CREATE_REMINDER"
+        const val ACTION_OPEN_APP = "OPEN_APP"
         const val MAX_ATTEMPTS = 3
     }
 }
 
 /** Deterministic planner: it only creates reminder plans; it never executes them. */
 object AgentTaskPlanner {
-    data class Plan(val title: String, val reminderText: String, val triggerAt: Long)
+    data class Plan(val title: String, val reminderText: String, val triggerAt: Long, val action: String = AgentTaskStore.ACTION_CREATE_REMINDER)
 
     fun plan(raw: String, now: Long = System.currentTimeMillis()): Plan? {
+        // Local app launches remain approval-gated.
+        val app = Regex(
+            """^(?:agent\s+)?(?:plan\s+)?(?:open|launch|start)\s+(?:app\s+)?([A-Za-z0-9][A-Za-z0-9 ._-]{0,59})$""",
+            RegexOption.IGNORE_CASE
+        ).find(raw.trim())
+        if (app != null) {
+            val appName = app.groupValues[1].trim()
+            if (appName.isBlank()) return null
+            return Plan("Open app: $appName", appName, 0L, AgentTaskStore.ACTION_OPEN_APP)
+        }
         // Keep an explicit reminder verb as a safety boundary. Supports English and
         // common Tenglish forms such as "gurthu chey 10 nimishallo call amma".
         val match = Regex(
@@ -194,10 +205,12 @@ object AgentTaskPlanner {
         return Plan("Reminder: $text", text, triggerAt)
     }
 
-    fun encode(plan: Plan): String = JSONObject()
-        .put("text", plan.reminderText)
-        .put("triggerAt", plan.triggerAt)
-        .toString()
+    fun encode(plan: Plan): String = when (plan.action) {
+        AgentTaskStore.ACTION_OPEN_APP -> JSONObject().put("appName", plan.reminderText).toString()
+        AgentTaskStore.ACTION_CREATE_REMINDER -> JSONObject()
+            .put("text", plan.reminderText).put("triggerAt", plan.triggerAt).toString()
+        else -> throw IllegalArgumentException("Unsupported automation action.")
+    }
 }
 
 /** Executes only explicitly approved, allow-listed local reminder tasks. */
@@ -211,16 +224,27 @@ class AutomationAgent(private val context: Context) {
         AgentTaskStore(context).use { tasks ->
             val task = claim(tasks) ?: return null
             try {
-                require(task.action == AgentTaskStore.ACTION_CREATE_REMINDER) { "Action is not allow-listed." }
                 val payload = JSONObject(task.payload)
-                val text = payload.getString("text").trim()
-                val triggerAt = payload.getLong("triggerAt")
-                require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
-                require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
-                ReminderStore(context).use { reminders ->
-                    val id = reminders.addForAgent(text, triggerAt, task.id)
-                    val reminder = reminders.active().first { it.id == id }
-                    ReminderScheduler.schedule(context, reminder)
+                when (task.action) {
+                    AgentTaskStore.ACTION_CREATE_REMINDER -> {
+                        val text = payload.getString("text").trim()
+                        val triggerAt = payload.getLong("triggerAt")
+                        require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
+                        require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
+                        ReminderStore(context).use { reminders ->
+                            val id = reminders.addForAgent(text, triggerAt, task.id)
+                            val reminder = reminders.active().first { it.id == id }
+                            ReminderScheduler.schedule(context, reminder)
+                        }
+                    }
+                    AgentTaskStore.ACTION_OPEN_APP -> {
+                        val appName = payload.getString("appName").trim()
+                        require(appName.isNotBlank() && appName.length <= 60) { "App name is invalid." }
+                        val action = DeviceActionRouter.create(context, "open $appName")
+                            ?: throw IllegalArgumentException("Could not resolve the requested app.")
+                        context.startActivity(action.intent)
+                    }
+                    else -> throw IllegalArgumentException("Action is not allow-listed.")
                 }
                 tasks.finish(task.id, success = true)
                 return tasks.get(task.id)

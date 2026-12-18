@@ -104,6 +104,30 @@ class AgentTaskStoreTest {
     }
 
     @Test
+    fun appLaunchPlansAreAllowListedAndRequireApproval() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_open_app_${System.nanoTime()}.db"
+        val plan = AgentTaskPlanner.plan("agent plan open app YouTube")
+        assertNotNull(plan)
+        assertEquals(AgentTaskStore.ACTION_OPEN_APP, plan!!.action)
+        assertEquals("YouTube", org.json.JSONObject(AgentTaskPlanner.encode(plan)).getString("appName"))
+        AgentTaskStore(context, dbName).use { store ->
+            val id = store.enqueue(plan.title, plan.action, AgentTaskPlanner.encode(plan))
+            assertEquals(AgentTaskStore.State.WAITING_APPROVAL, store.get(id)!!.state)
+            assertNull(store.claim(id))
+            assertTrue(store.approve(id))
+            assertEquals(AgentTaskStore.State.RUNNING, store.claim(id)!!.state)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun plannerRejectsMalformedAppLaunchRequests() {
+        assertNull(AgentTaskPlanner.plan("open app"))
+        assertNull(AgentTaskPlanner.plan("delete app YouTube"))
+        assertNull(AgentTaskPlanner.plan("open app " + "x".repeat(80)))
+    }
+    @Test
     fun plannerSupportsTenglishReminderPhrasesAndFixedTimeMath() {
         val now = 1_800_000_000_000L
         val minutes = AgentTaskPlanner.plan("gurthu chey 10 nimishallo call amma", now)
