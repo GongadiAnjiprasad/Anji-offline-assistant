@@ -175,7 +175,7 @@ class LiteRtLocalBrain : LocalBrain {
             if (activeEngine == null || currentState != LocalBrain.State.READY) return@withLock null
             var planner: Conversation? = null
             try {
-                planner = activeEngine.createConversation(
+                val activePlanner = activeEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
                             "You are Mitra's offline tool planner. Return exactly one JSON object and no markdown. " +
@@ -187,6 +187,7 @@ class LiteRtLocalBrain : LocalBrain {
                         )
                     )
                 )
+                planner = activePlanner
                 val toolJson = JSONArray().apply {
                     tools.forEach { (name, description) ->
                         put(JSONObject().put("name", name).put("description", description))
@@ -197,7 +198,7 @@ class LiteRtLocalBrain : LocalBrain {
                     .put("context", JSONArray(context.takeLast(12).map { it.take(1000) }))
                     .put("available_tools", toolJson)
                     .put("previous_tool_results", JSONArray(results.takeLast(8).map { it.take(2000) }))
-                planner.sendMessage(Message.user(input.toString())).toString().trim()
+                activePlanner.sendMessage(Message.user(input.toString())).toString().trim()
             } catch (_: Throwable) {
                 null
             } finally {
