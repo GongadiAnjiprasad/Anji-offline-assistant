@@ -5,6 +5,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONObject
+import java.util.Locale
 
 /** Persistent, local-only task queue. Every task starts behind an approval gate. */
 class AgentTaskStore(context: Context, databaseName: String = "automation_agent.db") :
@@ -191,7 +192,7 @@ object AgentTaskPlanner {
         }
         // Clock actions are queued for explicit approval; planning never launches them.
         val timer = Regex(
-            """^(?:set\\s+)?timer(?:\\s+for)?\\s+(\\d{1,5})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$""",
+            """^(?:set\s+)?timer(?:\s+for)?\s+(\d{1,5})\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$""",
             RegexOption.IGNORE_CASE
         ).find(raw.trim())
         if (timer != null) {
@@ -208,7 +209,7 @@ object AgentTaskPlanner {
         }
 
         val alarm = Regex(
-            """^(?:set\\s+)?alarm(?:\\s+(?:for|at))?\\s+(\\d{1,2})(?::(\\d{2}))?(?:\\s*(am|pm))?$""",
+            """^(?:set\s+)?alarm(?:\s+(?:for|at))?\s+(\d{1,2})(?::(\d{2}))?(?:\s*(am|pm))?$""",
             RegexOption.IGNORE_CASE
         ).find(raw.trim())
         if (alarm != null) {
