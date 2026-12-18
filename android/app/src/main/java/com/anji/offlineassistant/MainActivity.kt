@@ -727,8 +727,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun importSherpaTtsModel(folderUri: android.net.Uri) {
-        // Capture the selected language before moving the copy/validation work off the UI thread.
         val requiredLanguage = if (isTelugu()) "te-IN" else "en-IN"
+        if (requiredLanguage == "te-IN") {
+            AlertDialog.Builder(this)
+                .setTitle("Confirm Telugu VITS model")
+                .setMessage("Continue only if this folder contains a Telugu Sherpa-ONNX VITS voice. If it has no Mitra language manifest, Mitra will record your confirmation. This does not verify pronunciation quality.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Confirm & import") { _, _ ->
+                    importSherpaTtsModelFiles(folderUri, requiredLanguage, declareTelugu = true)
+                }
+                .show()
+        } else {
+            importSherpaTtsModelFiles(folderUri, requiredLanguage, declareTelugu = false)
+        }
+    }
+
+    private fun importSherpaTtsModelFiles(
+        folderUri: android.net.Uri,
+        requiredLanguage: String,
+        declareTelugu: Boolean
+    ) {
         status.text = "Importing offline speech-output model…"
         Thread {
             try {
@@ -762,6 +780,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(tokens)
                         lexicon?.let { copy(it) }
                         metadata?.let { copy(it) }
+                        if (declareTelugu && metadata == null) {
+                            File(staging, "mitra-tts.properties").writeText(
+                                "language=te\nengine=sherpa-onnx-vits\n"
+                            )
+                        }
                         attributionFiles.forEach { copy(it) }
                     },
                     validate = { staging ->
