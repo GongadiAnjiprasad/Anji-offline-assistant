@@ -297,6 +297,20 @@ object AgentTaskPlanner {
         return Plan("Reminder: $text", text, triggerAt)
     }
 
+    /**
+     * Parse a short ordered sequence. Every step must map to an existing safe planner action;
+     * one unsupported or ambiguous step rejects the entire workflow before it is queued.
+     */
+    fun planSequence(raw: String, now: Long = System.currentTimeMillis()): List<Plan>? {
+        val steps = raw.split(Regex("(?i)\\\\s+then\\\\s+|\\\\s+tarvatha\\\\s+|\\\\s+tarvata\\\\s+|\\\\s*;\\\\s*"))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        if (steps.size !in 2..10) return null
+        val plans = mutableListOf<Plan>()
+        for (step in steps) plans += plan(step, now) ?: return null
+        return plans
+    }
+
     fun encode(plan: Plan): String = when (plan.action) {
         AgentTaskStore.ACTION_OPEN_APP -> JSONObject().put("appName", plan.reminderText).toString()
         AgentTaskStore.ACTION_SET_TIMER -> JSONObject().put("seconds", plan.reminderText.toLong()).toString()
