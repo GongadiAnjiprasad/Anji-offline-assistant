@@ -63,6 +63,7 @@ def test_agent_stops_at_tool_call_limit(tmp_path):
     memory = LocalMemory(tmp_path / "memory.json")
     agent = OllamaToolAgent("local-model", memory)
     repeated = {"message": {"role": "assistant", "content": "", "tool_calls": [
+        {"function": {"name": "get_local_time", "arguments": {}}},
         {"function": {"name": "get_local_time", "arguments": {}}}
     ]}}
 
