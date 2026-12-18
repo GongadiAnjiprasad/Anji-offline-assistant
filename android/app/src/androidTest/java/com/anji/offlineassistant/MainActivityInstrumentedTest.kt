@@ -13,6 +13,19 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class MainActivityInstrumentedTest {
+
+    @Test
+    fun guidedSetupCanBeReopenedFromTheMainScreen() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        scenario.onActivity { activity ->
+            val setup = activity.window.decorView.findViewWithTag<Button>("mitra_setup_button")
+            assertTrue(setup != null)
+            assertTrue(setup.contentDescription.toString().contains("guided setup"))
+            setup.performClick()
+        }
+        scenario.close()
+    }
+
     @Test
     fun launchesAndStoresAndReadsLocalMemory() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
