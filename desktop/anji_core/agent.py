@@ -89,7 +89,7 @@ class OllamaToolAgent:
             try:
                 return self.windows_actions.open_app(app)
             except WindowsActionUnavailable as exc:
-                return str(exc)
+                return f"Rejected: {exc}"
         if name == "list_home_files":
             query = str(arguments.get("query", "")).strip().casefold()
             if len(query) > 120:
