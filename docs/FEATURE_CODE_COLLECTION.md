@@ -357,3 +357,22 @@ Repository: https://github.com/Maexle4/Local-AI-Assistant
 - Windows actions must use allow-listed application/process/file operations, not arbitrary model-generated shell commands.
 - File deletion, sending messages, purchases, shutdown, changing security settings and remote-control actions require explicit confirmation.
 - Windows and Android should share product-level command/memory contracts, not share platform-specific UI/service implementations.
+
+
+## Current implementation status — 2026-12-18
+
+This status note supersedes older "not yet implemented" statements above where the repository has since gained working code. It distinguishes implementation from device validation.
+
+| Area | Current repository implementation | Remaining validation / limitation |
+|---|---|---|
+| Offline ASR and wake word | Sherpa-ONNX ASR and KWS adapters; imported models are checked for required files and Hey Mitra token consistency. | Real Telugu/Tenglish recognition and acoustic wake accuracy need the target phone. |
+| Telugu TTS | Sherpa-ONNX VITS import/runtime, Telugu language declaration confirmation, attribution and voice metadata preservation. | A declared Telugu model is not proof of pronunciation; voice quality/latency need device playback. NekoSpeak Indic Tiny remains a separate candidate, not integrated. |
+| Notifications | Own NotificationListenerService, bounded local history/privacy controls and RemoteInput reply bridge with explicit on-screen confirmation. | Requires user-enabled special access; only notifications exposing compatible inline-reply actions can be replied to. |
+| Foreground wake lifecycle | User-started microphone foreground service, cellular-call pause gate, bounded five-attempt recovery and visible stop on exhaustion. | Android/OEM background and battery policies can still stop/restrict service; no unrestricted invisible always-on guarantee. |
+| Memory | Local SQLite conversation history and lexical retrieval. | Semantic embeddings are not integrated; multilingual retrieval quality is not claimed. |
+| Multi-step automation | Approval-gated local task queue and ordered sequence runner; validates steps before execution and stops on failure. | It is a bounded allowlisted local action runner, not a general autonomous agent. |
+| Phone actions and files | Dialler/composer handoff, Clock actions and read-only SAF folder browsing/search. | No silent calls/messages and no broad storage access. |
+| First-run permissions/setup | This PR adds first-launch guided setup plus a persistent setup entry point for hands-free permissions/models and optional notification, folder, AI and TTS setup. | Android prompts and special Settings grants remain separate user actions. |
+| Windows | Local Python shell and optional Windows System.Speech path. | Android feature parity is not implemented and remains a separate future phase. |
+
+Physical-phone checks (installation, Play Protect outcome, Telugu/Tenglish speech, wake accuracy, OEM lifecycle and battery) are validation tasks for the user and are not counted as assistant-side code implementation. No CI result is represented as a physical-device test.
