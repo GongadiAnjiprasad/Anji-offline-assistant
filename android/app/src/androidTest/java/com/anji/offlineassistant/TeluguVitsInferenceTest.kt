@@ -19,26 +19,25 @@ class TeluguVitsInferenceTest {
     fun sherpaRuntimeGeneratesTeluguAudioFromSyspinModel() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val externalFiles = context.getExternalFilesDir(null)
-            ?: error("Android returned no external files directory for ${context.packageName}")
-        val modelDirectory = File(externalFiles, "mitra-test-tts")
+        val modelDirectory = File(context.filesDir, "mitra-test-tts")
         check(modelDirectory.mkdirs() || modelDirectory.isDirectory) {
             "Cannot create Telugu VITS test directory: ${modelDirectory.absolutePath}"
         }
 
-        // Copy the large CI-only weights through the instrumentation shell into
-        // the exact app-scoped directory returned by targetContext.
+        // run-as copies the large CI-only weights into this app's private files
+        // directory; this avoids relying on scoped external-storage path guesses.
         val stagedDirectory = "/data/local/tmp/mitra-test-tts"
-        val shell = "cp '$stagedDirectory/model.onnx' '${File(modelDirectory, "model.onnx").absolutePath}' && " +
-            "cp '$stagedDirectory/tokens.txt' '${File(modelDirectory, "tokens.txt").absolutePath}' 2>&1"
+        val shell = "run-as ${context.packageName} mkdir -p '${modelDirectory.absolutePath}' && " +
+            "run-as ${context.packageName} cp '$stagedDirectory/model.onnx' '${File(modelDirectory, "model.onnx").absolutePath}' && " +
+            "run-as ${context.packageName} cp '$stagedDirectory/tokens.txt' '${File(modelDirectory, "tokens.txt").absolutePath}' 2>&1"
         val shellOutput = instrumentation.uiAutomation.executeShellCommand(shell).use { descriptor ->
             FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
         }
-        check(shellOutput.isBlank()) { "Could not stage Telugu VITS model into app files: $shellOutput" }
+        check(shellOutput.isBlank()) { "Could not stage Telugu VITS model into app private files: $shellOutput" }
 
         val modelFile = File(modelDirectory, "model.onnx")
         check(modelFile.length() > 1_000_000L) {
-            "Telugu VITS ONNX model missing/truncated after app-scoped staging: package=${context.packageName}, path=${modelFile.absolutePath}, exists=${modelFile.exists()}, bytes=${modelFile.length()}, directoryFiles=${modelDirectory.list()?.toList()}"
+            "Telugu VITS ONNX model missing/truncated after private staging: package=${context.packageName}, path=${modelFile.absolutePath}, exists=${modelFile.exists()}, bytes=${modelFile.length()}, directoryFiles=${modelDirectory.list()?.toList()}"
         }
         check(File(modelDirectory, "tokens.txt").length() > 0L) {
             "Telugu VITS tokens.txt is missing: ${File(modelDirectory, "tokens.txt").absolutePath}"
