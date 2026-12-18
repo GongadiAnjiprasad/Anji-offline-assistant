@@ -24,7 +24,6 @@ internal class OnnxTextEmbedder(
     private val unknownId: Long
     private val clsId: Long
     private val sepId: Long
-    private val padId: Long
 
     init {
         require(modelFile.isFile && modelFile.canRead() && modelFile.length() > 0L) {
@@ -40,8 +39,8 @@ internal class OnnxTextEmbedder(
         unknownId = vocabulary["[UNK]"] ?: throw IllegalArgumentException("vocab.txt is missing [UNK].")
         clsId = vocabulary["[CLS]"] ?: throw IllegalArgumentException("vocab.txt is missing [CLS].")
         sepId = vocabulary["[SEP]"] ?: throw IllegalArgumentException("vocab.txt is missing [SEP].")
-        padId = vocabulary["[PAD]"] ?: 0L
-        session = environment.createSession(modelFile.absolutePath, OrtSession.SessionOptions())
+        val options = OrtSession.SessionOptions()
+        session = try { environment.createSession(modelFile.absolutePath, options) } finally { options.close() }
         require(session.inputNames.contains("input_ids")) {
             "The ONNX model must expose an input named input_ids."
         }
@@ -154,6 +153,7 @@ internal class OnnxTextEmbedder(
             if (failed) output += unknownId else output += subTokens
             if (output.size >= maxTokens - 2) break
         }
+        if (output.isEmpty()) output += unknownId
         return output
     }
 
