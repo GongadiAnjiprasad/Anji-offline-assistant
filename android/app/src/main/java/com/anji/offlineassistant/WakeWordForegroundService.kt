@@ -368,11 +368,14 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private val speechGate = SpeechPlaybackGate()
+
     private fun speakReply(text: String) {
         if (text.isBlank() || stopped.get() || callActive || !assistantMode.speechEnabled) return
+        val ticket = speechGate.begin() ?: return
         val localTts = tts
         if (localTts?.isReady == true) {
-            localTts.speak(text)
+            if (speechGate.isActive(ticket)) localTts.speak(text)
             return
         }
         val latch = CountDownLatch(1)
@@ -411,7 +414,14 @@ class WakeWordForegroundService : Service() {
             androidTts = null
             return
         }
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
+        val started = speechGate.runIfActive(ticket) {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
+        }
+        if (!started) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
         spoken.await(90, TimeUnit.SECONDS)
         engine.shutdown()
         androidTts = null
@@ -420,6 +430,7 @@ class WakeWordForegroundService : Service() {
     private fun onCallStateChanged(inCall: Boolean) {
         callActive = inCall
         if (inCall) {
+            speechGate.pause()
             detector?.close()
             detector = null
             try { commandRecorder?.stop() } catch (_: Exception) { }
@@ -427,6 +438,7 @@ class WakeWordForegroundService : Service() {
             try { tts?.pause() } catch (_: Exception) { }
             updateNotification("Call active · Hey Mitra microphone listening paused")
         } else if (active && !stopped.get()) {
+            speechGate.resume()
             try { tts?.resume() } catch (_: Exception) { }
             updateNotification("Call ended · resuming Hey Mitra wake listening")
             restartWakeDetector()
@@ -475,6 +487,7 @@ class WakeWordForegroundService : Service() {
     private fun requestSessionStop() {
         active = false
         stopped.set(true)
+        speechGate.pause()
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
         restartWorker?.interrupt()
         restartWorker = null

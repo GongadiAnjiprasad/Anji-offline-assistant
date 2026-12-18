@@ -27,6 +27,29 @@ class SpeechPlaybackGateTest {
         assertTrue(gate.isActive(afterCall!!))
     }
 
+    @Test fun playbackStartIsRejectedAfterCallPause() {
+        val gate = SpeechPlaybackGate()
+        val ticket = gate.begin()!!
+        gate.pause()
+        var started = false
+
+        val accepted = gate.runIfActive(ticket) { started = true }
+
+        assertFalse(accepted)
+        assertFalse(started)
+    }
+
+    @Test fun playbackStartRunsForCurrentTicket() {
+        val gate = SpeechPlaybackGate()
+        val ticket = gate.begin()!!
+        var started = false
+
+        val accepted = gate.runIfActive(ticket) { started = true }
+
+        assertTrue(accepted)
+        assertTrue(started)
+    }
+
     @Test fun stopCancelsCurrentUtteranceButAllowsNextOne() {
         val gate = SpeechPlaybackGate()
         val stopped = gate.begin()!!
