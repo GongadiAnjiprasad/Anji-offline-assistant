@@ -263,7 +263,7 @@ class WakeWordForegroundService : Service() {
                 }
                 android.app.RemoteInput.addResultsToIntent(target.remoteInputs, fillIn, results)
                 target.pendingIntent.send(this, 0, fillIn)
-                "Reply sent to \${target.packageName}."
+                "Reply sent to ${target.packageName}."
             } catch (_: Exception) {
                 "Reply could not be sent. The notification may have expired."
             }
@@ -292,7 +292,7 @@ class WakeWordForegroundService : Service() {
             getSharedPreferences("local_assistant", MODE_PRIVATE).edit()
                 .putString("assistant_mode", assistantMode.key).apply()
             previousConversationIntent = null
-            return "Mitra mode changed to \${assistantMode.label}."
+            return "Mitra mode changed to ${assistantMode.label}."
         }
         val localReply = HandsFreeLocalCommands.handle(this, text, language, memory)
         if (localReply != null) {
