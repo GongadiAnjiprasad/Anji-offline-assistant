@@ -63,7 +63,7 @@ class WakeWordForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> { requestSessionStop(); stopSelf(); return START_NOT_STICKY }
             ACTION_START -> startHandsFreeSession()
             else -> stopSelf()
         }
@@ -203,6 +203,9 @@ class WakeWordForegroundService : Service() {
                 }
             } else {
                 stopSelf()
+                // If Android is already destroying the service, release native
+                // runtimes only after this worker has stopped using them.
+                if (stopped.get()) releaseRuntimeResources()
             }
         }
     }
@@ -464,19 +467,49 @@ class WakeWordForegroundService : Service() {
             .notify(LISTENING_NOTIFICATION_ID, listeningNotification(message))
     }
 
-    override fun onDestroy() {
+    /**
+     * Stop producers first. A command worker may still be inside ASR/TTS, so
+     * native runtimes are released by that worker only after its final use.
+     */
+    private fun requestSessionStop() {
         active = false
         stopped.set(true)
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-        detector?.close(); detector = null
-        restartWorker?.interrupt(); restartWorker = null
-        try { commandRecorder?.stop() } catch (_: Exception) { }; commandRecorder = null
-        try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
+        restartWorker?.interrupt()
+        restartWorker = null
+        try { detector?.close() } catch (_: Exception) { }
+        detector = null
+        try { commandRecorder?.stop() } catch (_: Exception) { }
+        try { androidTts?.stop() } catch (_: Exception) { }
+        try { tts?.stop() } catch (_: Exception) { }
+        try { worker?.interrupt() } catch (_: Exception) { }
+        try { callStateMonitor?.close() } catch (_: Exception) { }
+        callStateMonitor = null
+    }
+
+    private val runtimeReleased = AtomicBoolean(false)
+
+    private fun releaseRuntimeResources() {
+        if (!runtimeReleased.compareAndSet(false, true)) return
+        try { detector?.close() } catch (_: Exception) { }; detector = null
         try { asr?.close() } catch (_: Exception) { }; asr = null
         try { tts?.close() } catch (_: Exception) { }; tts = null
         try { brain?.close() } catch (_: Exception) { }; brain = null
         try { memory?.close() } catch (_: Exception) { }; memory = null
         try { androidTts?.shutdown() } catch (_: Exception) { }; androidTts = null
+    }
+
+    override fun onDestroy() {
+        requestSessionStop()
+        val activeWorker = worker
+        if (activeWorker != null && activeWorker !== Thread.currentThread()) {
+            try { activeWorker.join(3_000L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        // If the worker is still inside a native call, its finally block owns
+        // releaseRuntimeResources(); do not close an engine concurrently.
+        if (activeWorker == null || !activeWorker.isAlive) releaseRuntimeResources()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
         else @Suppress("DEPRECATION") stopForeground(true)
         super.onDestroy()
