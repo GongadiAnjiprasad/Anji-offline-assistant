@@ -15,6 +15,24 @@ internal object HandsFreeTaskCommands {
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         val telugu = language.startsWith("te")
 
+        val planSequence = Regex("^agent plan sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (planSequence != null) {
+            val request = TenglishCommandNormalizer.normalize(
+                Regex("^agent\\\\s+plan\\\\s+sequence\\\\s+", RegexOption.IGNORE_CASE).replace(text, "")
+            )
+            val plans = AgentTaskPlanner.planSequence(request)
+                ?: return "I couldn't safely parse that workflow. Use 2–10 supported steps separated by 'then' or semicolons."
+            return try {
+                AgentTaskStore(context).use { tasks ->
+                    val ids = tasks.enqueueSequence(plans)
+                    val list = ids.joinToString(",") { "#$it" }
+                    "Queued workflow steps $list for approval. Approve all with 'agent approve sequence $list', then run 'agent run sequence $list'."
+                }
+            } catch (t: Throwable) {
+                "I couldn't queue the complete workflow: ${t.message ?: "error"}"
+            }
+        }
+
         if (normalized.startsWith("agent plan ")) {
             val request = TenglishCommandNormalizer.normalize(
                 Regex("^agent\\s+plan\\s+", RegexOption.IGNORE_CASE).replace(text, "")
@@ -49,6 +67,17 @@ internal object HandsFreeTaskCommands {
                 val task = tasks.get(id) ?: return@use "I couldn't find task #$id."
                 "Task #$id: ${task.title}. Status: ${task.state}. Attempts: ${task.attempts}/${AgentTaskStore.MAX_ATTEMPTS}." +
                     (task.lastError?.let { " Last error: $it." } ?: "")
+            }
+        }
+
+        val approveSequence = Regex("^agent approve sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (approveSequence != null) {
+            val tokens = approveSequence.groupValues[1].split(",", ";").map { it.trim() }
+            val ids = tokens.mapNotNull { Regex("#?(\\\\d+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
+            if (ids.size != tokens.size) return "Workflow IDs are invalid. Use: agent approve sequence #1,#2."
+            return AgentTaskStore(context).use { tasks ->
+                if (tasks.approveSequence(ids)) "Approved all workflow steps: " + ids.joinToString(", ") { "#$it" } + ". Say 'agent run sequence " + ids.joinToString(",") { "#$it" } + "'."
+                else "Workflow approval failed. Every listed task must still be waiting for approval; no steps were approved."
             }
         }
 
