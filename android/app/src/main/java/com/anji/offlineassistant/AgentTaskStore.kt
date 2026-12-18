@@ -293,6 +293,7 @@ class AutomationAgent(private val context: Context) {
                         require(seconds in 1L..86_400L) { "Timer duration is outside the supported range." }
                         val action = DeviceActionRouter.create(context, "timer for $seconds seconds")
                             ?: throw IllegalArgumentException("Could not create the timer.")
+                        action.intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(action.intent)
                     }
                     AgentTaskStore.ACTION_SET_ALARM -> {
@@ -301,6 +302,7 @@ class AutomationAgent(private val context: Context) {
                         require(hour in 0..23 && minute in 0..59) { "Alarm time is invalid." }
                         val action = DeviceActionRouter.create(context, "set alarm for $hour:${minute.toString().padStart(2, '0')}")
                             ?: throw IllegalArgumentException("Could not create the alarm.")
+                        action.intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(action.intent)
                     }
                     else -> throw IllegalArgumentException("Action is not allow-listed.")
