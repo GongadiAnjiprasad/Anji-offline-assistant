@@ -12,7 +12,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class ConversationMemory(
     context: Context,
     databaseName: String = "conversation_memory.db"
-) : SQLiteOpenHelper(context, databaseName, null, 1) {
+) : SQLiteOpenHelper(context, databaseName, null, 2) {
     data class Message(val id: Long, val role: String, val text: String, val createdAt: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -22,10 +22,11 @@ class ConversationMemory(
                 "role TEXT NOT NULL, body TEXT NOT NULL, created_at INTEGER NOT NULL)"
         )
         db.execSQL("CREATE INDEX messages_created_at ON messages(created_at)")
+        createSearchIndex(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // Version 1 is the initial local schema. Future migrations must preserve history.
+        if (oldVersion < 2) createSearchIndex(db, rebuild = true)
     }
 
     fun add(role: String, text: String) {
@@ -45,13 +46,23 @@ class ConversationMemory(
     ).reversed()
 
     /**
-     * Simple offline lexical retrieval. It deliberately returns source messages,
-     * rather than inventing a summary or pretending to understand missing context.
+     * Indexed, offline full-text retrieval with Telugu/Tenglish synonym expansion.
+     * Returns original messages only; it does not fabricate summaries or embeddings.
      */
     fun search(query: String, limit: Int = 12): List<Message> {
-        val queryTokens = MemoryRelevance.tokens(query)
-        if (queryTokens.isEmpty()) return recent(limit)
-        val all = fetchMessages(
+        val terms = MemoryRelevance.searchTerms(query)
+        if (terms.isEmpty()) return recent(limit)
+        val match = terms.joinToString(" OR ") { term -> "\"" + term.replace("\"", """") + "\"" }
+        val candidates = try {
+            fetchMessages(
+                "SELECT m.id, m.role, m.body, m.created_at FROM messages_fts f " +
+                    "JOIN messages m ON m.id=f.docid WHERE messages_fts MATCH ? ORDER BY m.id DESC LIMIT 1500",
+                arrayOf(match)
+            )
+        } catch (_: android.database.sqlite.SQLiteException) {
+            emptyList()
+        }
+        val all = if (candidates.isNotEmpty()) candidates else fetchMessages(
             "SELECT id, role, body, created_at FROM messages ORDER BY id DESC LIMIT 1500",
             emptyArray()
         )
@@ -70,6 +81,18 @@ class ConversationMemory(
         readableDatabase.rawQuery("SELECT COUNT(*) FROM messages", null).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
+    }
+
+    private fun createSearchIndex(db: SQLiteDatabase, rebuild: Boolean = false) {
+        db.execSQL("CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts4(body, content='messages', tokenize=unicode61)")
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_ai AFTER INSERT ON messages BEGIN " +
+            "INSERT INTO messages_fts(docid, body) VALUES (new.id, new.body); END")
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_ad AFTER DELETE ON messages BEGIN " +
+            "INSERT INTO messages_fts(messages_fts, docid, body) VALUES ('delete', old.id, old.body); END")
+        db.execSQL("CREATE TRIGGER IF NOT EXISTS messages_au AFTER UPDATE ON messages BEGIN " +
+            "INSERT INTO messages_fts(messages_fts, docid, body) VALUES ('delete', old.id, old.body); " +
+            "INSERT INTO messages_fts(docid, body) VALUES (new.id, new.body); END")
+        if (rebuild) db.execSQL("INSERT INTO messages_fts(messages_fts) VALUES ('rebuild')")
     }
 
     private fun fetchMessages(sql: String, args: Array<String>): List<Message> {

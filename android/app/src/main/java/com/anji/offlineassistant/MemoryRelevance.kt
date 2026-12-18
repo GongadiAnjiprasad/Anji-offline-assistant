@@ -43,6 +43,17 @@ internal object MemoryRelevance {
             .flatMap { word -> sequenceOf(word, conceptByWord[word]).filterNotNull() }
             .toSet()
 
+    /** Expands query terms to locally curated English/Tenglish/Telugu equivalents. */
+    fun searchTerms(query: String): Set<String> {
+        val raw = tokens(query)
+        val concepts = raw.filter { it.startsWith("concept") }.toSet()
+        val expanded = synonymGroups.flatMapIndexed { index, group ->
+            if ("concept$index" in concepts) group.split(' ') else emptyList()
+        }
+        return (raw.filterNot { it.startsWith("concept") } + expanded)
+            .filter { it.length > 1 && it !in stopWords }.toSet()
+    }
+
     fun score(query: String, body: String): Int {
         val queryTokens = tokens(query)
         if (queryTokens.isEmpty()) return 0
