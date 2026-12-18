@@ -115,8 +115,18 @@ class LocalMemory:
         if self.embedding_provider is not None:
             try:
                 query_vector = self.embedding_provider.embed(query)
+                vectors = self._read_vectors()
+                indexed_texts = {item["text"] for item in vectors}
+                # Backfill legacy notes once a local embedding model is configured.
+                for item in self.all()[:2000]:
+                    if item["text"] in indexed_texts:
+                        continue
+                    vector = self.embedding_provider.embed(item["text"])
+                    vectors.append({"text": item["text"], "created_at": item.get("created_at", ""), "vector": vector})
+                if len(vectors) > len(indexed_texts):
+                    self._write_atomic(self.vector_path, vectors)
                 ranked_vectors = []
-                for index, item in enumerate(self._read_vectors()):
+                for index, item in enumerate(vectors):
                     score = cosine_similarity(query_vector, item["vector"])
                     if score >= 0.20:
                         ranked_vectors.append((score, index, item))
