@@ -92,9 +92,11 @@ internal object HandsFreeTaskCommands {
 
         val workflow = Regex("^agent run sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (workflow != null) {
-            val ids = workflow.groupValues[1].split(",", ";").mapNotNull { token ->
-                Regex("#?(\\d+)").matchEntire(token.trim())?.groupValues?.get(1)?.toLongOrNull()
+            val tokens = workflow.groupValues[1].split(",", ";").map { it.trim() }
+            val ids = tokens.mapNotNull { token ->
+                Regex("#?(\\d+)").matchEntire(token)?.groupValues?.get(1)?.toLongOrNull()
             }
+            if (ids.size != tokens.size) return "Workflow IDs are invalid. Use: agent run sequence #1,#2."
             val result = AutomationWorkflowRunner.run(
                 ids = ids,
                 loadTask = { id -> AgentTaskStore(context).use { it.get(id) } },

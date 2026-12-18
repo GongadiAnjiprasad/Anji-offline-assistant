@@ -19,12 +19,20 @@ internal object AutomationWorkflowRunner {
             return Result(emptyList(), "Workflow task IDs must be positive and unique.")
         }
         val tasks = ids.map { id -> loadTask(id) ?: return Result(emptyList(), "Task #$id was not found; nothing was run.") }
-        val notReady = tasks.firstOrNull { it.state != AgentTaskStore.State.QUEUED }
-        if (notReady != null) {
-            return Result(emptyList(), "Task #${notReady.id} is ${notReady.state}; approve every step before running the workflow. Nothing was run.")
+        var queuedSeen = false
+        var completedPrefix = 0
+        for (task in tasks) {
+            when (task.state) {
+                AgentTaskStore.State.SUCCEEDED -> {
+                    if (queuedSeen) return Result(emptyList(), "Workflow task #${task.id} succeeded out of order; refusing to continue.")
+                    completedPrefix++
+                }
+                AgentTaskStore.State.QUEUED -> queuedSeen = true
+                else -> return Result(emptyList(), "Task #${task.id} is ${task.state}; approve or recover every remaining step before running the workflow. Nothing new was run.")
+            }
         }
-        val completed = mutableListOf<Long>()
-        for (id in ids) {
+        val completed = ids.take(completedPrefix).toMutableList()
+        for (id in ids.drop(completedPrefix)) {
             val result = execute(id)
                 ?: return Result(completed, "Workflow stopped: task #$id could not be claimed. Completed: ${completed.joinToString()}.")
             if (result.state != AgentTaskStore.State.SUCCEEDED) {

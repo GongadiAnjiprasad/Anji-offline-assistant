@@ -55,3 +55,10 @@ Model weights and model-card licences are separate from the runtime library lice
 
 ## Validation
 GitHub Actions runs Python tests, Android debug and unsigned release builds, and Android emulator instrumentation tests. Physical-phone checks are still required for Telugu/Tenglish ASR, neural TTS compatibility, wake-word accuracy, cellular-call interruption, battery use and actual installation.
+
+
+## Multi-step automation and Telugu speech models
+
+- Multi-step workflows use `agent run sequence #ID,#ID`. Every referenced task must already be individually approved and queued. Mitra validates the full sequence before the first action, runs steps in order, and stops on the first failure. Completed task states are retained; rerunning the same sequence skips the already-succeeded prefix and continues with queued steps.
+- Telugu VITS speech output uses the Sherpa-ONNX VITS adapter. To opt a user-imported model into Telugu playback, its model folder must contain exactly one `.onnx` file, `tokens.txt`, and `mitra-tts.properties` containing `language=te` and `engine=sherpa-onnx-vits`. This is a compatibility declaration, not proof of pronunciation quality; physical-device listening tests are still required.
+- Wake-word runtime failures use bounded exponential recovery (five attempts). If recovery is exhausted, the foreground session stops visibly and the user must start it again; the service does not spin indefinitely.

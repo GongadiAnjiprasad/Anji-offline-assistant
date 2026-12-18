@@ -39,6 +39,27 @@ class AutomationWorkflowRunnerTest {
         assertTrue(result.error!!.contains("stopped at task #1"))
     }
 
+    @Test fun resumesAfterAlreadyCompletedPrefixWithoutRepeatingSideEffects() {
+        val order = mutableListOf<Long>()
+        val result = AutomationWorkflowRunner.run(
+            listOf(4L, 7L, 9L),
+            loadTask = { id -> task(id, if (id == 4L) AgentTaskStore.State.SUCCEEDED else AgentTaskStore.State.QUEUED) },
+            execute = { id -> order += id; task(id, AgentTaskStore.State.SUCCEEDED) }
+        )
+        assertEquals(listOf(7L, 9L), order)
+        assertEquals(listOf(4L, 7L, 9L), result.completedIds)
+        assertEquals(null, result.error)
+    }
+
+    @Test fun rejectsCompletedStepAfterAnUnfinishedStep() {
+        val result = AutomationWorkflowRunner.run(
+            listOf(1L, 2L),
+            loadTask = { id -> task(id, if (id == 1L) AgentTaskStore.State.QUEUED else AgentTaskStore.State.SUCCEEDED) },
+            execute = { task(it, AgentTaskStore.State.SUCCEEDED) }
+        )
+        assertTrue(result.error!!.contains("out of order"))
+    }
+
     @Test fun rejectsDuplicateAndOversizedSequences() {
         val load: (Long) -> AgentTaskStore.Task? = { task(it, AgentTaskStore.State.QUEUED) }
         assertTrue(AutomationWorkflowRunner.run(listOf(1L, 1L), load) { task(it, AgentTaskStore.State.SUCCEEDED) }.error != null)

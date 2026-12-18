@@ -124,7 +124,8 @@ class WakeWordForegroundService : Service() {
             updateNotification("Cellular call active · Hey Mitra listening paused")
         } else {
             updateNotification("Hands-free active · waiting for wake word · local voice processing")
-            startWakeDetector()
+            try { startWakeDetector() }
+            catch (t: Throwable) { scheduleWakeRestart(t.message ?: t.javaClass.simpleName) }
         }
     }
 

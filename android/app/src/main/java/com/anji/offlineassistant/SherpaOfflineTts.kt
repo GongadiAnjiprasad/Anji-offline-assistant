@@ -40,7 +40,7 @@ class SherpaOfflineTts : AutoCloseable {
             require(metadata.isFile) {
                 "Telugu TTS needs mitra-tts.properties declaring language=te and engine=sherpa-onnx-vits."
             }
-            val properties = Properties().apply { metadata.inputStream().use(::load) }
+            val properties = Properties().apply { metadata.inputStream().use { load(it) } }
             require(properties.getProperty("language")?.trim()?.equals("te", true) == true) {
                 "The imported VITS model is not declared as Telugu (language=te)."
             }
