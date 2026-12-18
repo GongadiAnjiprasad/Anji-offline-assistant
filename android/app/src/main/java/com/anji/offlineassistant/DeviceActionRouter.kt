@@ -52,6 +52,25 @@ object DeviceActionRouter {
             return Action("Opening your SMS app. Review the message and tap Send yourself.", intent)
         }
 
+        val timer = Regex("^(?:set )?timer(?: for)?\\s+(\\d{1,5})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOption.IGNORE_CASE).find(text)
+        if (timer != null) {
+            val amount = timer.groupValues[1].toIntOrNull() ?: return null
+            val unit = timer.groupValues[2].lowercase(Locale.ROOT)
+            val multiplier = when {
+                unit.startsWith("h") -> 3600
+                unit.startsWith("m") -> 60
+                else -> 1
+            }
+            val seconds = amount.toLong() * multiplier
+            if (seconds !in 1L..86_400L) return null
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Anji Assistant")
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            }
+            return Action("Opening Clock to review the timer.", intent)
+        }
+
         val alarm = Regex("^(?:set )?alarm(?: for)?\\s+(\\d{1,2})(?::(\\d{2}))?(?:\\s+(am|pm))?$", RegexOption.IGNORE_CASE).find(text)
         if (alarm != null) {
             var hour = alarm.groupValues[1].toIntOrNull() ?: return null

@@ -53,6 +53,22 @@ class DeviceActionRouterInstrumentedTest {
     }
 
     @Test
+    fun timerCommandConvertsDurationToSecondsAndKeepsReviewUi() {
+        val action = DeviceActionRouter.create(context, "set timer for 5 minutes")
+        assertNotNull(action)
+        assertEquals(AlarmClock.ACTION_SET_TIMER, action!!.intent.action)
+        assertEquals(300, action.intent.getIntExtra(AlarmClock.EXTRA_LENGTH, -1))
+        assertEquals(false, action.intent.getBooleanExtra(AlarmClock.EXTRA_SKIP_UI, true))
+        assertTrue(action.reply.contains("review the timer"))
+    }
+
+    @Test
+    fun invalidTimerDurationsAreRejected() {
+        assertNull(DeviceActionRouter.create(context, "timer for 0 seconds"))
+        assertNull(DeviceActionRouter.create(context, "timer for 1441 minutes"))
+    }
+
+    @Test
     fun invalidAlarmTimesAreRejected() {
         assertNull(DeviceActionRouter.create(context, "alarm 13 pm"))
         assertNull(DeviceActionRouter.create(context, "alarm 8:75"))
