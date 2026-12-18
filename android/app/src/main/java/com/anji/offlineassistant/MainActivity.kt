@@ -791,7 +791,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
                         },
                         LocalAgentTool("search_files", "Search names in the folder the user explicitly selected; read-only") { args ->
-                            describeLocalFiles(args.optString("query").trim().take(120))
+                            withContext(Dispatchers.IO) {
+                                describeLocalFiles(args.optString("query").trim().take(120))
+                            }
                         },
                         LocalAgentTool("recent_conversation", "Read recent local conversation messages") {
                             withContext(Dispatchers.IO) {
