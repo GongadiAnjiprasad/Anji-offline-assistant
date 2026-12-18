@@ -15,10 +15,10 @@ internal object HandsFreeTaskCommands {
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         val telugu = language.startsWith("te")
 
-        val planSequence = Regex("^agent plan sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        val planSequence = Regex("^agent plan sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (planSequence != null) {
             val request = TenglishCommandNormalizer.normalize(
-                Regex("^agent\\\\s+plan\\\\s+sequence\\\\s+", RegexOption.IGNORE_CASE).replace(text, "")
+                Regex("^agent\\s+plan\\s+sequence\\s+", RegexOption.IGNORE_CASE).replace(text, "")
             )
             val plans = AgentTaskPlanner.planSequence(request)
                 ?: return "I couldn't safely parse that workflow. Use 2–10 supported steps separated by 'then' or semicolons."
@@ -70,10 +70,10 @@ internal object HandsFreeTaskCommands {
             }
         }
 
-        val approveSequence = Regex("^agent approve sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        val approveSequence = Regex("^agent approve sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (approveSequence != null) {
             val tokens = approveSequence.groupValues[1].split(",", ";").map { it.trim() }
-            val ids = tokens.mapNotNull { Regex("#?(\\\\d+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
+            val ids = tokens.mapNotNull { Regex("#?(\\d+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
             if (ids.size != tokens.size) return "Workflow IDs are invalid. Use: agent approve sequence #1,#2."
             return AgentTaskStore(context).use { tasks ->
                 if (tasks.approveSequence(ids)) "Approved all workflow steps: " + ids.joinToString(", ") { "#$it" } + ". Say 'agent run sequence " + ids.joinToString(",") { "#$it" } + "'."
