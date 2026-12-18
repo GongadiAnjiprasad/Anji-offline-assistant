@@ -104,6 +104,54 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun recurringReminderAdvancesAndPersistsAfterDelivery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_repeat_${System.nanoTime()}.db"
+        val interval = 24L * 60L * 60L * 1000L
+        ReminderStore(context, dbName).use { store ->
+            val firstAt = System.currentTimeMillis() + 60_000L
+            val id = store.add("Stretch", firstAt, interval)
+            val next = store.complete(id, firstAt + 1_000L)
+            assertNotNull(next)
+            assertTrue(next!!.repeatIntervalMs == interval)
+            assertTrue(next.triggerAt == firstAt + interval)
+            assertTrue(next.enabled)
+        }
+        ReminderStore(context, dbName).use { store ->
+            assertTrue(store.active().single().repeatIntervalMs == interval)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun recurringReminderSkipsMissedOccurrencesAfterDowntime() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_repeat_missed_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val interval = 60L * 60L * 1000L
+            val id = store.add("Hourly check", System.currentTimeMillis() + 60_000L, interval)
+            val due = store.active().single().triggerAt
+            val next = store.complete(id, due + 10L * interval)
+            assertNotNull(next)
+            assertTrue(next!!.triggerAt > System.currentTimeMillis())
+            assertTrue((next.triggerAt - due) % interval == 0L)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun recurringCommandParserAcceptsDailyWeeklyAndRejectsOutOfRange() {
+        val daily = RecurringReminderCommand.parse("remind me every day to stretch")
+        assertNotNull(daily)
+        assertTrue(daily!!.intervalMs == 24L * 60L * 60L * 1000L)
+        val weekly = RecurringReminderCommand.parse("every 2 weeks to call home")
+        assertNotNull(weekly)
+        assertTrue(weekly!!.intervalMs == 14L * 24L * 60L * 60L * 1000L)
+        assertNull(RecurringReminderCommand.parse("every 31 days to do this"))
+        assertNull(RecurringReminderCommand.parse("every day"))
+    }
+
+    @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_invalid_${System.nanoTime()}.db"

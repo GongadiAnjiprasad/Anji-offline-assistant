@@ -17,7 +17,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
 - Telugu, English and Tenglish command normalization and UI language selection. Recognition quality depends on imported model compatibility and requires physical-phone validation.
 - Permission-conscious phone actions: calls open the dialer, SMS opens a reviewable composer, alarms open the Clock UI, and sensitive actions are not silently sent.
-- Local reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
+- Local one-time and recurring reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
 
 ## Windows / desktop
 - Local text-mode Mitra shell with persistent JSON memory and local mode preferences.
@@ -47,8 +47,8 @@ Model weights and model-card licences are separate from the runtime library lice
 - Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply. The imported KWS keyword token sequence is now checked against that model's `tokens.txt`, but this validates vocabulary consistency, not acoustic detection accuracy.
 - Cellular call pause/resume is implemented through Android telephony call state; third-party VoIP call detection is not guaranteed.
 - Local memory retrieval is lexical/keyword-based, not neural semantic retrieval.
-- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. It remains a bounded local action runner, not a general-purpose autonomous workflow engine; recurring schedules, background monitoring and arbitrary multi-step workflows are not implemented.
-- Reminder creation waits for Android 13+ notification permission before saving. Notification-denied reminders stop after three retries and remain visible as blocked; Android 12+ may deliver reminders approximately when exact-alarm access is unavailable.
+- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. It remains a bounded local action runner, not a general-purpose autonomous workflow engine; background monitoring and arbitrary multi-step workflows are not implemented.
+- Reminder creation waits for Android 13+ notification permission before saving. Notification-denied reminders stop after three retries and remain visible as blocked; Android 12+ may deliver reminders approximately when exact-alarm access is unavailable. Recurring reminders support fixed intervals from one minute through 30 days and skip missed occurrences after downtime.
 - File management is read-only and limited to the folder explicitly selected by the user.
 - Windows desktop integration is not yet at Android feature parity.
 - A CI-built APK is not proof of successful installation or real-device acceptance.

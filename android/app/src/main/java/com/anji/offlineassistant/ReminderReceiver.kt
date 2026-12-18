@@ -45,7 +45,7 @@ class ReminderReceiver : BroadcastReceiver() {
             .build()
         try {
             notifications.notify(id.toInt(), notification)
-            ReminderStore(context).use { it.complete(id) }
+            ReminderStore(context).use { store -> store.complete(id)?.let { ReminderScheduler.schedule(context, it) } }
         } catch (_: SecurityException) {
             defer(context, id)
         }
