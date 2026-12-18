@@ -53,6 +53,7 @@ object TenglishCommandNormalizer {
         return value.startsWith("agent plan ") ||
             Regex("^agent (?:approve|cancel|retry) #?\\d+$", RegexOption.IGNORE_CASE).matches(value) ||
             Regex("^agent (?:status|run) #?\\d+$", RegexOption.IGNORE_CASE).matches(value) ||
+            Regex("^agent (?:approve|run) sequence #?\\d+(?:\\s*[,;]\\s*#?\\d+){1,9}$", RegexOption.IGNORE_CASE).matches(value) ||
             value in setOf("agent tasks", "show agent tasks", "automation tasks", "agent run", "run agent task", "execute approved task")
     }
 

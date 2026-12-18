@@ -221,4 +221,66 @@ class AgentTaskStoreTest {
         context.deleteDatabase(dbName)
     }
 
+
+    @Test
+    fun plannerCreatesOnlyFullySupportedOrderedSequences() {
+        val plans = AgentTaskPlanner.planSequence(
+            "remind me in 10 minutes to call mom then set timer for 5 minutes",
+            now = 1_800_000_000_000L
+        )
+        assertNotNull(plans)
+        assertEquals(2, plans!!.size)
+        assertEquals(AgentTaskStore.ACTION_CREATE_REMINDER, plans[0].action)
+        assertEquals(AgentTaskStore.ACTION_SET_TIMER, plans[1].action)
+        assertNull(AgentTaskPlanner.planSequence("remind me in 10 minutes to call mom then send SMS to mom"))
+        assertNull(AgentTaskPlanner.planSequence("remind me in 10 minutes to call mom"))
+        assertNull(AgentTaskPlanner.planSequence((1..11).joinToString(" then ") { "set timer for 5 seconds" }))
+    }
+
+    @Test
+    fun workflowQueueAndApprovalAreAtomic() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_workflow_atomic_${System.nanoTime()}.db"
+        val plans = AgentTaskPlanner.planSequence(
+            "remind me in 10 minutes to call mom then set timer for 5 minutes"
+        )!!
+        AgentTaskStore(context, dbName).use { store ->
+            val ids = store.enqueueSequence(plans)
+            assertEquals(2, ids.size)
+            assertTrue(ids.all { store.get(it)!!.state == AgentTaskStore.State.WAITING_APPROVAL })
+            assertTrue(store.approveSequence(ids))
+            assertTrue(ids.all { store.get(it)!!.state == AgentTaskStore.State.QUEUED })
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun workflowApprovalRejectsPartialOrDuplicateIdsWithoutApprovingAnythingElse() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "agent_workflow_reject_${System.nanoTime()}.db"
+        val plans = AgentTaskPlanner.planSequence(
+            "remind me in 10 minutes to call mom then set timer for 5 minutes"
+        )!!
+        AgentTaskStore(context, dbName).use { store ->
+            val ids = store.enqueueSequence(plans)
+            assertTrue(store.approve(ids.first()))
+            assertFalse(store.approveSequence(ids))
+            assertEquals(AgentTaskStore.State.WAITING_APPROVAL, store.get(ids.last())!!.state)
+            assertFalse(store.approveSequence(listOf(ids.last(), ids.last())))
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun plannerNormalizesTeluguAndTenglishWithinEachWorkflowStep() {
+        val plans = AgentTaskPlanner.planSequence(
+            "gurthu chey 10 nimishallo call amma then timer pettu 5 nimishalu",
+            now = 1_800_000_000_000L
+        )
+        assertNotNull(plans)
+        assertEquals(AgentTaskStore.ACTION_CREATE_REMINDER, plans!![0].action)
+        assertEquals("call amma", plans[0].reminderText)
+        assertEquals(AgentTaskStore.ACTION_SET_TIMER, plans[1].action)
+        assertEquals(300L, org.json.JSONObject(AgentTaskPlanner.encode(plans[1])).getLong("seconds"))
+    }
 }

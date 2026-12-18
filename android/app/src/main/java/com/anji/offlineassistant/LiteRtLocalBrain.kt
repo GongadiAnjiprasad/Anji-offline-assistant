@@ -126,6 +126,42 @@ class LiteRtLocalBrain : LocalBrain {
         }
     }
 
+    /**
+     * Ask the installed on-device model for multilingual recall variants. A separate
+     * short-lived conversation prevents retrieval prompts from polluting chat history.
+     * If the model is unavailable or returns malformed output, retain the original query.
+     */
+    override suspend fun expandMemoryQuery(query: String): List<String> = withContext(Dispatchers.IO) {
+        lock.withLock {
+            val activeEngine = engine
+            if (activeEngine == null || currentState != LocalBrain.State.READY || query.isBlank()) {
+                return@withLock listOf(query)
+            }
+            var retrieval: Conversation? = null
+            try {
+                retrieval = activeEngine.createConversation(
+                    ConversationConfig(
+                        systemInstruction = Contents.of(
+                            "You expand search queries for a private offline assistant memory. " +
+                                "Return only a JSON array of up to 6 short search queries. " +
+                                "Preserve the user's meaning. Include useful English, Telugu-script, " +
+                                "and Tenglish variants when relevant. Do not answer the user, invent facts, " +
+                                "or include explanations. The original query will also be searched."
+                        )
+                    )
+                )
+                val raw = retrieval.sendMessage(
+                    Message.user("Recall query: " + query.trim().take(240))
+                ).toString()
+                MemoryQueryExpansion.parse(raw, query)
+            } catch (_: Throwable) {
+                listOf(query)
+            } finally {
+                try { retrieval?.close() } catch (_: Exception) { }
+            }
+        }
+    }
+
     override fun cancel() {
         try { conversation?.cancelProcess() } catch (_: Exception) { }
     }

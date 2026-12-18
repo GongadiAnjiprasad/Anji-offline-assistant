@@ -12,6 +12,7 @@ from .commands import CommandResult, handle_text
 from .conversation import conversational_reply
 from .freefall_bridge import FreefallBridge, FreefallUnavailable
 from .memory import LocalMemory
+from .windows_actions import WindowsActions, WindowsActionUnavailable
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class MitraAssistant:
         self.memory = LocalMemory(memory_path or default_path)
         self.user_name = user_name
         self.freefall = FreefallBridge()
+        self.windows_actions = WindowsActions()
         self._previous_conversation_intent: str | None = None
         self.preferences_path = Path(preferences_path) if preferences_path else (Path(memory_path).parent / "preferences.json" if memory_path else default_path.parent / "preferences.json")
         self.mode = self._load_mode()
@@ -87,6 +89,18 @@ class MitraAssistant:
                 "Install Freefall and set MITRA_FREEFALL_PROVIDER to a local Ollama, LM Studio, or vLLM model. "
                 "Hosted providers and remote model endpoints are blocked.",
             )
+
+        open_app = re.fullmatch(
+            r"(?:open|launch|start)\s+(settings|calculator|calc|notepad|text editor|file explorer|explorer|task manager)",
+            value,
+            re.IGNORECASE,
+        )
+        if open_app:
+            self._previous_conversation_intent = None
+            try:
+                return AssistantReply("open_app", self.windows_actions.open_app(open_app.group(1)))
+            except WindowsActionUnavailable as exc:
+                return AssistantReply("open_app_unavailable", str(exc))
 
         computer_task = re.fullmatch(
             r"computer\s+(preview|run)\s+([A-Za-z0-9_.-]{1,80})\s+(.+)",

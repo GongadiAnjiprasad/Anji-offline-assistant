@@ -186,6 +186,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
         }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
+        // Plan a complete ordered workflow in one request; every step remains approval-gated.
+        val planSequence = Regex("^agent plan sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (planSequence != null) {
+            val request = TenglishCommandNormalizer.normalize(
+                Regex("^agent\\s+plan\\s+sequence\\s+", RegexOption.IGNORE_CASE).replace(text, "")
+            )
+            val plans = AgentTaskPlanner.planSequence(request)
+                ?: return "I couldn't safely parse that workflow. Use 2–10 supported steps separated by 'then' or semicolons, such as: agent plan sequence remind me in 10 minutes to call mom then set timer for 5 minutes."
+            return try {
+                AgentTaskStore(this).use { tasks ->
+                    val ids = tasks.enqueueSequence(plans)
+                    val list = ids.joinToString(",") { "#$it" }
+                    "Queued workflow steps $list for approval. Approve all together with 'agent approve sequence $list', then run with 'agent run sequence $list'."
+                }
+            } catch (t: Throwable) {
+                "Could not queue the complete workflow: ${t.message ?: "error"}"
+            }
+        }
         // Offline automation agent: planning is separate from approval and execution.
         if (normalized.startsWith("agent plan ")) {
             val plan = AgentTaskPlanner.plan(TenglishCommandNormalizer.normalize(Regex("^agent\\s+plan\\s+", RegexOption.IGNORE_CASE).replace(text, "")))
@@ -219,6 +237,16 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
+        val approveSequence = Regex("^agent approve sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (approveSequence != null) {
+            val tokens = approveSequence.groupValues[1].split(",", ";").map { it.trim() }
+            val ids = tokens.mapNotNull { Regex("#?([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
+            if (ids.size != tokens.size) return "Workflow IDs are invalid. Use: agent approve sequence #1,#2."
+            return AgentTaskStore(this).use { tasks ->
+                if (tasks.approveSequence(ids)) "Approved all workflow steps: " + ids.joinToString(", ") { "#$it" } + ". Run with 'agent run sequence " + ids.joinToString(",") { "#$it" } + "'."
+                else "Workflow approval failed. Every listed task must exist and still be waiting for approval; no steps were approved."
+            }
+        }
         val approveAgentTask = Regex("^agent approve #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (approveAgentTask != null) {
             val id = approveAgentTask.groupValues[1].toLongOrNull() ?: -1L
@@ -242,6 +270,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 if (id > 0 && tasks.retry(id)) "Task #$id re-queued for a bounded retry. Say 'agent run #$id' to execute this task."
                 else "Task #$id cannot be retried. It may not be failed or may have reached the attempt limit."
             }
+        }
+        val runSequence = Regex("^agent run sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (runSequence != null) {
+            val tokens = runSequence.groupValues[1].split(",", ";").map { it.trim() }
+            val ids = tokens.mapNotNull { Regex("#?([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
+            if (ids.size != tokens.size) return "Workflow IDs are invalid. Use: agent run sequence #1,#2."
+            val result = AutomationWorkflowRunner.run(
+                ids = ids,
+                loadTask = { id -> AgentTaskStore(this).use { it.get(id) } },
+                execute = { id -> AutomationAgent(this).run(id) }
+            )
+            return result.error ?: "Workflow completed in order: " + result.completedIds.joinToString(", ") { "#$it" } + "."
         }
         val runSpecificAgentTask = Regex("^agent run #?([0-9]+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (runSpecificAgentTask != null) {
@@ -625,11 +665,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Generating privately on this device…"
             val recentContext = memory.recent(14).dropLast(1)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            val relatedMemory = memory.search(clean, 8)
-                .filter { it.text != clean }
-                .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
-            val context = (recentContext + relatedMemory).distinct().takeLast(20)
             activityScope.launch {
+                // Query expansion is optional and strictly local to the imported LiteRT model.
+                // If it fails, the original query still receives the existing offline lexical search.
+                val recallQueries = try {
+                    localBrain.expandMemoryQuery(clean)
+                } catch (_: Throwable) {
+                    listOf(clean)
+                }
+                val relatedMemory = recallQueries
+                    .flatMap { memory.search(it, 8) }
+                    .distinctBy { it.id }
+                    .filter { it.text != clean }
+                    .take(12)
+                    .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
+                val context = (recentContext + relatedMemory).distinct().takeLast(20)
                 try {
                     val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     memory.add("assistant", reply)
