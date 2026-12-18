@@ -111,7 +111,8 @@ internal class OnnxTextEmbedder(
                 current.setLength(0)
             }
         }
-        text.lowercase(Locale.ROOT).codePoints().forEach { cp ->
+        val normalized = if (vocabulary.containsKey("The")) text else text.lowercase(Locale.ROOT)
+        normalized.codePoints().forEach { cp ->
             when {
                 Character.isWhitespace(cp) || Character.isSpaceChar(cp) -> flush()
                 isPunctuation(cp) -> {
