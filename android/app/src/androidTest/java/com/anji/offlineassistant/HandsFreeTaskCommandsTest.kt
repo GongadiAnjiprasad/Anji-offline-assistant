@@ -61,4 +61,52 @@ class HandsFreeTaskCommandsTest {
             context.deleteDatabase("reminders.db")
         }
     }
+
+    @Test
+    fun handsFreeCanPlanAndApproveAWholeWorkflowAtOnce() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase("automation_agent.db")
+        try {
+            val planned = HandsFreeTaskCommands.handle(
+                context,
+                "agent plan sequence remind me in 10 minutes to call mom then set timer for 5 minutes",
+                "en-IN"
+            )
+            assertTrue(planned!!.contains("Queued workflow steps"))
+            AgentTaskStore(context).use { tasks ->
+                val queued = tasks.list(10).sortedBy { it.id }
+                assertEquals(2, queued.size)
+                assertTrue(queued.all { it.state == AgentTaskStore.State.WAITING_APPROVAL })
+                val ids = queued.map { it.id }
+                val approval = HandsFreeTaskCommands.handle(
+                    context,
+                    "agent approve sequence " + ids.joinToString(",") { "#$it" },
+                    "en-IN"
+                )
+                assertTrue(approval!!.contains("Approved all workflow steps"))
+                assertTrue(ids.all { tasks.get(it)!!.state == AgentTaskStore.State.QUEUED })
+            }
+        } finally {
+            context.deleteDatabase("automation_agent.db")
+        }
+    }
+
+    @Test
+    fun handsFreeRejectsAWorkflowContainingAnUnsupportedStep() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        context.deleteDatabase("automation_agent.db")
+        try {
+            val reply = HandsFreeTaskCommands.handle(
+                context,
+                "agent plan sequence remind me in 10 minutes to call mom then send a text message",
+                "en-IN"
+            )
+            assertTrue(reply!!.contains("couldn't safely parse"))
+            AgentTaskStore(context).use { tasks ->
+                assertTrue(tasks.list(10).isEmpty())
+            }
+        } finally {
+            context.deleteDatabase("automation_agent.db")
+        }
+    }
 }
