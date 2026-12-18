@@ -780,10 +780,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(tokens)
                         lexicon?.let { copy(it) }
                         metadata?.let { copy(it) }
-                        if (declareTelugu && metadata == null) {
-                            File(staging, "mitra-tts.properties").writeText(
-                                "language=te\nengine=sherpa-onnx-vits\n"
-                            )
+                        if (declareTelugu) {
+                            SherpaTtsImportMetadata.ensureTeluguDeclaration(staging, userConfirmed = true)
                         }
                         attributionFiles.forEach { copy(it) }
                     },
