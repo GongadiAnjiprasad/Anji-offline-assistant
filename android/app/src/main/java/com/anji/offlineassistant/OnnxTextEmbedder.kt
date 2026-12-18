@@ -69,7 +69,7 @@ internal class OnnxTextEmbedder(
             session.run(inputs).use { result ->
                 val outputName = session.outputNames.firstOrNull { it.contains("last_hidden_state", true) }
                     ?: session.outputNames.first()
-                val raw = result.get(outputName).value
+                val raw = result.get(outputName).get().value
                 val pooled = when (raw) {
                     is Array<*> -> {
                         val first = raw.firstOrNull()
