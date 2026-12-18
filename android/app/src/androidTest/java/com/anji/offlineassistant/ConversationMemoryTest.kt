@@ -27,7 +27,6 @@ class ConversationMemoryTest {
         assertTrue(MemoryRelevance.tokens("what did we do about it").isEmpty())
     }
 
-
     @Test
     fun ftsIndexFindsTeluguAndTenglishSynonymMatches() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -78,7 +77,8 @@ class ConversationMemoryTest {
             assertEquals(jobId, results.first().id)
             assertTrue(results.any { it.id == weddingId }.not())
             assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "other-model", 10).isEmpty())
-            assertEquals(1, memory.missingEmbeddings("multilingual-v1").size)
+            // Both messages were indexed above, so no rows remain missing for this model.
+            assertEquals(0, memory.missingEmbeddings("multilingual-v1").size)
             memory.clear()
             assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "multilingual-v1").isEmpty())
         } finally {
