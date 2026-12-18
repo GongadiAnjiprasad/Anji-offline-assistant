@@ -73,6 +73,9 @@ class OllamaLocalEmbeddings:
 def cosine_similarity(left: list[float], right: list[float]) -> float:
     if not left or len(left) != len(right):
         return -1.0
-    if not all(math.isfinite(value) for value in (*left, *right)):
+    try:
+        if not all(math.isfinite(float(value)) for value in (*left, *right)):
+            return -1.0
+        return sum(float(a) * float(b) for a, b in zip(left, right))
+    except (TypeError, ValueError):
         return -1.0
-    return sum(a * b for a, b in zip(left, right))
