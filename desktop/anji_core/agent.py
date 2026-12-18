@@ -7,14 +7,12 @@ from __future__ import annotations
 
 import json
 import os
-import subprocess
 from datetime import datetime
 from pathlib import Path
 from urllib.error import URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from .embeddings import OllamaLocalEmbeddings
 from .windows_actions import WindowsActions, WindowsActionUnavailable
 
 
@@ -62,7 +60,7 @@ class OllamaToolAgent:
             {"type": "function", "function": {"name": "get_local_time", "description": "Get the Windows PC local date and time.", "parameters": {"type": "object", "properties": {}, "required": []}}},
             {"type": "function", "function": {"name": "search_memory", "description": "Search the user's local saved notes for a topic.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 300}}, "required": ["query"]}}},
             {"type": "function", "function": {"name": "remember_note", "description": "Save a note only when the user explicitly asks Mitra to remember or save it.", "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"]}}},
-            {"type": "function", "function": {"name": "open_allowed_app", "description": "Open one app only when the user explicitly asks. This tool supports only the fixed safe app allowlist.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["app"]}}},
+            {"type": "function", "function": {"name": "open_allowed_app", "description": "Open one app only when the user explicitly asks. This tool supports the built-in safe app allowlist and exact Windows Start Menu shortcuts.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["app"]}}},
             {"type": "function", "function": {"name": "list_home_files", "description": "List filenames in the user's home folder, optionally matching a name. Does not read or modify file contents.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 120}}, "required": []}}},
         ]
 
