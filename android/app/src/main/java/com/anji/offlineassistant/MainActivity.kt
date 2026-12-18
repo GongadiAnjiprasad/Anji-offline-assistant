@@ -314,13 +314,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val duration = amount * 60_000L * if (isHours) 60L else 1L
             if (duration <= 0L || duration > 30L * 24 * 60 * 60 * 1000)
                 return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
+                return if (isTelugu()) "ముందుగా notifications permission allow చేయండి. Reminder ఇంకా save కాలేదు; permission ఇచ్చాక ఇదే command మళ్లీ చెప్పండి." else "Please allow notifications first. I have not saved this reminder yet; repeat the same command after granting permission."
+            }
             return try {
-                if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
-                ReminderStore(this).use { store ->
+                val exactDelivery = ReminderStore(this).use { store ->
                     val id = store.add(task, System.currentTimeMillis() + duration)
-                    ReminderScheduler.schedule(this, store.active().first { it.id == id })
+                    ReminderScheduler.schedule(this, store.active().first { it.id == id }) == ReminderScheduler.Precision.EXACT
                 }
-                if (isTelugu() || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta")) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+                val base = if (isTelugu() || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta")) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+                if (exactDelivery) base else if (isTelugu()) "$base (సుమారు సమయం; Android exact alarm access ఇవ్వలేదు)." else "$base (approximate timing; Android exact-alarm access is unavailable)."
             } catch (t: Throwable) {
                 if (isTelugu()) "Reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that reminder: ${t.message ?: "error"}"
             }
