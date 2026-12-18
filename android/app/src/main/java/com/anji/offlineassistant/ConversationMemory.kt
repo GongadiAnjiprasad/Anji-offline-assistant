@@ -52,7 +52,7 @@ class ConversationMemory(
     fun search(query: String, limit: Int = 12): List<Message> {
         val terms = MemoryRelevance.searchTerms(query)
         if (terms.isEmpty()) return recent(limit)
-        val match = terms.joinToString(" OR ") { term -> "\"" + term.replace("\"", """") + "\"" }
+        val match = terms.joinToString(" OR ") { term -> "\"$term\"" }
         val candidates = try {
             fetchMessages(
                 "SELECT m.id, m.role, m.body, m.created_at FROM messages_fts f " +
