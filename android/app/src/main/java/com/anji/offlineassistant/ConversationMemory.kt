@@ -94,6 +94,17 @@ class ConversationMemory(
         writableDatabase.insertWithOnConflict("semantic_embeddings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
     }
 
+    /** Return transcript rows not yet indexed by the currently selected model. */
+    fun missingEmbeddings(modelId: String, limit: Int = 2000): List<Message> {
+        if (modelId.isBlank()) return emptyList()
+        return fetchMessages(
+            "SELECT m.id, m.role, m.body, m.created_at FROM messages m " +
+                "LEFT JOIN semantic_embeddings e ON e.message_id=m.id AND e.model_id=? " +
+                "WHERE e.message_id IS NULL ORDER BY m.id ASC LIMIT ?",
+            arrayOf(modelId, limit.coerceIn(1, 5000).toString())
+        )
+    }
+
     /** Cosine-ranked retrieval from embeddings produced by the same installed model. */
     fun semanticSearch(queryVector: FloatArray, modelId: String, limit: Int = 12): List<Message> {
         if (queryVector.isEmpty() || modelId.isBlank()) return emptyList()
