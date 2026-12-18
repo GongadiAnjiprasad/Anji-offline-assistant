@@ -108,10 +108,11 @@ internal object HandsFreeTaskCommands {
                 ReminderStore(context).use { store ->
                     val id = store.add(task, triggerAt)
                     val reminder = store.active().first { it.id == id }
-                    ReminderScheduler.schedule(context, reminder)
-                    if (telugu || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta"))
+                    val exact = ReminderScheduler.schedule(context, reminder) == ReminderScheduler.Precision.EXACT
+                    val base = if (telugu || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta"))
                         "$amount $unit తర్వాత గుర్తు చేస్తాను: $task"
                     else "I'll remind you in $amount $unit: $task"
+                    if (exact) base else "$base (approximate timing; Android exact-alarm access is unavailable)."
                 }
             } catch (t: Throwable) {
                 "I couldn't save that reminder: ${t.message ?: "error"}"
@@ -121,9 +122,16 @@ internal object HandsFreeTaskCommands {
         if (normalized in setOf("show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు", "reminders chupinchu", "reminders choopinchu")) {
             return ReminderStore(context).use { store ->
                 val items = store.active()
-                if (items.isEmpty()) "You have no active reminders."
-                else items.joinToString(". ") {
-                    "Reminder #${it.id}: ${it.text}, ${DateFormat.getDateTimeInstance().format(Date(it.triggerAt))}"
+                val blocked = store.blocked()
+                if (items.isEmpty() && blocked.isEmpty()) "You have no active reminders."
+                else {
+                    val pending = items.map {
+                        "Reminder #${it.id}: ${it.text}, ${DateFormat.getDateTimeInstance().format(Date(it.triggerAt))}"
+                    }
+                    val stopped = blocked.map {
+                        "Reminder #${it.id}: ${it.text}; notifications disabled, delivery stopped after ${it.deliveryAttempts} retries."
+                    }
+                    (pending + stopped).joinToString(". ")
                 }
             }
         }
