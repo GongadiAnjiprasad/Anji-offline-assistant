@@ -791,13 +791,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     }
                 )
+                // Native model initialization can be expensive; keep it off the UI thread.
+                sherpaTts.initialize(target, requiredLanguage)
                 runOnUiThread {
-                    try {
-                        sherpaTts.initialize(target, requiredLanguage)
-                        status.text = "Sherpa offline TTS model loaded locally for $requiredLanguage."
-                    } catch (t: Throwable) {
-                        status.text = "TTS model could not be loaded: ${t.message ?: t.javaClass.simpleName}"
-                    }
+                    status.text = "Sherpa offline TTS model loaded locally for $requiredLanguage."
                 }
             } catch (t: Throwable) {
                 runOnUiThread { status.text = "TTS import failed: ${t.message ?: t.javaClass.simpleName}" }
