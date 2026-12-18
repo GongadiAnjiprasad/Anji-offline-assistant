@@ -67,12 +67,16 @@ class SherpaOfflineTts : AutoCloseable {
         val generated = active.generate(clean)
         if (interrupted) return
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
+        require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
         val minBuffer = AudioTrack.getMinBufferSize(
             generated.sampleRate,
             AudioFormat.CHANNEL_OUT_MONO,
             AudioFormat.ENCODING_PCM_FLOAT
         )
         require(minBuffer > 0) { "Audio output is not available." }
+        // Stream in bounded chunks rather than allocating one potentially huge
+        // static AudioTrack buffer for the entire generated utterance.
+        val bufferBytes = maxOf(minBuffer, 16 * 1024)
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -87,22 +91,35 @@ class SherpaOfflineTts : AutoCloseable {
                     .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
                     .build()
             )
-            .setTransferMode(AudioTrack.MODE_STATIC)
-            .setBufferSizeInBytes(generated.samples.size * 4)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .setBufferSizeInBytes(bufferBytes)
             .build()
         activeTrack = track
         try {
-            if (interrupted) return
-            val written = track.write(generated.samples, 0, generated.samples.size, AudioTrack.WRITE_BLOCKING)
-            check(written > 0) { "Could not queue generated speech audio." }
+            check(track.state == AudioTrack.STATE_INITIALIZED) { "Android could not initialize audio output." }
             if (interrupted) return
             track.play()
+            var offset = 0
+            while (offset < generated.samples.size && !interrupted) {
+                val count = minOf(4_096, generated.samples.size - offset)
+                val written = track.write(generated.samples, offset, count, AudioTrack.WRITE_BLOCKING)
+                check(written > 0) { "Audio output stopped while writing speech (code $written)." }
+                offset += written
+            }
             val deadline = System.currentTimeMillis() + 120_000L
-            while (!interrupted && track.playbackHeadPosition < generated.samples.size && track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
+            while (!interrupted && track.playbackHeadPosition.toLong() < offset.toLong() &&
+                track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
                 Thread.sleep(20L)
+            }
+            if (!interrupted) {
+                check(track.playbackHeadPosition.toLong() >= offset.toLong()) {
+                    "Audio playback ended before the full reply was played."
+                }
             }
         } finally {
             if (activeTrack === track) activeTrack = null
+            try { track.pause() } catch (_: Exception) { }
+            try { track.flush() } catch (_: Exception) { }
             try { track.stop() } catch (_: Exception) { }
             track.release()
         }
