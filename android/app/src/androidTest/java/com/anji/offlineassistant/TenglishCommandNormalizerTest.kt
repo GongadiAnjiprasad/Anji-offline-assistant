@@ -72,4 +72,14 @@ class TenglishCommandNormalizerTest {
         val phrase = "nenu ivala konchem tired ga unna"
         assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))
     }
+
+    @Test
+    fun workflowPlanningApprovalAndExecutionAreRecognizedAsBuiltInCommands() {
+        assertTrue(TenglishCommandNormalizer.isAgentControlCommand(
+            "agent plan sequence remind me in 10 minutes to call mom then set timer for 5 minutes"
+        ))
+        assertTrue(TenglishCommandNormalizer.isAgentControlCommand("agent approve sequence #1,#2"))
+        assertTrue(TenglishCommandNormalizer.isAgentControlCommand("agent run sequence #1,#2"))
+        assertFalse(TenglishCommandNormalizer.isAgentControlCommand("agent run sequence #1"))
+    }
 }
