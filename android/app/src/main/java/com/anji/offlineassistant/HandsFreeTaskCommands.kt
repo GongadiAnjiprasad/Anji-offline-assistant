@@ -89,6 +89,23 @@ internal object HandsFreeTaskCommands {
             else "Task #${result.id} failed: ${result.lastError ?: "unknown error"}."
         }
 
+
+        val workflow = Regex("^agent run sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        if (workflow != null) {
+            val ids = workflow.groupValues[1].split(",", ";").mapNotNull { token ->
+                Regex("#?(\\d+)").matchEntire(token.trim())?.groupValues?.get(1)?.toLongOrNull()
+            }
+            val result = AutomationWorkflowRunner.run(
+                ids = ids,
+                loadTask = { id -> AgentTaskStore(context).use { it.get(id) } },
+                execute = { id -> AutomationAgent(context).run(id) }
+            )
+            return when {
+                result.error != null -> result.error
+                else -> "Workflow completed in order: " + result.completedIds.joinToString(", ") { "#$it" } + "."
+            }
+        }
+
         val wallClock = WallClockRecurringReminder.parse(text)
         if (wallClock != null) {
             return try {

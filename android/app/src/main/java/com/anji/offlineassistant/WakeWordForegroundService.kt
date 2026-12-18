@@ -30,6 +30,7 @@ import kotlinx.coroutines.runBlocking
  */
 class WakeWordForegroundService : Service() {
     companion object {
+        private const val MAX_WAKE_RESTARTS = 5
         const val ACTION_START = "com.anji.offlineassistant.action.START_WAKE_WORD"
         const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
         const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
@@ -55,6 +56,8 @@ class WakeWordForegroundService : Service() {
     @Volatile private var pendingNotificationReply: String? = null
     @Volatile private var pendingNotificationTarget: NotificationReplyBridge.Target? = null
     private var worker: Thread? = null
+    @Volatile private var wakeRestartAttempts = 0
+    @Volatile private var restartWorker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -137,17 +140,38 @@ class WakeWordForegroundService : Service() {
         next.start(
             onWakeWord = {
                 if (!active || stopped.get()) return@start
+                wakeRestartAttempts = 0
                 commandInProgress = true
                 updateNotification("Wake word detected · listening for your command")
                 worker = Thread({ processOneCommand() }, "AnjiHandsFreeCommand").also { it.start() }
             },
-            onError = { message ->
-                if (active && !stopped.get()) {
-                    updateNotification("Wake-word error: $message · restarting listener")
-                    restartWakeDetector()
-                }
-            }
+            onError = { message -> scheduleWakeRestart(message) }
         )
+    }
+
+    /** Recover transient microphone/KWS failures with bounded backoff instead of a tight restart loop. */
+    private fun scheduleWakeRestart(message: String) {
+        if (!active || stopped.get() || callActive) return
+        val attempt = ++wakeRestartAttempts
+        if (attempt > MAX_WAKE_RESTARTS) {
+            active = false
+            getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            updateNotification("Wake-word listener stopped after $MAX_WAKE_RESTARTS recovery attempts: $message. Reopen Mitra to start again.")
+            stopSelf()
+            return
+        }
+        val delayMs = (500L shl (attempt - 1)).coerceAtMost(8_000L)
+        updateNotification("Wake-word error: $message · retry $attempt/$MAX_WAKE_RESTARTS in \${delayMs / 1000}s")
+        restartWorker?.interrupt()
+        restartWorker = Thread({
+            try {
+                Thread.sleep(delayMs)
+                if (active && !stopped.get() && !callActive && !commandInProgress) {
+                    try { restartWakeDetector() }
+                    catch (t: Throwable) { scheduleWakeRestart(t.message ?: t.javaClass.simpleName) }
+                }
+            } catch (_: InterruptedException) { }
+        }, "MitraWakeRecovery").also { it.start() }
     }
 
     private fun processOneCommand() {
@@ -444,6 +468,7 @@ class WakeWordForegroundService : Service() {
         stopped.set(true)
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
         detector?.close(); detector = null
+        restartWorker?.interrupt(); restartWorker = null
         try { commandRecorder?.stop() } catch (_: Exception) { }; commandRecorder = null
         try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
         try { asr?.close() } catch (_: Exception) { }; asr = null

@@ -8,6 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
+import java.util.Properties
 
 /**
  * Optional fully-local Sherpa-ONNX VITS speech output.
@@ -26,13 +27,27 @@ class SherpaOfflineTts : AutoCloseable {
     val lastError: String? get() = modelError
 
     @Synchronized
-    fun initialize(modelDirectory: File) {
+    fun initialize(modelDirectory: File, requiredLanguage: String? = null) {
         close()
         require(modelDirectory.isDirectory) { "Select a TTS model folder." }
-        val model = modelDirectory.listFiles()
+        val models = modelDirectory.listFiles()
             ?.filter { it.isFile && it.extension.equals("onnx", true) }
-            ?.maxByOrNull { it.length() }
-            ?: throw IllegalArgumentException("TTS folder must contain a VITS .onnx model.")
+            .orEmpty()
+        require(models.size == 1) { "TTS folder must contain exactly one VITS .onnx model; found ${models.size}." }
+        val model = models.single()
+        if (requiredLanguage?.substringBefore("-") == "te") {
+            val metadata = File(modelDirectory, "mitra-tts.properties")
+            require(metadata.isFile) {
+                "Telugu TTS needs mitra-tts.properties declaring language=te and engine=sherpa-onnx-vits."
+            }
+            val properties = Properties().apply { metadata.inputStream().use(::load) }
+            require(properties.getProperty("language")?.trim()?.equals("te", true) == true) {
+                "The imported VITS model is not declared as Telugu (language=te)."
+            }
+            require(properties.getProperty("engine")?.trim()?.equals("sherpa-onnx-vits", true) == true) {
+                "The Telugu model must declare engine=sherpa-onnx-vits."
+            }
+        }
         val tokens = File(modelDirectory, "tokens.txt")
         require(tokens.isFile && tokens.length() > 0L) { "TTS folder must contain tokens.txt." }
         val lexicon = File(modelDirectory, "lexicon.txt").takeIf { it.isFile && it.length() > 0L }?.absolutePath.orEmpty()
