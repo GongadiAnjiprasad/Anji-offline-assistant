@@ -162,7 +162,7 @@ class WakeWordForegroundService : Service() {
             return
         }
         val delayMs = (500L shl (attempt - 1)).coerceAtMost(8_000L)
-        updateNotification("Wake-word error: $message · retry $attempt/$MAX_WAKE_RESTARTS in \${delayMs / 1000}s")
+        updateNotification("Wake-word error: $message · retry $attempt/$MAX_WAKE_RESTARTS in ${delayMs / 1000}s")
         restartWorker?.interrupt()
         restartWorker = Thread({
             try {
