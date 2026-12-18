@@ -298,7 +298,7 @@ class AutomationAgent(private val context: Context) {
                         val hour = payload.getInt("hour")
                         val minute = payload.getInt("minute")
                         require(hour in 0..23 && minute in 0..59) { "Alarm time is invalid." }
-                        val action = DeviceActionRouter.create(context, "set alarm for $hour:$minute")
+                        val action = DeviceActionRouter.create(context, "set alarm for $hour:${minute.toString().padStart(2, '0')}")
                             ?: throw IllegalArgumentException("Could not create the alarm.")
                         context.startActivity(action.intent)
                     }
