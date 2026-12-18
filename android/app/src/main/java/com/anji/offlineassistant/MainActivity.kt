@@ -625,11 +625,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             status.text = "Generating privately on this device…"
             val recentContext = memory.recent(14).dropLast(1)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            val relatedMemory = memory.search(clean, 8)
-                .filter { it.text != clean }
-                .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
-            val context = (recentContext + relatedMemory).distinct().takeLast(20)
             activityScope.launch {
+                // Query expansion is optional and strictly local to the imported LiteRT model.
+                // If it fails, the original query still receives the existing offline lexical search.
+                val recallQueries = try {
+                    localBrain.expandMemoryQuery(clean)
+                } catch (_: Throwable) {
+                    listOf(clean)
+                }
+                val relatedMemory = recallQueries
+                    .flatMap { memory.search(it, 8) }
+                    .distinctBy { it.id }
+                    .filter { it.text != clean }
+                    .take(12)
+                    .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
+                val context = (recentContext + relatedMemory).distinct().takeLast(20)
                 try {
                     val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     memory.add("assistant", reply)
