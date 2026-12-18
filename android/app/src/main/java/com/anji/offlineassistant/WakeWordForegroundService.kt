@@ -1,75 +1,458 @@
 package com.anji.offlineassistant
 
-import org.junit.Assert.assertEquals
-import org.junit.Test
+import android.Manifest
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
+import android.os.Build
+import android.os.IBinder
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import androidx.core.app.NotificationCompat
+import java.io.File
+import java.util.Locale
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.runBlocking
 
-class TenglishCommandNormalizerTest {
-    @Test
-    fun normalizesAgentTaskListAndRunCommands() {
-        assertEquals("agent tasks", TenglishCommandNormalizer.normalize("agent tasks chupinchu"))
-        assertEquals("agent tasks", TenglishCommandNormalizer.normalize("automation tasks chupinchu"))
-        assertEquals("agent run", TenglishCommandNormalizer.normalize("agent run chey"))
+/**
+ * User-started, always-on hands-free voice session.
+ * Loop: local wake word -> local command capture/ASR -> local command/AI response -> spoken reply -> wake word.
+ * Microphone use stays visible in the persistent foreground-service notification and can be stopped there.
+ */
+class WakeWordForegroundService : Service() {
+    companion object {
+        const val ACTION_START = "com.anji.offlineassistant.action.START_WAKE_WORD"
+        const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
+        const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
+        private const val CHANNEL_ID = "wake_word_listener"
+        private const val LISTENING_NOTIFICATION_ID = 4101
     }
 
-    @Test
-    fun normalizesApproveCancelAndRetryWithTaskIds() {
-        assertEquals("agent approve #12", TenglishCommandNormalizer.normalize("agent approve chey 12"))
-        assertEquals("agent cancel #7", TenglishCommandNormalizer.normalize("task cancel chey #7"))
-        assertEquals("agent retry #3", TenglishCommandNormalizer.normalize("retry chey 3"))
+    @Volatile private var active = false
+    @Volatile private var commandInProgress = false
+    @Volatile private var callActive = false
+    private var callStateMonitor: CallStateMonitor? = null
+    private val stopped = AtomicBoolean(false)
+    private var detector: SherpaWakeWordDetector? = null
+    @Volatile private var commandRecorder: AudioRecord? = null
+    private var asr: SherpaOfflineAsr? = null
+    private var tts: SherpaOfflineTts? = null
+    private var brain: LiteRtLocalBrain? = null
+    private var memory: ConversationMemory? = null
+    private var androidTts: TextToSpeech? = null
+    private var language = "en-IN"
+    @Volatile private var assistantMode = AssistantMode.NORMAL
+    @Volatile private var previousConversationIntent: String? = null
+    @Volatile private var pendingNotificationReply: String? = null
+    @Volatile private var pendingNotificationTarget: NotificationReplyBridge.Target? = null
+    private var worker: Thread? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_START -> startHandsFreeSession()
+            else -> stopSelf()
+        }
+        return START_NOT_STICKY
     }
 
-    @Test
-    fun normalizesTargetedTaskRunCommands() {
-        assertEquals("agent run #12", TenglishCommandNormalizer.normalize("agent run chey 12"))
-        assertEquals("agent run #7", TenglishCommandNormalizer.normalize("task run 7"))
-        assertEquals("agent run #3", TenglishCommandNormalizer.normalize("approved task run chey #3"))
+    private fun startHandsFreeSession() {
+        if (active || stopped.get()) return
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
+            checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            stopSelf(); return
+        }
+        createChannel()
+        try {
+            val notification = listeningNotification("Waiting for the wake word. Speak naturally after it.")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(LISTENING_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+            } else startForeground(LISTENING_NOTIFICATION_ID, notification)
+        } catch (_: Exception) { stopSelf(); return }
+
+        val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
+        language = prefs.getString("language", "en-IN") ?: "en-IN"
+        assistantMode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+        asr = SherpaOfflineAsr(this)
+        if (asr?.isModelInstalled != true) {
+            updateNotification("Offline speech model missing. Open the app and import the Telugu/English ASR model.")
+            stopSelf(); return
+        }
+        tts = SherpaOfflineTts()
+        val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+        if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
+            try { tts?.initialize(ttsDirectory) } catch (_: Exception) { }
+        }
+        brain = LiteRtLocalBrain()
+        val brainDirectory = File(filesDir, "local-brain")
+        if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any { it.extension.equals("litertlm", true) } == true) {
+            try { runBlocking { brain?.initialize(brainDirectory) } } catch (_: Exception) { }
+        }
+        memory = ConversationMemory(this)
+        previousConversationIntent = null
+        try {
+            asr?.initialize(language)
+        } catch (t: Throwable) {
+            updateNotification("Offline ASR could not load: ${t.message ?: "model error"}")
+            stopSelf(); return
+        }
+        active = true
+        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", true).apply()
+        callStateMonitor = CallStateMonitor(this) { inCall -> onCallStateChanged(inCall) }
+        try {
+            callStateMonitor?.start()
+        } catch (t: Throwable) {
+            updateNotification("Call-state monitoring unavailable: " + (t.message ?: "permission error"))
+            stopSelf()
+            return
+        }
+        if (callActive) {
+            updateNotification("Cellular call active · Hey Mitra listening paused")
+        } else {
+            updateNotification("Hands-free active · waiting for wake word · local voice processing")
+            startWakeDetector()
+        }
     }
 
-    @Test
-    fun normalizesTaskStatusQueries() {
-        assertEquals("agent status #12", TenglishCommandNormalizer.normalize("agent status cheppu 12"))
-        assertEquals("agent status #7", TenglishCommandNormalizer.normalize("task status 7"))
+    private fun startWakeDetector() {
+        if (!active || stopped.get() || commandInProgress || callActive) return
+        val modelDirectory = File(filesDir, "wake-word/english-kws")
+        val next = SherpaWakeWordDetector(modelDirectory)
+        if (!next.isModelInstalled) {
+            updateNotification("Wake-word model is missing. Open the app and import it.")
+            stopSelf(); return
+        }
+        detector = next
+        next.start(
+            onWakeWord = {
+                if (!active || stopped.get()) return@start
+                commandInProgress = true
+                updateNotification("Wake word detected · listening for your command")
+                worker = Thread({ processOneCommand() }, "AnjiHandsFreeCommand").also { it.start() }
+            },
+            onError = { message ->
+                if (active && !stopped.get()) {
+                    updateNotification("Wake-word error: $message · restarting listener")
+                    restartWakeDetector()
+                }
+            }
+        )
     }
 
-    @Test
-    fun normalizesTenglishDeviceActionAliases() {
-        assertEquals("open settings", TenglishCommandNormalizer.normalize("settings open chey"))
-        assertEquals("open wifi settings", TenglishCommandNormalizer.normalize("wifi settings open chey"))
-        assertEquals("timer for 5 minutes", TenglishCommandNormalizer.normalize("timer pettu 5 nimishalu"))
-        assertEquals("timer for 30 seconds", TenglishCommandNormalizer.normalize("countdown pettu 30 seconds"))
-        assertEquals("set alarm for 7:30 pm", TenglishCommandNormalizer.normalize("alarm pettu 7:30 pm"))
-        assertEquals("open whatsapp", TenglishCommandNormalizer.normalize("whatsapp open chey"))
-        assertEquals("open youtube", TenglishCommandNormalizer.normalize("youtube start chey"))
-        assertEquals("open calculator", TenglishCommandNormalizer.normalize("calculator open cheyyi"))
+    private fun processOneCommand() {
+        try {
+            speakReply(AssistantIdentity.wakeResponse(language))
+            val transcript = captureAndTranscribe()
+            if (transcript.isBlank()) {
+                speakReply(if (language.startsWith("te")) "మీ మాటలు వినిపించలేదు. మళ్లీ చెప్పండి." else "I didn't catch that. Please say it again.")
+            } else {
+                memory?.add("user", transcript)
+                updateNotification("Heard: ${transcript.take(70)} · preparing a local response")
+                val reply = handleVoiceCommand(transcript)
+                memory?.add("assistant", reply)
+                speakReply(reply)
+            }
+        } catch (t: Throwable) {
+            val message = t.message ?: t.javaClass.simpleName
+            updateNotification("Voice command error: $message · returning to wake word")
+            try { speakReply(if (language.startsWith("te")) "క్షమించండి, ఆ command అర్థం కాలేదు." else "Sorry, I couldn't process that command.") } catch (_: Exception) { }
+        } finally {
+            commandInProgress = false
+            if (active && !stopped.get()) {
+                if (callActive) {
+                    updateNotification("Call active · Hey Mitra listening paused")
+                } else {
+                    updateNotification("Hands-free active · waiting for wake word")
+                    restartWakeDetector()
+                }
+            } else {
+                stopSelf()
+            }
+        }
     }
 
-    @Test
-    fun recognizesTargetedAgentControlsAsBuiltInCommands() {
-        listOf(
-            "agent approve #12",
-            "agent cancel #12",
-            "retry chey 12",
-            "agent status cheppu 12",
-            "task run 12",
-            "agent plan remind me in 10 minutes to call mom",
-            "agent tasks chupinchu"
-        ).forEach { assertEquals(true, TenglishCommandNormalizer.isAgentControlCommand(it)) }
-
-        assertEquals(false, TenglishCommandNormalizer.isAgentControlCommand("nenu tired ga unna"))
+    private fun captureAndTranscribe(): String {
+        if (!active || stopped.get() || callActive) return ""
+        val rate = 16000
+        val minBytes = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        require(minBytes > 0) { "Microphone buffer unavailable" }
+        val recorder = AudioRecord(
+            MediaRecorder.AudioSource.MIC, rate, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBytes * 2, rate * 2)
+        )
+        try {
+            check(recorder.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be initialized" }
+            val samples = ArrayList<Float>(rate * 8)
+            val buffer = ShortArray(2048)
+            var voiced = false
+            var silence = 0
+            var total = 0
+            commandRecorder = recorder
+            if (callActive || !active || stopped.get()) return ""
+            recorder.startRecording()
+            if (callActive) {
+                try { recorder.stop() } catch (_: Exception) { }
+                return ""
+            }
+            while (active && !stopped.get() && !callActive && total < rate * 15) {
+                val count = recorder.read(buffer, 0, buffer.size)
+                if (count <= 0) continue
+                var energy = 0.0
+                for (i in 0 until count) {
+                    val sample = buffer[i] / 32768.0f
+                    samples.add(sample)
+                    energy += sample * sample
+                }
+                total += count
+                val rms = kotlin.math.sqrt(energy / count).toFloat()
+                if (rms > 0.012f) { voiced = true; silence = 0 }
+                else if (voiced) silence += count
+                if (voiced && silence >= rate * 1.1) break
+            }
+            if (!voiced || samples.isEmpty()) return ""
+            updateNotification("Transcribing your command locally")
+            return asr?.transcribe(samples.toFloatArray(), rate).orEmpty().trim()
+        } finally {
+            if (commandRecorder === recorder) commandRecorder = null
+            try { recorder.stop() } catch (_: Exception) { }
+            recorder.release()
+        }
     }
 
-    @Test
-    fun normalizesNotificationReadAndReplyStatusPhrases() {
-        assertEquals("read notifications aloud", TenglishCommandNormalizer.normalize("ok chaduvu"))
-        assertEquals("read notifications aloud", TenglishCommandNormalizer.normalize("sare chaduvu"))
-        assertEquals("notification reply status", TenglishCommandNormalizer.normalize("reply vachinda"))
-        assertEquals("notification reply status", TenglishCommandNormalizer.normalize("message vachinda"))
+    private fun handleVoiceCommand(raw: String): String {
+        val text = raw.trim()
+        val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
+            active = false
+            getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            previousConversationIntent = null
+            return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
+        }
+        val replyRequest = Regex("^(?:reply notification with|reply to notification)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (replyRequest != null) {
+            val message = replyRequest.groupValues[1].trim().take(500)
+            val target = NotificationReplyBridge.target
+                ?: return if (language.startsWith("te")) "ఇటీవల reply చేయగల notification లేదు." else "No active notification with an inline-reply action is available."
+            if (message.isBlank()) return "The reply message is empty."
+            pendingNotificationTarget = target
+            pendingNotificationReply = message
+            return "Reply preview: $message. Nothing has been sent. Say 'confirm send reply' to send it, or 'cancel reply' to discard it."
+        }
+        if (normalized in setOf("confirm send reply", "confirm reply", "reply confirm chey")) {
+            val target = pendingNotificationTarget
+                ?: return "There is no pending reply to send."
+            val message = pendingNotificationReply
+                ?: return "There is no pending reply to send."
+            pendingNotificationTarget = null
+            pendingNotificationReply = null
+            return try {
+                val fillIn = Intent()
+                val results = android.os.Bundle().apply {
+                    putCharSequence(target.remoteInputs.first().resultKey, message)
+                }
+                android.app.RemoteInput.addResultsToIntent(target.remoteInputs, fillIn, results)
+                target.pendingIntent.send(this, 0, fillIn)
+                "Reply sent to \${target.packageName}."
+            } catch (_: Exception) {
+                "Reply could not be sent. The notification may have expired."
+            }
+        }
+        if (normalized in setOf("cancel reply", "discard reply", "reply cancel chey")) {
+            val hadPending = pendingNotificationReply != null
+            pendingNotificationReply = null
+            pendingNotificationTarget = null
+            return if (hadPending) "Discarded the pending reply. Nothing was sent." else "There is no pending reply to cancel."
+        }
+        if (normalized in setOf("time", "what time is it", "current time", "సమయం", "ఇప్పుడు సమయం ఎంత")) {
+            previousConversationIntent = null
+            val now = java.time.LocalDateTime.now()
+            return if (language.startsWith("te")) "ఇప్పుడు సమయం ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}." else "The time is ${now.format(java.time.format.DateTimeFormatter.ofPattern("h:mm a"))}."
+        }
+        if (normalized in setOf("battery", "battery status", "battery level", "బ్యాటరీ", "బ్యాటరీ స్థితి")) {
+            previousConversationIntent = null
+            val battery = getSystemService(android.content.Context.BATTERY_SERVICE) as android.os.BatteryManager
+            val percent = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+            return if (language.startsWith("te")) "మీ ఫోన్ battery ${percent} శాతం ఉంది." else "Your phone battery is at ${percent} percent."
+        }
+        val modeName = Regex("^(?:set )?mode (normal|fast|focus|driving|learning|silent)$", RegexOption.IGNORE_CASE)
+            .find(normalized)?.groupValues?.get(1)
+        if (modeName != null) {
+            assistantMode = AssistantMode.fromStored(modeName)
+            getSharedPreferences("local_assistant", MODE_PRIVATE).edit()
+                .putString("assistant_mode", assistantMode.key).apply()
+            previousConversationIntent = null
+            return "Mitra mode changed to \${assistantMode.label}."
+        }
+        val localReply = HandsFreeLocalCommands.handle(this, text, language, memory)
+        if (localReply != null) {
+            previousConversationIntent = null
+            return localReply
+        }
+        val taskReply = HandsFreeTaskCommands.handle(this, text, language)
+        if (taskReply != null) {
+            previousConversationIntent = null
+            return taskReply
+        }
+        val action = DeviceActionRouter.create(this, text)
+        if (action != null) {
+            previousConversationIntent = null
+            try {
+                action.intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(action.intent)
+                return action.reply
+            } catch (_: Throwable) {
+                return if (language.startsWith("te")) "ఈ action పూర్తి చేయడానికి ఫోన్ unlock చేసి assistant‌ను తెరవండి." else "Please unlock your phone and open the assistant to complete that action."
+            }
+        }
+        val conversation = ConversationPolicy.reply(text, previousConversationIntent)
+        if (conversation != null) {
+            previousConversationIntent = conversation.intent
+            return conversation.text
+        }
+        previousConversationIntent = null
+        val localBrain = brain
+        if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
+            val recent = memory?.recent(8).orEmpty().dropLast(1)
+            val related = memory?.search(text, 8).orEmpty()
+            val context = (related + recent).distinctBy { it.id }.sortedBy { it.id }.takeLast(16)
+                .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+            val instructions = AssistantIdentity.personaInstructions(language) + "\n" + AssistantModePolicy.instructions(assistantMode)
+            return try { runBlocking { localBrain.reply(text, context, instructions) } }
+            catch (t: Throwable) {
+                if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
+            }
+        }
+        return if (language.startsWith("te")) {
+            "మీ command గుర్తించాను: $text. పూర్తి conversational సమాధానాల కోసం local AI model‌ను import చేయాలి."
+        } else {
+            "I recognized: $text. Import a local AI model to enable full offline conversational replies."
+        }
     }
 
-    @Test
-    fun leavesUnrecognizedFreeFormTextUnchanged() {
-        val phrase = "nenu ivala konchem tired ga unna"
-        assertEquals(phrase, TenglishCommandNormalizer.normalize(phrase))
+    private fun speakReply(text: String) {
+        if (text.isBlank() || stopped.get() || callActive || !assistantMode.speechEnabled) return
+        val localTts = tts
+        if (localTts?.isReady == true) {
+            localTts.speak(text)
+            return
+        }
+        val latch = CountDownLatch(1)
+        var initStatus = TextToSpeech.ERROR
+        val engine = TextToSpeech(this) { result -> initStatus = result; latch.countDown() }
+        androidTts = engine
+        if (!latch.await(12, TimeUnit.SECONDS) || initStatus != TextToSpeech.SUCCESS) {
+            engine.shutdown()
+            throw IllegalStateException("No speech engine is ready")
+        }
+        if (callActive || stopped.get()) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
+        val wanted = if (language.startsWith("te")) "te" else "en"
+        engine.setLanguage(Locale.forLanguageTag(language))
+        val voice = engine.voices?.firstOrNull { it.locale.language == wanted && !it.isNetworkConnectionRequired }
+        if (voice == null) {
+            engine.shutdown()
+            androidTts = null
+            throw IllegalStateException("No offline ${wanted} voice installed. Import a local VITS voice model.")
+        }
+        engine.voice = voice
+        val spoken = CountDownLatch(1)
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) {}
+            override fun onDone(utteranceId: String?) { spoken.countDown() }
+            override fun onStop(utteranceId: String?, interrupted: Boolean) { spoken.countDown() }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { spoken.countDown() }
+            override fun onError(utteranceId: String?, errorCode: Int) { spoken.countDown() }
+        })
+        if (callActive || stopped.get()) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
+        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
+        spoken.await(90, TimeUnit.SECONDS)
+        engine.shutdown()
+        androidTts = null
+    }
+
+    private fun onCallStateChanged(inCall: Boolean) {
+        callActive = inCall
+        if (inCall) {
+            detector?.close()
+            detector = null
+            try { commandRecorder?.stop() } catch (_: Exception) { }
+            try { androidTts?.stop() } catch (_: Exception) { }
+            try { tts?.stop() } catch (_: Exception) { }
+            updateNotification("Call active · Hey Mitra microphone listening paused")
+        } else if (active && !stopped.get()) {
+            updateNotification("Call ended · resuming Hey Mitra wake listening")
+            restartWakeDetector()
+        }
+    }
+
+    private fun restartWakeDetector() {
+        detector?.close()
+        detector = null
+        if (active && !stopped.get() && !callActive) startWakeDetector()
+    }
+
+    private fun createChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Hands-free microphone", NotificationManager.IMPORTANCE_LOW).apply {
+                description = "Shows when Mitra is actively listening for its wake word and voice commands."
+            }
+        )
+    }
+
+    private fun listeningNotification(message: String): Notification {
+        val stopIntent = PendingIntent.getService(
+            this, 4103, Intent(this, WakeWordForegroundService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("Mitra · Hands-free")
+            .setContentText(message)
+            .setOngoing(true)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .addAction(android.R.drawable.ic_media_pause, "Stop listening", stopIntent)
+            .build()
+    }
+
+    private fun updateNotification(message: String) {
+        getSystemService(NotificationManager::class.java)
+            .notify(LISTENING_NOTIFICATION_ID, listeningNotification(message))
+    }
+
+    override fun onDestroy() {
+        active = false
+        stopped.set(true)
+        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+        detector?.close(); detector = null
+        try { commandRecorder?.stop() } catch (_: Exception) { }; commandRecorder = null
+        try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
+        try { asr?.close() } catch (_: Exception) { }; asr = null
+        try { tts?.close() } catch (_: Exception) { }; tts = null
+        try { brain?.close() } catch (_: Exception) { }; brain = null
+        try { memory?.close() } catch (_: Exception) { }; memory = null
+        try { androidTts?.shutdown() } catch (_: Exception) { }; androidTts = null
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
+        else @Suppress("DEPRECATION") stopForeground(true)
+        super.onDestroy()
     }
 }
-
