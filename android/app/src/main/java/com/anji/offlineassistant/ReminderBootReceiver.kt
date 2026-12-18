@@ -7,7 +7,7 @@ import android.content.Intent
 /** Re-registers persisted reminders after a device reboot. */
 class ReminderBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (!isRestoreAction(intent.action)) return
         ReminderStore(context).use { store ->
             store.active().forEach { reminder ->
                 val scheduled = if (reminder.triggerAt > System.currentTimeMillis()) reminder
@@ -16,5 +16,12 @@ class ReminderBootReceiver : BroadcastReceiver() {
                 ReminderScheduler.schedule(context, scheduled)
             }
         }
+    }
+
+    companion object {
+        /** Rebuild AlarmManager state after reboot or app replacement/update. */
+        fun isRestoreAction(action: String?): Boolean =
+            action == Intent.ACTION_BOOT_COMPLETED ||
+                action == Intent.ACTION_MY_PACKAGE_REPLACED
     }
 }

@@ -77,6 +77,16 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun reminderRestoreRunsAfterRebootAndAppUpdateOnly() {
+        assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_BOOT_COMPLETED))
+        assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertFalse(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_PACKAGE_REPLACED))
+        assertFalse(ReminderBootReceiver.isRestoreAction("com.example.UNRELATED"))
+        assertFalse(ReminderBootReceiver.isRestoreAction(null))
+    }
+
+    @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_invalid_${System.nanoTime()}.db"
