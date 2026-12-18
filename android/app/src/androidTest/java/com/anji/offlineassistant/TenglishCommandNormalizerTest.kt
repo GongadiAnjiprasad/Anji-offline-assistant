@@ -38,6 +38,9 @@ class TenglishCommandNormalizerTest {
         assertEquals("timer for 5 minutes", TenglishCommandNormalizer.normalize("timer pettu 5 nimishalu"))
         assertEquals("timer for 30 seconds", TenglishCommandNormalizer.normalize("countdown pettu 30 seconds"))
         assertEquals("set alarm for 7:30 pm", TenglishCommandNormalizer.normalize("alarm pettu 7:30 pm"))
+        assertEquals("open whatsapp", TenglishCommandNormalizer.normalize("whatsapp open chey"))
+        assertEquals("open youtube", TenglishCommandNormalizer.normalize("youtube start chey"))
+        assertEquals("open calculator", TenglishCommandNormalizer.normalize("calculator open cheyyi"))
     }
 
     @Test

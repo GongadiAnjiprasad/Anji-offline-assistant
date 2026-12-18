@@ -100,6 +100,15 @@ object TenglishCommandNormalizer {
             val id = taskControl.groupValues[2]
             return "agent $action #$id"
         }
+        val genericAppLaunch = Regex(
+            "^(.{1,60}?)\\s+(?:open|launch|start)\\s+(?:chey|cheyyi|che)$",
+            RegexOption.IGNORE_CASE
+        ).find(key)
+        if (genericAppLaunch != null) {
+            val appName = genericAppLaunch.groupValues[1].trim()
+            if (appName.isNotBlank()) return "open $appName"
+        }
+
         return aliases[key] ?: trimmed
     }
 }
