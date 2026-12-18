@@ -771,7 +771,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
                 val context = (recentContext + relatedMemory).distinct().takeLast(20)
                 try {
-                    val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                    val tools = listOf(
+                        LocalAgentTool("search_memory", "Search saved local conversation memory by topic") { args ->
+                            val query = args.optString("query").trim().take(240)
+                            if (query.isBlank()) "Provide a topic to search."
+                            else withContext(Dispatchers.IO) {
+                                val semantic = try {
+                                    val embedder = semanticEmbedder
+                                    if (embedder == null || semanticModelId.isBlank()) emptyList()
+                                    else memory.semanticSearch(embedder.embed(query), semanticModelId, 8)
+                                } catch (_: Throwable) { emptyList() }
+                                val lexical = memory.search(query, 8)
+                                (semantic + lexical).distinctBy { it.id }.take(8)
+                                    .joinToString("\n") { it.text }
+                                    .ifBlank { "No matching local memory was found." }
+                            }
+                        },
+                        LocalAgentTool("get_local_time", "Read the current local date and time") {
+                            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        },
+                        LocalAgentTool("search_files", "Search names in the folder the user explicitly selected; read-only") { args ->
+                            describeLocalFiles(args.optString("query").trim().take(120))
+                        },
+                        LocalAgentTool("recent_conversation", "Read recent local conversation messages") {
+                            withContext(Dispatchers.IO) {
+                                memory.recent(8).dropLast(1).joinToString("\n") { "${it.role}: ${it.text}" }
+                                    .ifBlank { "No earlier conversation is available." }
+                            }
+                        }
+                    )
+                    val agentResult = LocalAgentLoop(
+                        planner = { goal, agentContext, availableTools, previousResults ->
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults)
+                        },
+                        tools = tools,
+                        maxSteps = 8
+                    ).run(clean, context)
+                    val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
+                        localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     saveMessage("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()
