@@ -285,6 +285,7 @@ class AutomationAgent(private val context: Context) {
                         require(appName.isNotBlank() && appName.length <= 60) { "App name is invalid." }
                         val action = DeviceActionRouter.create(context, "open $appName")
                             ?: throw IllegalArgumentException("Could not resolve the requested app.")
+                        action.intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(action.intent)
                     }
                     AgentTaskStore.ACTION_SET_TIMER -> {
