@@ -302,7 +302,7 @@ object AgentTaskPlanner {
      * one unsupported or ambiguous step rejects the entire workflow before it is queued.
      */
     fun planSequence(raw: String, now: Long = System.currentTimeMillis()): List<Plan>? {
-        val steps = raw.split(Regex("(?i)\\\\s+then\\\\s+|\\\\s+tarvatha\\\\s+|\\\\s+tarvata\\\\s+|\\\\s*;\\\\s*"))
+        val steps = raw.split(Regex("(?i)\\s+then\\s+|\\s+tarvatha\\s+|\\s+tarvata\\s+|\\s*;\\s*"))
             .map { it.trim() }
             .filter { it.isNotEmpty() }
         if (steps.size !in 2..10) return null
