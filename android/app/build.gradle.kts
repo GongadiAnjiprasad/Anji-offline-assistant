@@ -3,6 +3,9 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.anji.offlineassistant"
     compileSdk = 36
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId = "com.anji.offlineassistant"
         minSdk = 26
@@ -13,9 +16,9 @@ android {
     }
     packaging {
         jniLibs {
-            // The Microsoft Java API must load its matching ONNX Runtime native library.
-            // Keep the official runtime first when Sherpa also contributes a library with
-            // the same soname; Sherpa links dynamically against this packaged runtime.
+            // Sherpa and Microsoft both package libonnxruntime.so. pickFirst only avoids
+            // duplicate APK entries; it does not guarantee ABI compatibility. The emulator
+            // load test is the compatibility gate for this dependency combination.
             pickFirsts += setOf(
                 "lib/arm64-v8a/libonnxruntime.so",
                 "lib/armeabi-v7a/libonnxruntime.so",
@@ -57,7 +60,7 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Optional user-imported multilingual embedding model; inference is local only.
-    // Declare before Sherpa so packaging pickFirst keeps the official matching JNI runtime.
+    // NOTE: dependency order does not resolve native ABI mismatches; see emulator load test.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
