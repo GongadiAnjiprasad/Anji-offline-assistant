@@ -140,7 +140,7 @@ internal object HandsFreeTaskCommands {
         if (cancelReminder != null) {
             val id = cancelReminder.groupValues[1].toLongOrNull() ?: return "Invalid reminder ID."
             return ReminderStore(context).use { store ->
-                val exists = store.active().any { it.id == id }
+                val exists = store.active().any { it.id == id } || store.blocked().any { it.id == id }
                 if (exists) {
                     ReminderScheduler.cancel(context, id)
                     store.delete(id)

@@ -349,7 +349,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val id = cancelReminder.groupValues[1].toLongOrNull() ?: -1L
             if (id <= 0L) return if (isTelugu()) "Reminder ID సరిగా లేదు." else "That reminder ID is invalid."
             return ReminderStore(this).use { store ->
-                val existed = store.active().any { it.id == id }
+                val existed = store.active().any { it.id == id } || store.blocked().any { it.id == id }
                 if (existed) { ReminderScheduler.cancel(this, id); store.delete(id) }
                 if (existed) if (isTelugu()) "Reminder #$id తొలగించాను." else "Cancelled reminder #$id."
                 else if (isTelugu()) "ఆ ID తో active reminder దొరకలేదు." else "No active reminder found with that ID."

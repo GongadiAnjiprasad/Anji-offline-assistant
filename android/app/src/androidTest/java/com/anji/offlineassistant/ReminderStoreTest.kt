@@ -63,6 +63,22 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun blockedReminderCanBeDeletedAfterRetriesAreExhausted() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_blocked_delete_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val id = store.add("Blocked reminder", System.currentTimeMillis() + 60_000L)
+            repeat(ReminderStore.MAX_DELIVERY_RETRIES + 1) {
+                store.defer(id, System.currentTimeMillis() + 900_000L)
+            }
+            assertTrue(store.blocked().any { it.id == id })
+            store.delete(id)
+            assertTrue(store.blocked().none { it.id == id })
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun completedReminderCannotBeRevivedByAStaleAlarmDeferral() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_stale_${System.nanoTime()}.db"
