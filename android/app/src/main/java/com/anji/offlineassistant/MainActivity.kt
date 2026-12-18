@@ -1316,6 +1316,52 @@ No account is created, so account deletion is not applicable. This notice descri
         }
     }
 
+
+    /**
+     * First-run setup hub. Android grants dangerous permissions individually; special
+     * notification access and SAF folder grants must be completed in their own system UI.
+     * No broad storage permission is requested.
+     */
+    private fun showGuidedSetup() {
+        val choices = arrayOf(
+            "Start hands-free setup (microphone, notifications, phone-state, wake + ASR models)",
+            "Enable notification reading and quick replies (optional)",
+            "Choose a files folder (optional, read-only)",
+            "Import offline AI model (optional)",
+            "Import offline speech-output voice (optional)"
+        )
+        AlertDialog.Builder(this)
+            .setTitle("Mitra · Guided setup")
+            .setMessage(
+                "Complete the setup steps you want. Android will ask for permissions separately. " +
+                    "Hands-free mode needs microphone, notification and phone-state permissions plus compatible wake-word and speech models. " +
+                    "Notification reading is a separate optional Settings access. File access is limited to the folder you choose. " +
+                    "AI and TTS models are optional and stay on this device. You can return here any time."
+            )
+            .setItems(choices) { dialog, which ->
+                dialog.dismiss()
+                when (which) {
+                    0 -> wakeButton?.let { toggleWakeWord(it) }
+                    1 -> {
+                        if (!BuildConfig.NOTIFICATION_ACCESS_ENABLED) {
+                            status.text = "Notification access is unavailable in this sideload-safe build."
+                        } else {
+                            try {
+                                startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            } catch (_: Exception) {
+                                status.text = "Android notification access settings are unavailable on this device."
+                            }
+                        }
+                    }
+                    2 -> browseLocalFiles()
+                    3 -> chooseLocalBrainFolder()
+                    4 -> chooseSherpaTtsFolder()
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
@@ -1403,6 +1449,11 @@ No account is created, so account deletion is not applicable. This notice descri
         modeButton = modeControl
         modeControl.setOnClickListener { showAssistantModeDialog() }
         root.addView(modeControl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+        val setup = makeButton("Setup & permissions")
+        setup.tag = "mitra_setup_button"
+        setup.contentDescription = "Open Mitra guided setup"
+        setup.setOnClickListener { showGuidedSetup() }
+        root.addView(setup, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
         val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
             id = R.id.privacy_button
             gravity = Gravity.CENTER
@@ -1421,6 +1472,12 @@ No account is created, so account deletion is not applicable. This notice descri
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
+        val setupPrefs = getSharedPreferences("mitra_setup", MODE_PRIVATE)
+        if (!setupPrefs.getBoolean("first_run_hub_shown", false) &&
+            intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
+            setupPrefs.edit().putBoolean("first_run_hub_shown", true).apply()
+            window.decorView.post { if (!isFinishing) showGuidedSetup() }
+        }
         if (intent?.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
             status.text = "Hey Mitra detected. Listening for your command…"
             startListening()
