@@ -727,6 +727,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun importSherpaTtsModel(folderUri: android.net.Uri) {
+        val requiredLanguage = if (isTelugu()) "te-IN" else "en-IN"
+        if (requiredLanguage == "te-IN") {
+            AlertDialog.Builder(this)
+                .setTitle("Confirm Telugu VITS model")
+                .setMessage("Continue only if this folder contains a Telugu Sherpa-ONNX VITS voice. If it has no Mitra language manifest, Mitra will record your confirmation. This does not verify pronunciation quality.")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Confirm & import") { _, _ ->
+                    importSherpaTtsModelFiles(folderUri, requiredLanguage, declareTelugu = true)
+                }
+                .show()
+        } else {
+            importSherpaTtsModelFiles(folderUri, requiredLanguage, declareTelugu = false)
+        }
+    }
+
+    private fun importSherpaTtsModelFiles(
+        folderUri: android.net.Uri,
+        requiredLanguage: String,
+        declareTelugu: Boolean
+    ) {
         status.text = "Importing offline speech-output model…"
         Thread {
             try {
@@ -739,6 +759,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val tokens = files.firstOrNull { it.name.equals("tokens.txt", true) }
                     ?: throw IllegalArgumentException("Folder must contain tokens.txt.")
                 val lexicon = files.firstOrNull { it.name.equals("lexicon.txt", true) }
+                val metadata = files.firstOrNull { it.name.equals("mitra-tts.properties", true) }
+                val attributionFiles = files.filter { file ->
+                    file.name.equals("LICENSE", true) ||
+                        file.name.equals("ATTRIBUTION", true) ||
+                        file.name.equals("voice.json", true)
+                }
                 val target = File(filesDir, "speech-models/tts-vits")
                 ModelDirectoryInstaller.install(
                     target,
@@ -753,18 +779,22 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(model)
                         copy(tokens)
                         lexicon?.let { copy(it) }
+                        metadata?.let { copy(it) }
+                        if (declareTelugu) {
+                            SherpaTtsImportMetadata.ensureTeluguDeclaration(staging, userConfirmed = true)
+                        }
+                        attributionFiles.forEach { copy(it) }
                     },
                     validate = { staging ->
-                        SherpaOfflineTts().use { validator -> validator.initialize(staging) }
+                        SherpaOfflineTts().use { validator ->
+                            validator.initialize(staging, requiredLanguage)
+                        }
                     }
                 )
+                // Native model initialization can be expensive; keep it off the UI thread.
+                sherpaTts.initialize(target, requiredLanguage)
                 runOnUiThread {
-                    try {
-                        sherpaTts.initialize(target)
-                        status.text = "Sherpa offline TTS model loaded. Speech is generated locally."
-                    } catch (t: Throwable) {
-                        status.text = "TTS model could not be loaded: ${t.message ?: t.javaClass.simpleName}"
-                    }
+                    status.text = "Sherpa offline TTS model loaded locally for $requiredLanguage."
                 }
             } catch (t: Throwable) {
                 runOnUiThread { status.text = "TTS import failed: ${t.message ?: t.javaClass.simpleName}" }
@@ -1247,7 +1277,7 @@ No account is created, so account deletion is not applicable. This notice descri
                             it.isFile && it.extension.equals("onnx", true)
                         } == true
                     ) {
-                        sherpaTts.initialize(ttsDirectory)
+                        sherpaTts.initialize(ttsDirectory, if (isTelugu()) "te-IN" else "en-IN")
                     }
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")

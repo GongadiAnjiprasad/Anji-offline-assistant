@@ -15,17 +15,26 @@ internal object SherpaVitsModelCompatibility {
             .orEmpty()
         require(models.size == 1) { "TTS folder must contain exactly one VITS .onnx model; found ${models.size}." }
 
-        if (requiredLanguage?.substringBefore("-")?.lowercase(Locale.ROOT) == "te") {
-            val metadata = File(modelDirectory, "mitra-tts.properties")
+        val requestedLanguage = requiredLanguage?.substringBefore("-")?.lowercase(Locale.ROOT)
+        val metadata = File(modelDirectory, "mitra-tts.properties")
+        if (requestedLanguage == "te") {
             require(metadata.isFile) {
                 "Telugu TTS needs mitra-tts.properties declaring language=te and engine=sherpa-onnx-vits."
             }
+        }
+        if (metadata.isFile) {
             val properties = Properties().apply { metadata.inputStream().use { load(it) } }
-            require(properties.getProperty("language")?.trim()?.equals("te", true) == true) {
-                "The imported VITS model is not declared as Telugu (language=te)."
+            val declaredLanguage = properties.getProperty("language")?.trim()?.lowercase(Locale.ROOT)
+            require(declaredLanguage in setOf("te", "en")) {
+                "TTS metadata must declare a supported language: language=te or language=en."
+            }
+            if (requestedLanguage != null) {
+                require(declaredLanguage == requestedLanguage) {
+                    "This TTS model declares language=$declaredLanguage but the app is set to $requestedLanguage."
+                }
             }
             require(properties.getProperty("engine")?.trim()?.equals("sherpa-onnx-vits", true) == true) {
-                "The Telugu model must declare engine=sherpa-onnx-vits."
+                "The TTS model must declare engine=sherpa-onnx-vits."
             }
         }
 

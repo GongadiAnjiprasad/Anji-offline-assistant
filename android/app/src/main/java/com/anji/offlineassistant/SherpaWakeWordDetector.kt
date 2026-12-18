@@ -105,7 +105,8 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                     val audio = ShortArray(SAMPLE_RATE / 10)
                     while (running) {
                         val count = recorder?.read(audio, 0, audio.size) ?: -1
-                        if (count <= 0) continue
+                        AudioRecordReadPolicy.requireValidCount(count)
+                        if (count == 0) continue
                         val samples = FloatArray(count) { audio[it] / 32768.0f }
                         val activeStream = stream ?: break
                         val activeSpotter = spotter ?: break

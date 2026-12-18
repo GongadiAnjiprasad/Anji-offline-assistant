@@ -63,7 +63,7 @@ class WakeWordForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> { requestSessionStop(); stopSelf(); return START_NOT_STICKY }
             ACTION_START -> startHandsFreeSession()
             else -> stopSelf()
         }
@@ -203,6 +203,9 @@ class WakeWordForegroundService : Service() {
                 }
             } else {
                 stopSelf()
+                // If Android is already destroying the service, release native
+                // runtimes only after this worker has stopped using them.
+                if (stopped.get()) releaseRuntimeResources()
             }
         }
     }
@@ -232,7 +235,8 @@ class WakeWordForegroundService : Service() {
             }
             while (active && !stopped.get() && !callActive && total < rate * 15) {
                 val count = recorder.read(buffer, 0, buffer.size)
-                if (count <= 0) continue
+                AudioRecordReadPolicy.requireValidCount(count)
+                if (count == 0) continue
                 var energy = 0.0
                 for (i in 0 until count) {
                     val sample = buffer[i] / 32768.0f
@@ -365,11 +369,14 @@ class WakeWordForegroundService : Service() {
         }
     }
 
+    private val speechGate = SpeechPlaybackGate()
+
     private fun speakReply(text: String) {
         if (text.isBlank() || stopped.get() || callActive || !assistantMode.speechEnabled) return
+        val ticket = speechGate.begin() ?: return
         val localTts = tts
         if (localTts?.isReady == true) {
-            localTts.speak(text)
+            if (speechGate.isActive(ticket)) localTts.speak(text)
             return
         }
         val latch = CountDownLatch(1)
@@ -408,7 +415,14 @@ class WakeWordForegroundService : Service() {
             androidTts = null
             return
         }
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
+        val started = speechGate.runIfActive(ticket) {
+            engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, "mitra_handsfree_reply")
+        }
+        if (!started) {
+            engine.shutdown()
+            androidTts = null
+            return
+        }
         spoken.await(90, TimeUnit.SECONDS)
         engine.shutdown()
         androidTts = null
@@ -417,13 +431,16 @@ class WakeWordForegroundService : Service() {
     private fun onCallStateChanged(inCall: Boolean) {
         callActive = inCall
         if (inCall) {
+            speechGate.pause()
             detector?.close()
             detector = null
             try { commandRecorder?.stop() } catch (_: Exception) { }
             try { androidTts?.stop() } catch (_: Exception) { }
-            try { tts?.stop() } catch (_: Exception) { }
+            try { tts?.pause() } catch (_: Exception) { }
             updateNotification("Call active · Hey Mitra microphone listening paused")
         } else if (active && !stopped.get()) {
+            speechGate.resume()
+            try { tts?.resume() } catch (_: Exception) { }
             updateNotification("Call ended · resuming Hey Mitra wake listening")
             restartWakeDetector()
         }
@@ -464,19 +481,50 @@ class WakeWordForegroundService : Service() {
             .notify(LISTENING_NOTIFICATION_ID, listeningNotification(message))
     }
 
-    override fun onDestroy() {
+    /**
+     * Stop producers first. A command worker may still be inside ASR/TTS, so
+     * native runtimes are released by that worker only after its final use.
+     */
+    private fun requestSessionStop() {
         active = false
         stopped.set(true)
+        speechGate.pause()
         getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
-        detector?.close(); detector = null
-        restartWorker?.interrupt(); restartWorker = null
-        try { commandRecorder?.stop() } catch (_: Exception) { }; commandRecorder = null
-        try { callStateMonitor?.close() } catch (_: Exception) { }; callStateMonitor = null
+        restartWorker?.interrupt()
+        restartWorker = null
+        try { detector?.close() } catch (_: Exception) { }
+        detector = null
+        try { commandRecorder?.stop() } catch (_: Exception) { }
+        try { androidTts?.stop() } catch (_: Exception) { }
+        try { tts?.stop() } catch (_: Exception) { }
+        try { worker?.interrupt() } catch (_: Exception) { }
+        try { callStateMonitor?.close() } catch (_: Exception) { }
+        callStateMonitor = null
+    }
+
+    private val runtimeReleased = AtomicBoolean(false)
+
+    private fun releaseRuntimeResources() {
+        if (!runtimeReleased.compareAndSet(false, true)) return
+        try { detector?.close() } catch (_: Exception) { }; detector = null
         try { asr?.close() } catch (_: Exception) { }; asr = null
         try { tts?.close() } catch (_: Exception) { }; tts = null
         try { brain?.close() } catch (_: Exception) { }; brain = null
         try { memory?.close() } catch (_: Exception) { }; memory = null
         try { androidTts?.shutdown() } catch (_: Exception) { }; androidTts = null
+    }
+
+    override fun onDestroy() {
+        requestSessionStop()
+        val activeWorker = worker
+        if (activeWorker != null && activeWorker !== Thread.currentThread()) {
+            try { activeWorker.join(3_000L) } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        // If the worker is still inside a native call, its finally block owns
+        // releaseRuntimeResources(); do not close an engine concurrently.
+        if (activeWorker == null || !activeWorker.isAlive) releaseRuntimeResources()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) stopForeground(STOP_FOREGROUND_REMOVE)
         else @Suppress("DEPRECATION") stopForeground(true)
         super.onDestroy()

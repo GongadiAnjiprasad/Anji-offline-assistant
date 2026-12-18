@@ -58,7 +58,44 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
-          script: gradle -p android --no-daemon connectedDebugAndroidTest
+          script: |
+            set -euo pipefail; MODEL_DIR="$(mktemp -d)"; curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true" --output "$MODEL_DIR/model.onnx"; curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true" --output "$MODEL_DIR/tokens.txt"; test "$(stat -c%s "$MODEL_DIR/model.onnx")" -gt 1000000; adb shell mkdir -p /data/local/tmp/mitra-test-tts; adb push "$MODEL_DIR/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx; adb push "$MODEL_DIR/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt; gradle -p android --no-daemon connectedDebugAndroidTest
+      - name: Verify and print Android instrumentation test report
+        run: |
+          python3 - <<'PY'
+          import glob
+          import sys
+          import xml.etree.ElementTree as ET
+
+          reports = glob.glob("android/app/build/outputs/androidTest-results/connected/debug/*.xml")
+          if not reports:
+              print("ERROR: No Android instrumentation XML reports were produced.")
+              sys.exit(1)
+
+          total = failures = errors = telugu_pass = telugu_seen = 0
+          for report in reports:
+              root = ET.parse(report).getroot()
+              for case in root.iter("testcase"):
+                  total += 1
+                  classname = case.attrib.get("classname", "")
+                  name = case.attrib.get("name", "")
+                  is_telugu = "TeluguVitsInferenceTest" in classname or "TeluguVitsInferenceTest" in name
+                  failed = case.find("failure") is not None or case.find("error") is not None
+                  failures += int(case.find("failure") is not None)
+                  errors += int(case.find("error") is not None)
+                  if is_telugu:
+                      telugu_seen += 1
+                      if not failed:
+                          telugu_pass += 1
+                      print(f"Telugu VITS test: {'FAIL' if failed else 'PASS'} — {classname}.{name}")
+          print(f"Android instrumentation summary: {total} tests, {failures} failures, {errors} errors")
+          if telugu_seen == 0:
+              print("ERROR: TeluguVitsInferenceTest was not present in the instrumentation reports.")
+              sys.exit(1)
+          if telugu_pass == 0 or failures or errors:
+              print("ERROR: Instrumentation tests did not all pass, or Telugu VITS inference did not pass.")
+              sys.exit(1)
+          PY
       - name: Verify APK signature and package metadata
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk

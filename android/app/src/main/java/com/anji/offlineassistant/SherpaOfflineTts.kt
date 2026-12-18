@@ -1,5 +1,4 @@
 package com.anji.offlineassistant
-
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -8,43 +7,30 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
-import java.util.Properties
 
-/**
- * Optional fully-local Sherpa-ONNX VITS speech output.
- *
- * Import a compatible VITS model directory containing one .onnx model,
- * tokens.txt and (when required by that model) lexicon.txt. Model weights
- * are user-supplied and are never downloaded or bundled by this app.
- */
+/** Optional fully-local Sherpa-ONNX VITS speech output. Models are user-supplied; no downloads. */
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
-    @Volatile private var interrupted = false
+    private val playbackGate = SpeechPlaybackGate()
     @Volatile private var modelError: String? = null
-
     val isReady: Boolean get() = engine != null
     val lastError: String? get() = modelError
 
-    @Synchronized
-    fun initialize(modelDirectory: File, requiredLanguage: String? = null) {
+    @Synchronized fun initialize(modelDirectory: File, requiredLanguage: String? = null) {
         close()
         val files = SherpaVitsModelCompatibility.resolve(modelDirectory, requiredLanguage)
         try {
-            engine = OfflineTts(
-                config = OfflineTtsConfig(
-                    model = OfflineTtsModelConfig(
-                        vits = OfflineTtsVitsModelConfig(
-                            model = files.model.absolutePath,
-                            tokens = files.tokens.absolutePath,
-                            lexicon = files.lexicon?.absolutePath.orEmpty()
-                        ),
-                        numThreads = 2,
-                        provider = "cpu"
-                    )
-                )
-            )
+            engine = OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(
+                vits = OfflineTtsVitsModelConfig(
+                    model = files.model.absolutePath,
+                    tokens = files.tokens.absolutePath,
+                    lexicon = files.lexicon?.absolutePath.orEmpty()
+                ),
+                numThreads = 2, provider = "cpu"
+            )))
             modelError = null
+            playbackGate.resume()
         } catch (t: Throwable) {
             engine = null
             modelError = t.message ?: t.javaClass.simpleName
@@ -57,58 +43,38 @@ class SherpaOfflineTts : AutoCloseable {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
         val clean = text.trim()
         if (clean.isEmpty()) return
-        interrupted = false
+        val ticket = playbackGate.begin() ?: return
         val generated = active.generate(clean)
-        if (interrupted) return
+        if (!playbackGate.isActive(ticket)) return
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
-        val minBuffer = AudioTrack.getMinBufferSize(
-            generated.sampleRate,
-            AudioFormat.CHANNEL_OUT_MONO,
-            AudioFormat.ENCODING_PCM_FLOAT
-        )
+        val minBuffer = AudioTrack.getMinBufferSize(generated.sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         require(minBuffer > 0) { "Audio output is not available." }
-        // Stream in bounded chunks rather than allocating one potentially huge
-        // static AudioTrack buffer for the entire generated utterance.
-        val bufferBytes = maxOf(minBuffer, 16 * 1024)
         val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(generated.sampleRate)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-                    .build()
-            )
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+            .setAudioFormat(AudioFormat.Builder().setSampleRate(generated.sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).setEncoding(AudioFormat.ENCODING_PCM_FLOAT).build())
             .setTransferMode(AudioTrack.MODE_STREAM)
-            .setBufferSizeInBytes(bufferBytes)
+            .setBufferSizeInBytes(maxOf(minBuffer, 16 * 1024))
             .build()
         activeTrack = track
         try {
             check(track.state == AudioTrack.STATE_INITIALIZED) { "Android could not initialize audio output." }
-            if (interrupted) return
+            if (!playbackGate.isActive(ticket)) return
             track.play()
             var offset = 0
-            while (offset < generated.samples.size && !interrupted) {
+            while (offset < generated.samples.size && playbackGate.isActive(ticket)) {
                 val count = minOf(4_096, generated.samples.size - offset)
                 val written = track.write(generated.samples, offset, count, AudioTrack.WRITE_BLOCKING)
                 check(written > 0) { "Audio output stopped while writing speech (code $written)." }
                 offset += written
             }
             val deadline = System.currentTimeMillis() + 120_000L
-            while (!interrupted && track.playbackHeadPosition.toLong() < offset.toLong() &&
-                track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) {
-                Thread.sleep(20L)
-            }
-            if (!interrupted) {
-                check(track.playbackHeadPosition.toLong() >= offset.toLong()) {
-                    "Audio playback ended before the full reply was played."
-                }
+            while (playbackGate.isActive(ticket) && track.playbackHeadPosition.toLong() < offset.toLong() &&
+                track.playState == AudioTrack.PLAYSTATE_PLAYING && System.currentTimeMillis() < deadline) Thread.sleep(20L)
+            if (playbackGate.isActive(ticket)) check(track.playbackHeadPosition.toLong() >= offset.toLong()) {
+                "Audio playback ended before the full reply was played."
             }
         } finally {
             if (activeTrack === track) activeTrack = null
@@ -119,14 +85,21 @@ class SherpaOfflineTts : AutoCloseable {
         }
     }
 
+    /** Cancel the current utterance without disabling future speech. */
     fun stop() {
-        interrupted = true
+        playbackGate.cancel()
         try { activeTrack?.stop() } catch (_: Exception) { }
     }
+    /** Pause speech across a cellular call, including synthesis not yet playing. */
+    fun pause() {
+        playbackGate.pause()
+        try { activeTrack?.stop() } catch (_: Exception) { }
+    }
+    /** Resume speech after a cellular call ends. */
+    fun resume() { playbackGate.resume() }
 
-    @Synchronized
-    override fun close() {
-        stop()
+    @Synchronized override fun close() {
+        pause()
         try { engine?.release() } catch (_: Exception) { }
         engine = null
     }
