@@ -12,6 +12,7 @@ from .commands import CommandResult, handle_text
 from .conversation import conversational_reply
 from .freefall_bridge import FreefallBridge, FreefallUnavailable
 from .memory import LocalMemory
+from .embeddings import OllamaLocalEmbeddings
 from .windows_actions import WindowsActions, WindowsActionUnavailable
 
 
@@ -26,7 +27,7 @@ class MitraAssistant:
 
     def __init__(self, memory_path: str | Path | None = None, user_name: str = "Anji", preferences_path: str | Path | None = None):
         default_path = Path.home() / ".mitra-assistant" / "memory.json"
-        self.memory = LocalMemory(memory_path or default_path)
+        self.memory = LocalMemory(memory_path or default_path, embedding_provider=OllamaLocalEmbeddings.from_environment())
         self.user_name = user_name
         self.freefall = FreefallBridge()
         self.windows_actions = WindowsActions()
@@ -161,7 +162,7 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, or help.")
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, or help. Optional semantic recall: install Ollama locally, pull a multilingual embedding model, then set MITRA_EMBEDDING_MODEL.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
