@@ -97,7 +97,7 @@ class LocalMemory:
             try:
                 vector = self.embedding_provider.embed(item)
                 vectors = self._read_vectors()
-                vectors.append({"text": item, "created_at": items[-1]["created_at"], "vector": vector})
+                vectors.append({"text": item, "created_at": items[-1]["created_at"], "model": getattr(self.embedding_provider, "model", "default"), "vector": vector})
                 self._write_atomic(self.vector_path, vectors)
             except (EmbeddingUnavailable, OSError, ValueError):
                 # A local model being offline never prevents a note from being saved.
@@ -115,15 +115,17 @@ class LocalMemory:
         if self.embedding_provider is not None:
             try:
                 query_vector = self.embedding_provider.embed(query)
-                vectors = self._read_vectors()
+                model_id = getattr(self.embedding_provider, "model", "default")
+                vectors = [item for item in self._read_vectors() if item.get("model", "default") == model_id]
+                initial_count = len(vectors)
                 indexed_texts = {item["text"] for item in vectors}
                 # Backfill legacy notes once a local embedding model is configured.
                 for item in self.all()[:2000]:
                     if item["text"] in indexed_texts:
                         continue
                     vector = self.embedding_provider.embed(item["text"])
-                    vectors.append({"text": item["text"], "created_at": item.get("created_at", ""), "vector": vector})
-                if len(vectors) > len(indexed_texts):
+                    vectors.append({"text": item["text"], "created_at": item.get("created_at", ""), "model": model_id, "vector": vector})
+                if len(vectors) > initial_count:
                     self._write_atomic(self.vector_path, vectors)
                 ranked_vectors = []
                 for index, item in enumerate(vectors):
