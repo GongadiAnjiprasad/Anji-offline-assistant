@@ -89,6 +89,20 @@ internal object HandsFreeTaskCommands {
             else "Task #${result.id} failed: ${result.lastError ?: "unknown error"}."
         }
 
+        val wallClock = WallClockRecurringReminder.parse(text)
+        if (wallClock != null) {
+            return try {
+                ReminderStore(context).use { store ->
+                    val due = WallClockRecurringReminder.nextOccurrence(wallClock.minuteOfDay, System.currentTimeMillis())
+                    val id = store.add(wallClock.task, due, wallClockMinute = wallClock.minuteOfDay)
+                    val reminder = store.active().first { it.id == id }
+                    val exact = ReminderScheduler.schedule(context, reminder) == ReminderScheduler.Precision.EXACT
+                    val message = "I'll remind you every day at ${wallClock.label}: ${wallClock.task}"
+                    if (exact) message else "$message (approximate timing; Android exact-alarm access is unavailable)."
+                }
+            } catch (t: Throwable) { "I couldn't save that daily reminder: ${t.message ?: "error"}" }
+        }
+
         val recurring = RecurringReminderCommand.parse(text)
         if (recurring != null) {
             return try {
@@ -139,7 +153,7 @@ internal object HandsFreeTaskCommands {
                 if (items.isEmpty() && blocked.isEmpty()) "You have no active reminders."
                 else {
                     val pending = items.map {
-                        "Reminder #${it.id}: ${it.text}, ${DateFormat.getDateTimeInstance().format(Date(it.triggerAt))}" + if (it.repeatIntervalMs > 0L) ", repeats every ${RecurringReminderCommand.labelFor(it.repeatIntervalMs)}" else ""
+                        "Reminder #${it.id}: ${it.text}, ${DateFormat.getDateTimeInstance().format(Date(it.triggerAt))}" + when { it.wallClockMinute != null -> ", repeats daily at ${WallClockRecurringReminder.label(it.wallClockMinute)}"; it.repeatIntervalMs > 0L -> ", repeats every ${RecurringReminderCommand.labelFor(it.repeatIntervalMs)}"; else -> "" }
                     }
                     val stopped = blocked.map {
                         "Reminder #${it.id}: ${it.text}; notifications disabled, delivery stopped after ${it.deliveryAttempts} retries."

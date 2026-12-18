@@ -152,6 +152,39 @@ class ReminderStoreTest {
         assertNull(RecurringReminderCommand.parse("every day"))
     }
 
+
+    @Test
+    fun wallClockDailyReminderParserAndSchedulingHandleDayRollover() {
+        val zone = java.time.ZoneId.of("Asia/Kolkata")
+        val before = java.time.ZonedDateTime.of(2026, 12, 18, 8, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val due = java.time.ZonedDateTime.of(2026, 12, 18, 9, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(WallClockRecurringReminder.nextOccurrence(540, before, zone) == due)
+        val after = java.time.ZonedDateTime.of(2026, 12, 18, 10, 0, 0, 0, zone).toInstant().toEpochMilli()
+        val tomorrow = java.time.ZonedDateTime.of(2026, 12, 19, 9, 0, 0, 0, zone).toInstant().toEpochMilli()
+        assertTrue(WallClockRecurringReminder.nextOccurrence(540, after, zone) == tomorrow)
+        val parsed = WallClockRecurringReminder.parse("remind me every day at 9 am to stretch")
+        assertNotNull(parsed)
+        assertTrue(parsed!!.minuteOfDay == 540)
+        assertNull(WallClockRecurringReminder.parse("every day at 25:90 to stretch"))
+    }
+
+    @Test
+    fun wallClockReminderPersistsAndAdvancesAfterDelivery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_wall_clock_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val minute = 9 * 60
+            val due = WallClockRecurringReminder.nextOccurrence(minute, System.currentTimeMillis() - 1L)
+            val id = store.add("Stretch", due, wallClockMinute = minute)
+            assertTrue(store.active().single().wallClockMinute == minute)
+            val next = store.complete(id, due + 1_000L)
+            assertNotNull(next)
+            assertTrue(next!!.wallClockMinute == minute)
+            assertTrue(next.triggerAt > due)
+        }
+        context.deleteDatabase(dbName)
+    }
+
     @Test
     fun pastDueReminderIsRejected() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
