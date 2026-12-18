@@ -248,6 +248,11 @@ class WakeWordForegroundService : Service() {
             val percent = battery.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
             return if (language.startsWith("te")) "మీ ఫోన్ battery ${percent} శాతం ఉంది." else "Your phone battery is at ${percent} percent."
         }
+        val localReply = HandsFreeLocalCommands.handle(this, text, language, memory)
+        if (localReply != null) {
+            previousConversationIntent = null
+            return localReply
+        }
         val taskReply = HandsFreeTaskCommands.handle(this, text, language)
         if (taskReply != null) {
             previousConversationIntent = null
