@@ -120,9 +120,8 @@ class LocalMemory:
                 initial_count = len(vectors)
                 indexed_texts = {item["text"] for item in vectors}
                 # Backfill legacy notes once a local embedding model is configured.
-                for item in self.all()[:2000]:
-                    if item["text"] in indexed_texts:
-                        continue
+                missing = [item for item in self.all() if item["text"] not in indexed_texts][:2000]
+                for item in missing:
                     vector = self.embedding_provider.embed(item["text"])
                     vectors.append({"text": item["text"], "created_at": item.get("created_at", ""), "model": model_id, "vector": vector})
                 if len(vectors) > initial_count:
