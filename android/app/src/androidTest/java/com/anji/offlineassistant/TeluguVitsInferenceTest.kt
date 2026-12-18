@@ -24,25 +24,18 @@ class TeluguVitsInferenceTest {
             "Cannot create Telugu VITS test directory: ${modelDirectory.absolutePath}"
         }
 
-        // run-as copies the large CI-only weights into this app's private files
-        // directory; this avoids relying on scoped external-storage path guesses.
+        // UiAutomation shell output can be empty even when a command ran.
+        // Invoke each run-as copy separately, then verify the resulting files
+        // from the app process instead of relying on shell output/exit markers.
         val stagedDirectory = "/data/local/tmp/mitra-test-tts"
         val modelPath = File(modelDirectory, "model.onnx").absolutePath
         val tokensPath = File(modelDirectory, "tokens.txt").absolutePath
-        // Execute the copy as one run-as shell so both stdout and stderr, plus
-        // the actual exit status, are visible to the instrumentation test.
-        val shell = "run-as ${context.packageName} sh -c " +
-            "'mkdir -p ${modelDirectory.absolutePath} && " +
-            "cp $stagedDirectory/model.onnx $modelPath && " +
-            "cp $stagedDirectory/tokens.txt $tokensPath' 2>&1; " +
-            "echo __MITRA_EXIT:\$?"
-        val shellOutput = instrumentation.uiAutomation.executeShellCommand(shell).use { descriptor ->
-            FileInputStream(descriptor.fileDescriptor).bufferedReader().use { it.readText() }
-        }
-        val exitMarker = Regex("__MITRA_EXIT:(\\d+)").find(shellOutput)
-        check(exitMarker?.groupValues?.get(1) == "0") {
-            "Could not stage Telugu VITS model into app private files; shell output: $shellOutput"
-        }
+        instrumentation.uiAutomation.executeShellCommand(
+            "run-as ${context.packageName} cp $stagedDirectory/model.onnx $modelPath"
+        ).close()
+        instrumentation.uiAutomation.executeShellCommand(
+            "run-as ${context.packageName} cp $stagedDirectory/tokens.txt $tokensPath"
+        ).close()
 
         val modelFile = File(modelDirectory, "model.onnx")
         check(modelFile.length() > 1_000_000L) {
