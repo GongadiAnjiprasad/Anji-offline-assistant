@@ -1,6 +1,7 @@
 package com.anji.offlineassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,7 +12,7 @@ import java.io.File
 class ModelDirectoryInstallerTest {
     @Test
     fun failedValidationPreservesExistingModel() {
-        val root = File(System.getProperty("java.io.tmpdir"), "mitra-model-${System.nanoTime()}")
+        val root = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "mitra-model-${System.nanoTime()}")
         val target = File(root, "model")
         assertTrue(target.mkdirs())
         File(target, "version.txt").writeText("working")
