@@ -712,18 +712,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     ?: throw IllegalArgumentException("Folder must contain tokens.txt.")
                 val lexicon = files.firstOrNull { it.name.equals("lexicon.txt", true) }
                 val target = File(filesDir, "speech-models/tts-vits")
-                target.deleteRecursively()
-                target.mkdirs()
-                fun copy(source: DocumentFile) {
-                    val name = source.name ?: throw IllegalArgumentException("A model file has no name.")
-                    contentResolver.openInputStream(source.uri).use { input ->
-                        requireNotNull(input) { "Cannot read $name" }
-                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                ModelDirectoryInstaller.install(
+                    target,
+                    populate = { staging ->
+                        fun copy(source: DocumentFile) {
+                            val name = source.name ?: throw IllegalArgumentException("A model file has no name.")
+                            contentResolver.openInputStream(source.uri).use { input ->
+                                requireNotNull(input) { "Cannot read $name" }
+                                FileOutputStream(File(staging, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                            }
+                        }
+                        copy(model)
+                        copy(tokens)
+                        lexicon?.let { copy(it) }
+                    },
+                    validate = { staging ->
+                        SherpaOfflineTts().use { validator -> validator.initialize(staging) }
                     }
-                }
-                copy(model)
-                copy(tokens)
-                lexicon?.let { copy(it) }
+                )
                 runOnUiThread {
                     try {
                         sherpaTts.initialize(target)
@@ -770,21 +776,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val decoder = choose("decoder")
                 val tokens = files.firstOrNull { it.name?.endsWith("tokens.txt", true) == true }
                     ?: throw IllegalArgumentException("Missing tokens.txt")
-                val target = java.io.File(filesDir, "speech-models/whisper-multilingual")
-                target.mkdirs()
-                fun copy(source: DocumentFile, name: String) {
-                    val inputStream = contentResolver.openInputStream(source.uri)
-                        ?: throw IllegalStateException("Cannot read ${source.name}")
-                    inputStream.use { input ->
-                        java.io.FileOutputStream(java.io.File(target, name)).use { output -> input.copyTo(output) }
+                val target = File(filesDir, "speech-models/whisper-multilingual")
+                ModelDirectoryInstaller.install(
+                    target,
+                    populate = { staging ->
+                        fun copy(source: DocumentFile, name: String) {
+                            val inputStream = contentResolver.openInputStream(source.uri)
+                                ?: throw IllegalStateException("Cannot read ${source.name}")
+                            inputStream.use { input ->
+                                FileOutputStream(File(staging, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                            }
+                        }
+                        copy(encoder, "encoder.onnx")
+                        copy(decoder, "decoder.onnx")
+                        copy(tokens, "tokens.txt")
+                    },
+                    validate = { staging ->
+                        require(listOf("encoder.onnx", "decoder.onnx", "tokens.txt").all { File(staging, it).length() > 0L }) {
+                            "The selected ASR model files are incomplete."
+                        }
+                        require(WhisperLanguageSupport.supportsTeluguEnglish(File(staging, "tokens.txt").readText())) {
+                            "Choose a multilingual Whisper model whose tokens include both English and Telugu."
+                        }
                     }
-                }
-                copy(encoder, "encoder.onnx")
-                copy(decoder, "decoder.onnx")
-                copy(tokens, "tokens.txt")
-                require(WhisperLanguageSupport.supportsTeluguEnglish(File(target, "tokens.txt").readText())) {
-                    "Choose a multilingual Whisper model whose tokens include both English and Telugu."
-                }
+                )
                 runOnUiThread {
                     status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
                     continuePendingHandsFreeStart()
@@ -874,20 +889,30 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     "tokens.txt",
                     "keywords.txt"
                 )
-                val target = File(filesDir, "wake-word/english-kws").apply { mkdirs() }
-                required.forEach { name ->
-                    val source = find(name)
-                    contentResolver.openInputStream(source.uri).use { input ->
-                        requireNotNull(input) { "Cannot read $name" }
-                        FileOutputStream(File(target, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                val target = File(filesDir, "wake-word/english-kws")
+                ModelDirectoryInstaller.install(
+                    target,
+                    populate = { staging ->
+                        required.forEach { name ->
+                            val source = find(name)
+                            contentResolver.openInputStream(source.uri).use { input ->
+                                requireNotNull(input) { "Cannot read $name" }
+                                FileOutputStream(File(staging, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                            }
+                        }
+                    },
+                    validate = { staging ->
+                        require(required.all { File(staging, it).isFile && File(staging, it).length() > 0L }) {
+                            "The selected wake-word model files are incomplete."
+                        }
+                        require(WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                            File(staging, "keywords.txt").readText(),
+                            File(staging, "tokens.txt").readText()
+                        )) {
+                            "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and import it again."
+                        }
                     }
-                }
-                val configuredKeywords = File(target, "keywords.txt").readText()
-                require(configuredKeywords.lineSequence().any {
-                    it.substringAfterLast('@', "").trim().equals("HEY_MITRA", ignoreCase = true)
-                }) {
-                    "This model is not configured for Hey Mitra. Regenerate keywords.txt from this model's bpe.model and tokens.txt with the HEY_MITRA tag, then import it again."
-                }
+                )
                 runOnUiThread {
                     wakeWordDetector?.close()
                     wakeWordDetector = SherpaWakeWordDetector(target)
