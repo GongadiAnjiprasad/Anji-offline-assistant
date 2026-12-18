@@ -13,7 +13,9 @@ object DeviceActionRouter {
     data class Action(val reply: String, val intent: Intent)
 
     fun create(context: Context, raw: String): Action? {
-        val text = raw.trim()
+        // Run the shared deterministic alias layer before routing so Tenglish aliases
+        // reach the same guarded Android intents as their English equivalents.
+        val text = TenglishCommandNormalizer.normalize(raw).trim()
         val lower = text.lowercase(Locale.ROOT)
         when {
             lower in setOf("open settings", "settings open", "settings తెరువు", "సెట్టింగ్స్ తెరువు") ->
@@ -52,6 +54,25 @@ object DeviceActionRouter {
             return Action("Opening your SMS app. Review the message and tap Send yourself.", intent)
         }
 
+        val timer = Regex("^(?:set )?timer(?: for)?\\s+(\\d{1,5})\\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)$", RegexOption.IGNORE_CASE).find(text)
+        if (timer != null) {
+            val amount = timer.groupValues[1].toIntOrNull() ?: return null
+            val unit = timer.groupValues[2].lowercase(Locale.ROOT)
+            val multiplier = when {
+                unit.startsWith("h") -> 3600
+                unit.startsWith("m") -> 60
+                else -> 1
+            }
+            val seconds = amount.toLong() * multiplier
+            if (seconds !in 1L..86_400L) return null
+            val intent = Intent(AlarmClock.ACTION_SET_TIMER).apply {
+                putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
+                putExtra(AlarmClock.EXTRA_MESSAGE, "Anji Assistant")
+                putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+            }
+            return Action("Opening Clock to review the timer.", intent)
+        }
+
         val alarm = Regex("^(?:set )?alarm(?: for)?\\s+(\\d{1,2})(?::(\\d{2}))?(?:\\s+(am|pm))?$", RegexOption.IGNORE_CASE).find(text)
         if (alarm != null) {
             var hour = alarm.groupValues[1].toIntOrNull() ?: return null
@@ -78,17 +99,19 @@ object DeviceActionRouter {
             val pm = context.packageManager
             val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
             val matches = pm.queryIntentActivities(launcher, 0)
+            // Never guess from a partial label: "open music" must not launch an
+            // arbitrary app whose label happens to contain that word.
             val match = matches.firstOrNull {
-                it.loadLabel(pm).toString().equals(requested, ignoreCase = true) ||
+                it.loadLabel(pm).toString().trim().equals(requested, ignoreCase = true) ||
                     it.activityInfo.packageName.equals(requested, ignoreCase = true)
-            } ?: matches.firstOrNull { it.loadLabel(pm).toString().contains(requested, ignoreCase = true) }
+            }
             val launchIntent = match?.let { pm.getLaunchIntentForPackage(it.activityInfo.packageName) }
                 ?: pm.getLaunchIntentForPackage(requested)
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 return Action("Opening " + (match?.loadLabel(pm) ?: requested) + ".", launchIntent)
             }
-            return Action("I couldn't find an installed app named '" + requested + "'.",
+            return Action("I couldn't match an installed app named '" + requested + "' exactly. Please say its full app name; I won't guess.",
                 Intent(Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS))
         }
         return null

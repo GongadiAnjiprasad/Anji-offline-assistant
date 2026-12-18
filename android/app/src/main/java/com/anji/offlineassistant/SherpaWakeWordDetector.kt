@@ -11,14 +11,30 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import java.io.File
 import kotlin.concurrent.thread
 
+internal object WakeWordKeywordSupport {
+    /** Reject a Hey Mitra tag whose token sequence cannot be resolved by this model tokenizer. */
+    fun containsValidHeyMitraKeyword(keywordsText: String, tokensText: String): Boolean {
+        val vocabulary = tokensText.lineSequence()
+            .mapNotNull { it.trim().split(Regex("\\s+")).firstOrNull()?.takeIf(String::isNotBlank) }
+            .toSet()
+        if (vocabulary.isEmpty()) return false
+        return keywordsText.lineSequence().any { line ->
+            val parts = line.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+            val tagIndex = parts.indexOfLast { it.startsWith("@") }
+            tagIndex > 0 &&
+                parts[tagIndex].equals("@HEY_MITRA", ignoreCase = true) &&
+                parts.take(tagIndex).all { it in vocabulary }
+        }
+    }
+}
+
 /**
- * Foreground-only wake-word listener based on sherpa-onnx v2.0.1 KWS Android sample.
- * It listens only while the user explicitly starts it from the visible app.
+ * Local wake-word detector used by the user-started hands-free foreground service.
  */
 class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     companion object {
         private const val SAMPLE_RATE = 16000
-        private const val WAKE_PHRASE = "hello"
+        private const val WAKE_PHRASE = AssistantIdentity.WAKE_PHRASE
         private const val ENCODER = "encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
         private const val DECODER = "decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
         private const val JOINER = "joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
@@ -31,8 +47,19 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     private var worker: Thread? = null
 
     val isModelInstalled: Boolean
-        get() = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
-            .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
+        get() {
+            val filesPresent = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
+                .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
+            if (!filesPresent) return false
+            // Sherpa returns the original @tag from the keyword file. Do not accept
+            // a stock "hello" model that would silently never trigger Hey Mitra.
+            return try {
+                WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                    File(modelDirectory, "keywords.txt").readText(),
+                    File(modelDirectory, "tokens.txt").readText()
+                )
+            } catch (_: Exception) { false }
+        }
 
     @Synchronized
     fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
@@ -58,7 +85,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
         )
         try {
             spotter = KeywordSpotter(config = config)
-            stream = spotter!!.createStream(WAKE_PHRASE)
+            stream = spotter!!.createStream()
             val minBytes = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT
             )
@@ -71,8 +98,9 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             require(recorder?.state == AudioRecord.STATE_INITIALIZED) { "Microphone could not be initialized" }
             recorder?.startRecording()
             running = true
-            worker = thread(name = "HelloWakeWord", start = true) {
+            worker = thread(name = "MitraWakeWord", start = true) {
                 var detected = false
+                var failure: String? = null
                 try {
                     val audio = ShortArray(SAMPLE_RATE / 10)
                     while (running) {
@@ -87,7 +115,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                             val keyword = activeSpotter.getResult(activeStream).keyword
                             if (keyword.isNotBlank()) {
                                 activeSpotter.reset(activeStream)
-                                if (keyword.contains(WAKE_PHRASE, ignoreCase = true)) {
+                                if (AssistantIdentity.matchesWakeWordLabel(keyword)) {
                                     detected = true
                                     running = false
                                     break
@@ -96,10 +124,12 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                         }
                     }
                 } catch (t: Throwable) {
-                    onError(t.message ?: t.javaClass.simpleName)
+                    failure = t.message ?: t.javaClass.simpleName
                 } finally {
+                    // Release resources before notifying the service; it may restart immediately.
                     releaseAudio()
-                    if (detected) onWakeWord()
+                    releaseSpotter()
+                    if (detected) onWakeWord() else failure?.let(onError)
                 }
             }
         } catch (t: Throwable) {
@@ -112,10 +142,27 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     @Synchronized
     fun stop() {
         running = false
-        releaseAudio()
-        try { worker?.join(700) } catch (_: InterruptedException) { }
-        worker = null
-        releaseSpotter()
+        // Stop the blocking microphone read first, but keep the native stream and
+        // spotter alive until the decode worker exits. Releasing either while
+        // acceptWaveform/decode is in progress can race native Sherpa resources.
+        try { recorder?.stop() } catch (_: Exception) { }
+        val activeWorker = worker
+        if (activeWorker != null && activeWorker !== Thread.currentThread()) {
+            try {
+                activeWorker.join(1_500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
+        if (activeWorker == null || !activeWorker.isAlive) {
+            // The worker's finally block normally owns cleanup. This is also
+            // safe for a detector stopped before its worker was created.
+            releaseAudio()
+            releaseSpotter()
+            worker = null
+        }
+        // If native decoding is still finishing, its finally block releases
+        // the recorder, stream and spotter when it exits.
     }
 
     private fun releaseAudio() {

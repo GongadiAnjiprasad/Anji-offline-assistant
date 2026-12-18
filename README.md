@@ -1,35 +1,66 @@
-# Anji Offline Assistant
+# Mitra Offline Assistant
 
-Offline-first personal assistant for Windows and Android. This branch currently focuses on the Android implementation.
+Local-first personal assistant for Android and Windows, with Telugu, English and Tenglish goals. The Android implementation is the primary feature set; Windows currently has a persistent local text-mode foundation and is not yet at voice parity.
+
+## Identity
+- Assistant name: **Mitra**
+- Android wake phrase: **Hey Mitra**
+- User address: **Anji**
+- Responses should be contextual and natural; fixed sample phrases are not a required response template.
 
 ## Android implementation
-- Local conversation history and keyword-based memory retrieval using SQLite.
-- Optional LiteRT-LM local language model import; model inference has no cloud fallback.
-- Optional Sherpa-ONNX multilingual ASR import for local speech recognition, with Android on-device recognition as a no-cloud fallback.
-- Optional Sherpa-ONNX VITS TTS import for local neural speech output; imported AI and TTS models are restored from app-private storage on subsequent launches.
-- Optional Sherpa-ONNX keyword spotting for the “Hello” wake phrase while the app is open and the user has enabled it.
-- Telugu, English and Tenglish command normalization and UI language selection. Recognition accuracy depends on the selected model and needs target-phone validation.
+- Local conversation history and lexical memory retrieval using SQLite.
+- Optional LiteRT-LM local language model import; inference has no cloud fallback.
+- Optional Sherpa-ONNX multilingual ASR import with Whisper language auto-detection for compatible multilingual models; a fixed language mode remains available for single-language model setups.
+- Optional Sherpa-ONNX VITS TTS import for local neural speech output.
+- User-started hands-free foreground service: local wake-word detection → command capture → ASR → local command/AI response → spoken reply → wake-word listening.
+- Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
+- Telugu, English and Tenglish command normalization and UI language selection. Recognition quality depends on imported model compatibility and requires physical-phone validation.
 - Permission-conscious phone actions: calls open the dialer, SMS opens a reviewable composer, alarms open the Clock UI, and sensitive actions are not silently sent.
-- Local reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
+- Local one-time and recurring reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
+
+## Windows / desktop
+- Local text-mode Mitra shell with persistent JSON memory and local mode preferences.
+- Supports saving, recalling and clearing local notes, help and local time.
+- Supports `mode normal`, `mode fast`, `mode focus`, `mode driving`, `mode learning`, and `mode silent`; the selection persists locally. Silent mode keeps text replies but suppresses voice output. Driving mode blocks live Freefall computer execution, and Focus mode avoids playful diversions.
+- Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
+
+
+### Optional Freefall computer use (Windows)
+- Mitra can invoke the separately installed Freefall Windows client for app-scoped screen understanding and computer-use tasks.
+- `computer preview <app.exe> <task>` is dry-run; `computer guide <app.exe> <task>` does not act; `computer run <app.exe> <task>` explicitly enables background actions in that app.
+- This integration requires a local Ollama, LM Studio or vLLM model. Hosted providers and remote model endpoints are blocked. Freefall remains a separate preview dependency; Android does not gain PC-control features.
+- Setup and privacy details: [Freefall Windows integration](docs/FREEFALL_WINDOWS_INTEGRATION.md).
 
 ## Offline and model setup
-The app does not download model weights automatically. Users must supply compatible model files through the in-app import controls:
+The app does not download model weights automatically. Users must supply compatible model files through in-app import controls:
 - **AI Model**: a supported `.litertlm` model.
 - **Voice**: a compatible Sherpa-ONNX multilingual ASR model directory.
-- **TTS Model**: a compatible Sherpa-ONNX VITS model directory containing an ONNX model and `tokens.txt`; include `lexicon.txt` when required by that model.
-- **Wake**: compatible Sherpa-ONNX KWS model files.
+- **TTS Model**: a compatible Sherpa-ONNX VITS model directory containing an ONNX model and `tokens.txt`; include `lexicon.txt` when required.
+- **Wake**: compatible Sherpa-ONNX KWS files and a `keywords.txt` generated with the exact model tokenizer and the `@HEY_MITRA` tag.
 
-Model weights and model-card licences are separate from the runtime library licence. Check each model's own terms before redistributing it. The app does not bundle model weights or silently use a network service as a fallback.
+Model weights and model-card licences are separate from the runtime library licence. Check each model's terms before redistribution. The app does not bundle model weights or silently use a network service as a fallback.
 
 ## Known limitations
-- Telugu and code-switched Tenglish ASR quality, latency and memory use have not been verified on the user's physical phone.
-- Telugu neural TTS works only with a compatible Telugu VITS voice model; a generic VITS model does not imply Telugu support.
-- Wake-word listening is foreground-only; it is not an always-on background service.
-- The local memory search is lexical/keyword-based, not embedding-based semantic retrieval.
-- The automation agent/planner is not implemented as a full autonomous workflow engine.
+- Telugu and code-switched Tenglish ASR accuracy, latency and memory use are not yet verified on the user's physical phone. The IndicConformer Android project is a possible separate integration route, but its model preparation/weights and pipeline are not drop-in replacements for the current Sherpa Whisper adapter; no gated model weights are copied or bundled here.
+- Telugu neural TTS requires a compatible Telugu VITS voice model; a generic VITS model does not imply Telugu support. The current VITS importer cannot reliably infer a model's spoken language from filenames alone, so users must verify the model card/license and test Telugu output before relying on it.
+- Wake listening requires the user to start the visible microphone foreground service; Android battery/background restrictions still apply. The imported KWS keyword token sequence is now checked against that model's `tokens.txt`, but this validates vocabulary consistency, not acoustic detection accuracy.
+- Cellular call pause/resume is implemented through Android telephony call state; third-party VoIP call detection is not guaranteed.
+- Local memory retrieval is lexical/keyword-based, not neural semantic retrieval.
+- Android automation supports approval-gated reminders, local app launches, Clock timers and alarms. It remains a bounded local action runner, not a general-purpose autonomous workflow engine; background monitoring and arbitrary multi-step workflows are not implemented.
+- Reminder creation waits for Android 13+ notification permission before saving. Notification-denied reminders stop after three retries and remain visible as blocked; Android 12+ may deliver reminders approximately when exact-alarm access is unavailable. Recurring reminders support fixed intervals from one minute through 30 days and skip missed occurrences after downtime.
 - File management is read-only and limited to the folder explicitly selected by the user.
-- Windows desktop integration is not yet at feature parity with Android.
+- Windows desktop integration is not yet at Android feature parity.
 - A CI-built APK is not proof of successful installation or real-device acceptance.
 
 ## Validation
-GitHub Actions runs Python tests, Android debug and unsigned release builds, and Android emulator instrumentation tests. Physical-phone checks are still required for Telugu/Tenglish ASR, neural TTS model compatibility, wake-word behaviour, background/battery behaviour and actual installation.
+GitHub Actions runs Python tests, Android debug and unsigned release builds, and Android emulator instrumentation tests. Physical-phone checks are still required for Telugu/Tenglish ASR, neural TTS compatibility, wake-word accuracy, cellular-call interruption, battery use and actual installation.
+
+
+## Multi-step automation and Telugu speech models
+
+- Multi-step workflows use `agent run sequence #ID,#ID`. Every referenced task must already be individually approved and queued. Mitra validates the full sequence before the first action, runs steps in order, and stops on the first failure. Completed task states are retained; rerunning the same sequence skips the already-succeeded prefix and continues with queued steps.
+- Telugu VITS speech output uses the Sherpa-ONNX VITS adapter. To opt a user-imported model into Telugu playback, its model folder must contain exactly one `.onnx` file, `tokens.txt`, and `mitra-tts.properties` containing `language=te` and `engine=sherpa-onnx-vits`. This is a compatibility declaration, not proof of pronunciation quality; physical-device listening tests are still required.
+- Wake-word runtime failures use bounded exponential recovery (five attempts). If recovery is exhausted, the foreground session stops visibly and the user must start it again; the service does not spin indefinitely.
+
+- Recommended open Telugu VITS import candidate: [bolo-syspin-telugu-male](https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male). Its published files include `model.onnx` (114 MB) and `tokens.txt`; the model card identifies it as Sherpa-ONNX VITS, with MIT weights and CC-BY-4.0 SYSPIN training data. This repository does not bundle the weights. The Mitra runtime still needs to initialize and synthesize successfully on the target Android build before the candidate can be called validated.

@@ -13,6 +13,28 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 
+/** Deterministic validation for user-imported LiteRT-LM model paths. */
+internal object LiteRtModelSelection {
+    fun resolve(selection: File): File {
+        val candidates = when {
+            selection.isFile && selection.extension.equals("litertlm", true) -> listOf(selection)
+            selection.isDirectory -> selection.listFiles()
+                ?.filter { it.isFile && it.extension.equals("litertlm", true) }
+                ?.sortedBy { it.name }
+                ?: throw IllegalArgumentException("Cannot read the selected model folder.")
+            else -> emptyList()
+        }
+        require(candidates.isNotEmpty()) { "Select a .litertlm model file or a folder containing one." }
+        require(candidates.size == 1) {
+            "The selected folder contains ${candidates.size} LiteRT-LM models. Select the exact model file to avoid loading the wrong one."
+        }
+        val model = candidates.single()
+        require(model.isFile && model.canRead() && model.length() > 0L) {
+            "The selected LiteRT-LM model is empty or cannot be read. Re-import the complete model file."
+        }
+        return model.canonicalFile
+    }
+}
 /**
  * Local-only LiteRT-LM implementation.
  * The user supplies a .litertlm model file; this class never downloads models
@@ -34,16 +56,13 @@ class LiteRtLocalBrain : LocalBrain {
             currentState = LocalBrain.State.LOADING
             error = null
             try {
-                val model = when {
-                    modelDirectory.isFile && modelDirectory.extension.equals("litertlm", true) -> modelDirectory
-                    modelDirectory.isDirectory -> modelDirectory.listFiles()
-                        ?.filter { it.isFile && it.extension.equals("litertlm", true) }
-                        ?.sortedBy { it.name }
-                        ?.firstOrNull()
-                    else -> null
-                } ?: run {
-                    currentState = LocalBrain.State.MODEL_MISSING
-                    throw IllegalArgumentException("Select a folder containing a .litertlm model file.")
+                val model = try {
+                    LiteRtModelSelection.resolve(modelDirectory)
+                } catch (missing: IllegalArgumentException) {
+                    if (missing.message?.contains("Select a .litertlm") == true) {
+                        currentState = LocalBrain.State.MODEL_MISSING
+                    }
+                    throw missing
                 }
 
                 val modelEngine = Engine(
@@ -58,13 +77,7 @@ class LiteRtLocalBrain : LocalBrain {
                 conversation = modelEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
-                            "You are Hello, a friendly, respectful offline personal assistant. " +
-                            "Understand Telugu, English and naturally mixed Tenglish. Reply in the " +
-                            "user's language and script style. Be conversational, situation-aware, " +
-                            "warm and occasionally playful; use light jokes only when appropriate. " +
-                            "Never claim to have real human feelings or to have performed an action " +
-                            "unless it actually happened. Ask concise clarifying questions when needed. " +
-                            "Protect privacy and request confirmation before sensitive phone actions."
+                            AssistantIdentity.personaInstructions("auto")
                         )
                     )
                 )

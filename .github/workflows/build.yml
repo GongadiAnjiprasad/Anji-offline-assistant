@@ -59,8 +59,20 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: gradle -p android --no-daemon connectedDebugAndroidTest
+      - name: Verify APK signature and package metadata
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -E "^package: name='com.anji.offlineassistant'|^sdkVersion:"
+      - name: Prepare verified QA APK bundle
+        run: |
+          mkdir -p qa-apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk qa-apk/anji-offline-assistant-debug.apk
+          cd qa-apk
+          sha256sum anji-offline-assistant-debug.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: anji-offline-assistant-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: anji-offline-assistant-verified-debug-apk
+          path: qa-apk/
           if-no-files-found: error

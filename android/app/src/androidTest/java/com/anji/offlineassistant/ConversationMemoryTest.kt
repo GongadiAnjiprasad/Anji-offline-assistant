@@ -27,6 +27,41 @@ class ConversationMemoryTest {
         assertTrue(MemoryRelevance.tokens("what did we do about it").isEmpty())
     }
 
+
+    @Test
+    fun ftsIndexFindsTeluguAndTenglishSynonymMatches() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "memory_fts_${System.nanoTime()}.db"
+        val memory = ConversationMemory(context, dbName)
+        try {
+            memory.add("user", "I am looking for a job in Hyderabad")
+            memory.add("user", "పెళ్లి వీడియో కోసం plan చేద్దాం")
+            memory.add("user", "My phone battery is low")
+            assertTrue(memory.search("ఉద్యోగం", 10).any { it.text.contains("job", ignoreCase = true) })
+            assertTrue(memory.search("wedding", 10).any { it.text.contains("పెళ్లి") })
+            assertFalse(memory.search("wedding", 10).any { it.text.contains("battery", ignoreCase = true) })
+        } finally {
+            memory.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun ftsIndexRemainsConsistentAfterClear() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "memory_clear_${System.nanoTime()}.db"
+        val memory = ConversationMemory(context, dbName)
+        try {
+            memory.add("user", "Remember my career plan")
+            assertTrue(memory.search("career").isNotEmpty())
+            memory.clear()
+            assertTrue(memory.search("career").isEmpty())
+        } finally {
+            memory.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
     @Test
     fun localDatabaseSearchReturnsOriginalMatchingMessages() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

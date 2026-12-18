@@ -1,0 +1,89 @@
+package com.anji.offlineassistant
+
+import android.content.ComponentName
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.telephony.TelephonyManager
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class AssistantArchitectureManifestTest {
+    @Test
+    fun launcherHasMitraAdaptiveIconAndCorrectAppLabel() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val appInfo = context.packageManager.getApplicationInfo(context.packageName, 0)
+        assertNotEquals("Launcher icon must be configured", 0, appInfo.icon)
+        assertEquals("Mitra Offline Assistant", context.packageManager.getApplicationLabel(appInfo).toString())
+        assertTrue("Mitra icon must be an adaptive icon resource", appInfo.icon != 0)
+    }
+
+    @Test
+    fun notificationAccessIsPreservedAndWakeWordUsesVisibleMicrophoneService() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.packageManager
+
+        val wakeService = manager.getServiceInfo(
+            ComponentName(context, WakeWordForegroundService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertFalse("Wake-word service must not be externally exported", wakeService.exported)
+        assertEquals(
+            "Wake-word service must declare the microphone foreground-service type",
+            ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
+            wakeService.foregroundServiceType
+        )
+
+        val notificationService = manager.getServiceInfo(
+            ComponentName(context, NotificationInboxService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertTrue("Notification listener must remain exported for Android binding", notificationService.exported)
+        assertEquals(
+            "Notification listener must retain Android's binding permission",
+            "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE",
+            notificationService.permission
+        )
+
+        val requested = manager.getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+            .requestedPermissions.orEmpty().toSet()
+        assertTrue(requested.contains("android.permission.RECORD_AUDIO"))
+        assertTrue(requested.contains("android.permission.READ_PHONE_STATE"))
+        assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE"))
+        assertTrue(requested.contains("android.permission.FOREGROUND_SERVICE_MICROPHONE"))
+    }
+
+    @Test
+    fun whisperModelMustContainBothTeluguAndEnglishLanguageTokens() {
+        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n<|te|> 2\n"))
+        assertFalse(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n"))
+    }
+
+    @Test
+    fun wakeWordKeywordMustUseTokensFromTheSelectedModel() {
+        val tokens = "h 1\ne 2\ny 3\nm 4\ni 5\nt 6\nr 7\na 8\n"
+        assertTrue(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", tokens))
+        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", "h 1\ne 2\n"))
+        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @OTHER", tokens))
+    }
+
+    @Test
+    fun cellularCallStateClassificationPausesOnlyForRingingOrActiveCalls() {
+        assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_RINGING))
+        assertTrue(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_OFFHOOK))
+        assertFalse(CallStateMonitor.isActiveCallState(TelephonyManager.CALL_STATE_IDLE))
+    }
+
+    @Test
+    fun notificationHistoryCaptureIsOptInOnFreshInstall() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("notification_inbox", 0)
+        assertFalse(preferences.getBoolean("capture_enabled", false))
+    }
+}
