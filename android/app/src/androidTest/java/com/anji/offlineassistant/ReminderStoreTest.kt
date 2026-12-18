@@ -98,6 +98,7 @@ class ReminderStoreTest {
     fun reminderRestoreRunsAfterRebootAndAppUpdateOnly() {
         assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_BOOT_COMPLETED))
         assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_MY_PACKAGE_REPLACED))
+        assertTrue(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_TIME_CHANGED))
         assertFalse(ReminderBootReceiver.isRestoreAction(android.content.Intent.ACTION_PACKAGE_REPLACED))
         assertFalse(ReminderBootReceiver.isRestoreAction("com.example.UNRELATED"))
         assertFalse(ReminderBootReceiver.isRestoreAction(null))
