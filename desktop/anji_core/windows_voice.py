@@ -40,6 +40,31 @@ class WindowsSpeech:
             raise WindowsSpeechUnavailable(detail[-800:])
         return result.stdout.strip()
 
+    def wait_for_wake_word(self, timeout_seconds: float = 3.0) -> bool:
+        """Listen for the exact Hey Mitra phrase using a constrained local grammar."""
+        timeout_seconds = min(max(float(timeout_seconds), 1.0), 15.0)
+        script = r"""
+Add-Type -AssemblyName System.Speech
+$recognizer = New-Object System.Speech.Recognition.SpeechRecognitionEngine
+try {
+    $recognizer.SetInputToDefaultAudioDevice()
+    $choices = New-Object System.Speech.Recognition.Choices
+    $choices.Add("Hey Mitra")
+    $builder = New-Object System.Speech.Recognition.GrammarBuilder
+    $builder.Append($choices)
+    $grammar = New-Object System.Speech.Recognition.Grammar($builder)
+    $grammar.Name = "MitraWakePhrase"
+    $recognizer.LoadGrammar($grammar)
+    $result = $recognizer.Recognize([TimeSpan]::FromSeconds(__TIMEOUT__))
+    if ($null -ne $result -and $result.Confidence -ge 0.55) {
+        [Console]::Out.Write("WAKE")
+    }
+} finally {
+    $recognizer.Dispose()
+}
+""".replace("__TIMEOUT__", str(timeout_seconds))
+        return self._run(script, timeout=timeout_seconds + 8.0) == "WAKE"
+
     def listen_once(self, timeout_seconds: float = 8.0) -> str:
         """Listen once using the installed offline Windows recognizer."""
         timeout_seconds = min(max(float(timeout_seconds), 1.0), 30.0)

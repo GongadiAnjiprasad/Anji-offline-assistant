@@ -51,8 +51,7 @@ def main() -> None:
         print("Hands-free mode: say 'Hey Mitra'. Say 'stop listening' to exit.")
         try:
             while True:
-                wake = speech.listen_once(timeout_seconds=3.0)
-                if "hey mitra" not in wake.casefold():
+                if not speech.wait_for_wake_word(timeout_seconds=3.0):
                     continue
                 print("Mitra> Cheppu Anji, em kavali?")
                 speech.speak("Cheppu Anji, em kavali?")

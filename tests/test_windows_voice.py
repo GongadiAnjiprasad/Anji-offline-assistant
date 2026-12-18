@@ -54,3 +54,32 @@ def test_empty_speech_does_not_start_a_process(monkeypatch):
         raise AssertionError("No process should start for empty speech")
     monkeypatch.setattr(windows_voice.subprocess, "run", fail_if_called)
     windows_voice.WindowsSpeech().speak("   ")
+
+
+def test_wake_listener_uses_exact_phrase_grammar_and_confidence_gate(monkeypatch):
+    monkeypatch.setattr(windows_voice.os, "name", "nt")
+    calls = {}
+
+    def fake_run(command, **kwargs):
+        calls["script"] = command[-1]
+        calls["kwargs"] = kwargs
+        return subprocess.CompletedProcess(command, 0, stdout="WAKE", stderr="")
+
+    monkeypatch.setattr(windows_voice.subprocess, "run", fake_run)
+    speech = windows_voice.WindowsSpeech()
+    assert speech.wait_for_wake_word(timeout_seconds=30) is True
+    assert 'choices.Add("Hey Mitra")' in calls["script"]
+    assert 'GrammarBuilder' in calls["script"]
+    assert 'Confidence -ge 0.55' in calls["script"]
+    assert "FromSeconds(15.0)" in calls["script"]
+    assert calls["kwargs"]["timeout"] == 23.0
+
+
+def test_wake_listener_returns_false_when_phrase_is_not_recognized(monkeypatch):
+    monkeypatch.setattr(windows_voice.os, "name", "nt")
+
+    def fake_run(command, **kwargs):
+        return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(windows_voice.subprocess, "run", fake_run)
+    assert windows_voice.WindowsSpeech().wait_for_wake_word() is False
