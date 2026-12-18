@@ -5,7 +5,7 @@ This checklist is maintained against the current Android app implementation. It 
 ## Verified in source
 
 - [x] Android application targets and compiles against API 36 (Android 16).
-- [x] The app manifest does not declare `INTERNET`, account, contacts, SMS, call-log, location, or storage permissions.
+- [x] The source manifest does not declare `INTERNET`, SMS, call-log, overlay, package-install, contacts, location, or storage permissions.\n- [x] The app declares a user-enabled `NotificationInboxService` protected by `BIND_NOTIFICATION_LISTENER_SERVICE`; this is sensitive access and can trigger Play Protect sideload blocking in select markets. See [the security audit](PLAY_PROTECT_RELEASE_AUDIT.md).\n- [x] The app declares `READ_PHONE_STATE` for cellular-call lifecycle handling; retain it only while that feature requires it.
 - [x] Microphone is optional and requested at runtime only after the user taps Voice.
 - [x] A pre-permission voice disclosure explains that the Android on-device speech service is used and typed chat remains available.
 - [x] Conversations and notes are stored in app-private SQLite / preferences.
