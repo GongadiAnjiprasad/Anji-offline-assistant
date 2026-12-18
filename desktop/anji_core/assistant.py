@@ -41,7 +41,7 @@ class MitraAssistant:
             saved = json.loads(self.preferences_path.read_text(encoding="utf-8")).get("mode", "normal")
         except (OSError, ValueError, AttributeError):
             saved = "normal"
-        return saved if saved in self.MODES else "normal"
+        return saved if isinstance(saved, str) and saved in self.MODES else "normal"
 
     def _save_mode(self) -> None:
         self.preferences_path.parent.mkdir(parents=True, exist_ok=True)

@@ -54,8 +54,8 @@ def main() -> None:
                 wake = speech.listen_once(timeout_seconds=3.0)
                 if "hey mitra" not in wake.casefold():
                     continue
-                print("Mitra> Yes, Anji? I'm listening.")
-                speech.speak("Yes, Anji? I'm listening.")
+                print("Mitra> Cheppu Anji, em kavali?")
+                speech.speak("Cheppu Anji, em kavali?")
                 command = speech.listen_once(timeout_seconds=12.0)
                 if not command:
                     speech.speak("I didn't catch that. Say Hey Mitra to try again.")
