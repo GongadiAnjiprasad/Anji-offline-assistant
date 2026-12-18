@@ -1,7 +1,7 @@
 """Least-privilege Windows app launcher for Mitra.
 
-Only a small explicit allowlist is accepted. No shell parsing, arbitrary paths,
-PowerShell commands, or model-generated command strings are executed.
+Built-in launches use a fixed allowlist; additional apps require an exact-name Start Menu
+shortcut match. No shell parsing, arbitrary paths, PowerShell or model-generated commands.
 """
 from __future__ import annotations
 
