@@ -235,10 +235,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val input = try { contentResolver.openInputStream(child.uri) }
                     catch (_: Exception) { null }
                         ?: return "The selected file could not be opened."
-                    return input.use {
-                        val bytes = it.readNBytes(64 * 1024 + 1)
-                        if (bytes.size > 64 * 1024) "File is larger than the 64 KB local-agent read limit."
-                        else String(bytes, Charsets.UTF_8)
+                    return input.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = stream.read(buffer, 0, minOf(buffer.size, 64 * 1024 + 1 - total))
+                            if (count < 0) break
+                            total += count
+                            if (total > 64 * 1024) return@use "File is larger than the 64 KB local-agent read limit."
+                            output.write(buffer, 0, count)
+                        }
+                        String(output.toByteArray(), Charsets.UTF_8)
                     }
                 }
                 if (child.isDirectory && depth < 4 && visited < 500) pending.add(child to depth + 1)
