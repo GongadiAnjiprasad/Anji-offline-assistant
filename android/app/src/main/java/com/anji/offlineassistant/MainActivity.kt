@@ -210,6 +210,44 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    /** Read a small text file by exact name inside the SAF folder the user selected. */
+    private fun readSelectedTextFile(requestedName: String): String {
+        val name = requestedName.trim()
+        if (name.isBlank() || name.length > 180 || name.contains('/') || name.contains('\\\\')) {
+            return "Rejected: provide an exact filename, not a path."
+        }
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (extension !in setOf("txt", "md", "csv", "json", "xml", "log")) {
+            return "Only plain-text TXT, MD, CSV, JSON, XML and LOG files can be read by this tool."
+        }
+        val root = selectedFileTree()
+            ?: return "Choose a folder first. File access is limited to the folder you select."
+        val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+        pending.add(root to 0)
+        var visited = 0
+        while (pending.isNotEmpty() && visited < 500) {
+            val (directory, depth) = pending.removeFirst()
+            val children = try { directory.listFiles() } catch (_: Exception) { emptyArray() }
+            for (child in children) {
+                visited++
+                val childName = child.name ?: continue
+                if (child.isFile && childName.equals(name, ignoreCase = true)) {
+                    val input = try { contentResolver.openInputStream(child.uri) }
+                    catch (_: Exception) { null }
+                        ?: return "The selected file could not be opened."
+                    return input.use {
+                        val bytes = it.readNBytes(64 * 1024 + 1)
+                        if (bytes.size > 64 * 1024) "File is larger than the 64 KB local-agent read limit."
+                        else String(bytes, Charsets.UTF_8)
+                    }
+                }
+                if (child.isDirectory && depth < 4 && visited < 500) pending.add(child to depth + 1)
+                if (visited >= 500) break
+            }
+        }
+        return "No exact matching text file was found in the selected folder."
+    }
+
     private fun isNotificationAccessCommand(command: String): Boolean =
         command in setOf(
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
@@ -793,6 +831,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         LocalAgentTool("search_files", "Search names in the folder the user explicitly selected; read-only") { args ->
                             withContext(Dispatchers.IO) {
                                 describeLocalFiles(args.optString("query").trim().take(120))
+                            }
+                        },
+                        LocalAgentTool("read_selected_text_file", "Read an exact TXT, MD, CSV, JSON, XML or LOG filename in the selected SAF folder; read-only and limited to 64 KB") { args ->
+                            withContext(Dispatchers.IO) {
+                                readSelectedTextFile(args.optString("filename").trim())
                             }
                         },
                         LocalAgentTool("recent_conversation", "Read recent local conversation messages") {
