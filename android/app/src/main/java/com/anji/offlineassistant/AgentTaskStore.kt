@@ -184,7 +184,7 @@ object AgentTaskPlanner {
         ).find(raw.trim())
         if (app != null) {
             val appName = app.groupValues[1].trim()
-            if (appName.isBlank()) return null
+            if (appName.isBlank() || appName.equals("app", ignoreCase = true)) return null
             return Plan("Open app: $appName", appName, 0L, AgentTaskStore.ACTION_OPEN_APP)
         }
         // Keep an explicit reminder verb as a safety boundary. Supports English and
