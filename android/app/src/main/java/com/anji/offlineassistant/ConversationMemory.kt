@@ -4,6 +4,9 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.sqrt
 
 /**
  * Private, on-device transcript memory. No network access or third-party service.
@@ -12,7 +15,7 @@ import android.database.sqlite.SQLiteOpenHelper
 class ConversationMemory(
     context: Context,
     databaseName: String = "conversation_memory.db"
-) : SQLiteOpenHelper(context, databaseName, null, 3) {
+) : SQLiteOpenHelper(context, databaseName, null, 4) {
     data class Message(val id: Long, val role: String, val text: String, val createdAt: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -23,21 +26,23 @@ class ConversationMemory(
         )
         db.execSQL("CREATE INDEX messages_created_at ON messages(created_at)")
         createSearchIndex(db)
+        createSemanticIndex(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) createSearchIndex(db, rebuild = true)
+        if (oldVersion < 4) createSemanticIndex(db)
     }
 
-    fun add(role: String, text: String) {
+    fun add(role: String, text: String): Long {
         val body = text.trim()
-        if (body.isEmpty()) return
+        if (body.isEmpty()) return 0L
         val values = ContentValues().apply {
             put("role", role)
             put("body", body)
             put("created_at", System.currentTimeMillis())
         }
-        writableDatabase.insert("messages", null, values)
+        return writableDatabase.insertOrThrow("messages", null, values)
     }
 
     fun recent(limit: Int = 30): List<Message> = fetchMessages(
@@ -73,7 +78,61 @@ class ConversationMemory(
             .take(limit.coerceIn(1, 50)).map { it.first }.sortedBy { it.id }
     }
 
+    /** Store a normalized local embedding for one transcript message. */
+    fun saveEmbedding(messageId: Long, modelId: String, vector: FloatArray) {
+        require(messageId > 0L && modelId.isNotBlank() && modelId.length <= 160)
+        require(vector.isNotEmpty() && vector.size <= 16384 && vector.all { it.isFinite() })
+        val bytes = ByteBuffer.allocate(vector.size * 4).order(ByteOrder.LITTLE_ENDIAN).apply {
+            vector.forEach { putFloat(it) }
+        }.array()
+        val values = ContentValues().apply {
+            put("message_id", messageId)
+            put("model_id", modelId)
+            put("dimensions", vector.size)
+            put("vector", bytes)
+        }
+        writableDatabase.insertWithOnConflict("semantic_embeddings", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    /** Cosine-ranked retrieval from embeddings produced by the same installed model. */
+    fun semanticSearch(queryVector: FloatArray, modelId: String, limit: Int = 12): List<Message> {
+        if (queryVector.isEmpty() || modelId.isBlank()) return emptyList()
+        val ranked = mutableListOf<Pair<Message, Float>>()
+        readableDatabase.rawQuery(
+            "SELECT m.id, m.role, m.body, m.created_at, e.dimensions, e.vector " +
+                "FROM semantic_embeddings e JOIN messages m ON m.id=e.message_id " +
+                "WHERE e.model_id=? ORDER BY m.id DESC LIMIT 2000",
+            arrayOf(modelId)
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                val dimensions = cursor.getInt(4)
+                val bytes = cursor.getBlob(5)
+                if (dimensions != queryVector.size || bytes.size != dimensions * 4) continue
+                val stored = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                var dot = 0.0
+                var leftNorm = 0.0
+                var rightNorm = 0.0
+                for (index in 0 until dimensions) {
+                    val value = stored.getFloat()
+                    val query = queryVector[index]
+                    if (!value.isFinite() || !query.isFinite()) { dot = Double.NaN; break }
+                    dot += value * query
+                    leftNorm += value * value
+                    rightNorm += query * query
+                }
+                if (!dot.isFinite() || leftNorm <= 1e-12 || rightNorm <= 1e-12) continue
+                val score = (dot / (sqrt(leftNorm) * sqrt(rightNorm))).toFloat()
+                if (score >= 0.20f) {
+                    ranked += Message(cursor.getLong(0), cursor.getString(1), cursor.getString(2), cursor.getLong(3)) to score
+                }
+            }
+        }
+        return ranked.sortedWith(compareByDescending<Pair<Message, Float>> { it.second }.thenByDescending { it.first.id })
+            .take(limit.coerceIn(1, 50)).map { it.first }
+    }
+
     fun clear() {
+        writableDatabase.delete("semantic_embeddings", null, null)
         writableDatabase.delete("messages", null, null)
     }
 
@@ -81,6 +140,15 @@ class ConversationMemory(
         readableDatabase.rawQuery("SELECT COUNT(*) FROM messages", null).use { cursor ->
             return if (cursor.moveToFirst()) cursor.getInt(0) else 0
         }
+    }
+
+    private fun createSemanticIndex(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS semantic_embeddings (" +
+                "message_id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, " +
+                "dimensions INTEGER NOT NULL, vector BLOB NOT NULL)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS semantic_embeddings_model ON semantic_embeddings(model_id)")
     }
 
     private fun createSearchIndex(db: SQLiteDatabase, rebuild: Boolean = false) {
