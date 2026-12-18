@@ -99,7 +99,7 @@ class MitraAssistant:
             )
 
         open_app = re.fullmatch(
-            r"(?:open|launch|start)\s+(settings|calculator|calc|notepad|text editor|file explorer|explorer|task manager)",
+            r"(?:open|launch|start)\s+([A-Za-z0-9][A-Za-z0-9 ._-]{0,79})",
             value,
             re.IGNORECASE,
         )
