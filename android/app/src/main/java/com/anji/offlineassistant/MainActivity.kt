@@ -187,10 +187,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Plan a complete ordered workflow in one request; every step remains approval-gated.
-        val planSequence = Regex("^agent plan sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        val planSequence = Regex("^agent plan sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (planSequence != null) {
             val request = TenglishCommandNormalizer.normalize(
-                Regex("^agent\\\\s+plan\\\\s+sequence\\\\s+", RegexOption.IGNORE_CASE).replace(text, "")
+                Regex("^agent\\s+plan\\s+sequence\\s+", RegexOption.IGNORE_CASE).replace(text, "")
             )
             val plans = AgentTaskPlanner.planSequence(request)
                 ?: return "I couldn't safely parse that workflow. Use 2–10 supported steps separated by 'then' or semicolons, such as: agent plan sequence remind me in 10 minutes to call mom then set timer for 5 minutes."
@@ -237,7 +237,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 }
             }
         }
-        val approveSequence = Regex("^agent approve sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        val approveSequence = Regex("^agent approve sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (approveSequence != null) {
             val tokens = approveSequence.groupValues[1].split(",", ";").map { it.trim() }
             val ids = tokens.mapNotNull { Regex("#?([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
@@ -271,7 +271,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 else "Task #$id cannot be retried. It may not be failed or may have reached the attempt limit."
             }
         }
-        val runSequence = Regex("^agent run sequence\\\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
+        val runSequence = Regex("^agent run sequence\\s+(.+)$", RegexOption.IGNORE_CASE).find(normalized)
         if (runSequence != null) {
             val tokens = runSequence.groupValues[1].split(",", ";").map { it.trim() }
             val ids = tokens.mapNotNull { Regex("#?([0-9]+)").matchEntire(it)?.groupValues?.get(1)?.toLongOrNull() }
