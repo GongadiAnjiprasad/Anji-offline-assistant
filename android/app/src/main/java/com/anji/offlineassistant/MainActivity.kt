@@ -91,7 +91,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     /** Persist the transcript immediately; semantic indexing is best-effort and local. */
     private fun saveMessage(role: String, text: String) {
-        val id = saveMessage(role, text)
+        val id = memory.add(role, text)
         val embedder = semanticEmbedder ?: return
         val modelId = semanticModelId
         if (id <= 0L || modelId.isBlank()) return
