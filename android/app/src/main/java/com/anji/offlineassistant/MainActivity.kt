@@ -1193,6 +1193,13 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                 }
             }
+            52 -> {
+                status.text = if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    "Notifications enabled. Repeat your reminder command; it has not been saved yet."
+                } else {
+                    "Notification permission denied. No reminder was saved. Enable Mitra notifications in Android Settings, then repeat the reminder command."
+                }
+            }
         }
     }
 
