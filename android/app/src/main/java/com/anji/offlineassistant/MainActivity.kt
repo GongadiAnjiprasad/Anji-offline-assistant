@@ -803,6 +803,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     status.text = "Sherpa multilingual model imported. Voice now uses fully local ASR."
                     continuePendingHandsFreeStart()
                 }
+            } catch (error: LinkageError) {
+                // Native Sherpa/JNI load failures are Errors, not Exceptions.
+                // Keep the previous installed model intact and report the failure in-app.
+                runOnUiThread {
+                    status.text = "Offline speech engine unavailable: ${error.message ?: error.javaClass.simpleName}. Check the app build/device ABI and try again."
+                }
             } catch (error: Exception) {
                 runOnUiThread {
                     status.text = "Model import failed: ${error.message ?: "check selected folder"}"
