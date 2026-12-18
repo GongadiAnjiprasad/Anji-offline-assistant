@@ -28,6 +28,32 @@ class HandsFreeLocalCommandsTest {
         prefs.edit().remove("notes").apply()
     }
 
+
+    @Test
+    fun replyStatusDetectsReplyActionEvenWhenHistoryCaptureIsOff() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pending = android.app.PendingIntent.getBroadcast(
+            context, 99123, android.content.Intent(context, ReminderReceiver::class.java),
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_IMMUTABLE
+        )
+        NotificationReplyBridge.update(
+            NotificationReplyBridge.Target(
+                notificationKey = "test-notification",
+                packageName = "com.example.messaging",
+                title = "Anji's chat",
+                pendingIntent = pending,
+                remoteInputs = arrayOf(android.app.RemoteInput.Builder("reply").build())
+            )
+        )
+        try {
+            val reply = HandsFreeLocalCommands.handle(context, "reply vachinda", "en-IN", null)
+            assertEquals("A reply-capable notification is available from Anji's chat.", reply)
+        } finally {
+            NotificationReplyBridge.clearAll()
+            pending.cancel()
+        }
+    }
+
     @Test
     fun notificationPrivacyPreventsHandsFreeReadoutOfMessageBodies() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext

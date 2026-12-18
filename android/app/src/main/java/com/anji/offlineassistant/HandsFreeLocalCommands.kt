@@ -53,6 +53,11 @@ internal object HandsFreeLocalCommands {
 
         val inbox = context.getSharedPreferences("notification_inbox", Context.MODE_PRIVATE)
         if (normalized == "notification reply status") {
+            val replyTarget = NotificationReplyBridge.target
+            if (replyTarget != null) {
+                val source = replyTarget.title.ifBlank { replyTarget.packageName }
+                return "A reply-capable notification is available from $source."
+            }
             val title = inbox.getString("latest_title", "").orEmpty()
             val body = inbox.getString("latest_text", "").orEmpty()
             return if (title.isBlank() && body.isBlank()) "No recent notification was captured."
