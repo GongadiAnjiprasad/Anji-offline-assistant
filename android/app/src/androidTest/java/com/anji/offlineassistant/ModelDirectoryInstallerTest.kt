@@ -36,7 +36,7 @@ class ModelDirectoryInstallerTest {
 
     @Test
     fun successfulInstallReplacesOldModelAsOneDirectorySwap() {
-        val root = File(System.getProperty("java.io.tmpdir"), "mitra-model-${System.nanoTime()}")
+        val root = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "mitra-model-${System.nanoTime()}")
         val target = File(root, "model")
         assertTrue(target.mkdirs())
         File(target, "version.txt").writeText("old")
