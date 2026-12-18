@@ -16,8 +16,8 @@ internal object HandsFreeTaskCommands {
         val telugu = language.startsWith("te")
 
         if (normalized.startsWith("agent plan ")) {
-            val request = Regex("^agent\\s+plan\\s+", RegexOption.IGNORE_CASE).replace(
-                TenglishCommandNormalizer.normalize(text), ""
+            val request = TenglishCommandNormalizer.normalize(
+                Regex("^agent\\s+plan\\s+", RegexOption.IGNORE_CASE).replace(text, "")
             )
             val plan = AgentTaskPlanner.plan(request)
                 ?: return if (telugu)
