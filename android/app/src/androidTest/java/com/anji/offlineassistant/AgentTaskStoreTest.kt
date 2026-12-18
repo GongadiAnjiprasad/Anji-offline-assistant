@@ -270,4 +270,17 @@ class AgentTaskStoreTest {
         }
         context.deleteDatabase(dbName)
     }
+
+    @Test
+    fun plannerNormalizesTeluguAndTenglishWithinEachWorkflowStep() {
+        val plans = AgentTaskPlanner.planSequence(
+            "gurthu chey 10 nimishallo call amma then timer pettu 5 nimishalu",
+            now = 1_800_000_000_000L
+        )
+        assertNotNull(plans)
+        assertEquals(AgentTaskStore.ACTION_CREATE_REMINDER, plans!![0].action)
+        assertEquals("call amma", plans[0].reminderText)
+        assertEquals(AgentTaskStore.ACTION_SET_TIMER, plans[1].action)
+        assertEquals(300L, org.json.JSONObject(AgentTaskPlanner.encode(plans[1])).getLong("seconds"))
+    }
 }
