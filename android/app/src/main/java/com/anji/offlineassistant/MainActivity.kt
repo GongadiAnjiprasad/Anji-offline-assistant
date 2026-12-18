@@ -104,6 +104,29 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun backfillSemanticMemory() {
+        val embedder = semanticEmbedder ?: return
+        val modelId = semanticModelId
+        if (modelId.isBlank()) return
+        activityScope.launch(Dispatchers.IO) {
+            var indexed = 0
+            val pending = memory.missingEmbeddings(modelId, 2000)
+            for (message in pending) {
+                try {
+                    memory.saveEmbedding(message.id, modelId, embedder.embed(message.text))
+                    indexed++
+                } catch (_: Throwable) {
+                    // A single unsupported/oversized message must not stop the remaining index.
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (indexed > 0 && ::status.isInitialized) {
+                    status.text = "Semantic memory indexed $indexed existing messages locally."
+                }
+            }
+        }
+    }
+
     private fun isMemoryRecallRequest(text: String): Boolean {
         val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         return listOf("search memory", "what did we discuss", "what we discussed", "remember when",
@@ -844,7 +867,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 semanticEmbedder?.close()
                 semanticEmbedder = loaded
                 semanticModelId = "${modelFile.name}:${modelFile.length()}:${vocabFile.length()}:${modelFile.lastModified()}"
-                status.text = "Local semantic memory model ready. Existing messages will be indexed during recall."
+                status.text = "Local semantic memory model ready. Indexing existing conversations…"
+                backfillSemanticMemory()
             } catch (t: Throwable) {
                 status.text = "Semantic model import failed: ${t.message ?: t.javaClass.simpleName}"
             }
@@ -1495,7 +1519,10 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
-                if (semanticEmbedder != null) messages.add("Semantic memory model restored")
+                if (semanticEmbedder != null) {
+                    messages.add("Semantic memory model restored")
+                    backfillSemanticMemory()
+                }
                 if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
             } catch (t: Throwable) {
                 messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
