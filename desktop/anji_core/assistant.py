@@ -66,7 +66,7 @@ class MitraAssistant:
         if not value:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
 
-        mode_match = re.fullmatch(r"(?:mode|assistant mode)\s+(normal|fast|focus|driving|learning|silent)", value, re.I)
+        mode_match = re.fullmatch(r"(?:(?:mode|assistant mode)\s+|(?:switch to |set )?)(normal|fast|focus|driving|learning|silent)(?:\s+mode)?", value, re.I)
         if mode_match:
             self.mode = mode_match.group(1).lower()
             self._save_mode()
