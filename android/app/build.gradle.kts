@@ -60,8 +60,10 @@ dependencies {
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Optional user-imported multilingual embedding model; inference is local only.
-    // NOTE: dependency order does not resolve native ABI mismatches; see emulator load test.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // sherpa-onnx v2.0.1 bundles its own ORT 1.17.1 core library.
+    // The Microsoft Java JNI bridge must match that exact runtime ABI.
+    // Keep this pinned until Sherpa is upgraded to a release with a newer bundled ORT.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")
