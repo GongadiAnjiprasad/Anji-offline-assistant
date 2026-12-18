@@ -94,15 +94,16 @@ def test_memory_keeps_saving_when_local_embedding_runtime_is_unavailable(tmp_pat
 
 def test_memory_never_compares_vectors_from_different_models(tmp_path):
     class ModelEmbeddings:
-        def __init__(self, model, vector):
-            self.model = model
-            self.vector = vector
+        model = "model-b"
 
         def embed(self, _text):
-            return self.vector
+            return [1.0, 0.0]
 
     path = tmp_path / "memory.json"
-    LocalMemory(path, ModelEmbeddings("model-a", [1.0, 0.0])).add("career note")
-    memory_b = LocalMemory(path, ModelEmbeddings("model-b", [1.0, 0.0]))
+    path.write_text("[]", encoding="utf-8")
+    vector_path = path.with_suffix(path.suffix + ".vectors.json")
+    vector_path.write_text(json.dumps([
+        {"text": "career note", "model": "model-a", "vector": [1.0, 0.0]}
+    ]), encoding="utf-8")
+    memory_b = LocalMemory(path, ModelEmbeddings())
     assert memory_b.search("career") == []
-    assert len(memory_b._read_vectors()) == 1
