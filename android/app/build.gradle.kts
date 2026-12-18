@@ -11,6 +11,21 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    buildFeatures { buildConfig = true }
+    buildTypes {
+        getByName("debug") {
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+        }
+        getByName("release") {
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+        }
+        create("sideload") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".sideload"
+            versionNameSuffix = "-sideload"
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "false")
+        }
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

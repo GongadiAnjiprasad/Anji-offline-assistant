@@ -36,8 +36,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
-      - name: Build Android debug APK
+      - name: Audit Android manifest permissions and Play Protect exposure
+        run: python3 scripts/check_android_manifest_security.py
+      - name: Build Android debug APK (full-feature QA)
         run: gradle -p android --no-daemon assembleDebug
+      - name: Build Android sideload-safe APK variant
+        run: gradle -p android --no-daemon assembleSideload
+      - name: Verify sideload APK excludes notification-listener capability
+        run: |
+          APK=android/app/build/outputs/apk/sideload/app-sideload.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "name='com.anji.offlineassistant.sideload'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/mitra-sideload-manifest.txt
+          if grep -E "NotificationInboxService|android.service.notification.NotificationListenerService" /tmp/mitra-sideload-manifest.txt; then
+            echo "ERROR: sideload APK still declares notification-listener access."
+            exit 1
+          fi
+          echo "PASS: sideload APK has no notification-listener service declaration."
       - name: Verify Android release variant compiles (unsigned)
         run: gradle -p android --no-daemon assembleRelease
       - name: Enable KVM
@@ -104,9 +120,10 @@ jobs:
       - name: Prepare verified QA APK bundle
         run: |
           mkdir -p qa-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk qa-apk/anji-offline-assistant-debug.apk
+          cp android/app/build/outputs/apk/debug/app-debug.apk qa-apk/mitra-full-debug.apk
+          cp android/app/build/outputs/apk/sideload/app-sideload.apk qa-apk/mitra-sideload-safe.apk
           cd qa-apk
-          sha256sum anji-offline-assistant-debug.apk > SHA256SUMS.txt
+          sha256sum mitra-full-debug.apk mitra-sideload-safe.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:

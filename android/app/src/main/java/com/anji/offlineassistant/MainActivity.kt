@@ -157,9 +157,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    private fun isNotificationAccessCommand(command: String): Boolean =
+        command in setOf(
+            "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
+            "hide notification content", "notification privacy on", "నోటిఫికేషన్ వివరాలు దాచు",
+            "show notification content", "notification privacy off", "నోటిఫికేషన్ వివరాలు చూపించు",
+            "list blocked notification apps", "pause notification capture", "stop notification capture",
+            "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "resume notification capture", "start notification capture",
+            "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు", "clear notification history", "delete notification history",
+            "నోటిఫికేషన్ చరిత్ర తొలగించు", "show notification history", "list notifications",
+            "notification history", "నోటిఫికేషన్ చరిత్ర చూపించు", "show notifications",
+            "read notifications", "read notifications aloud", "notifications chupinchu",
+            "నోటిఫికేషన్లు చూపించు", "నోటిఫికేషన్లు చదువు", "notification reply status",
+            "can i reply", "reply availability"
+        ) ||
+        command.startsWith("reply notification with ") ||
+        command.startsWith("reply to notification ") ||
+        Regex("^(?:block|unblock) notification app\\s+[A-Za-z0-9_.]+$", RegexOption.IGNORE_CASE).matches(command)
+
     private fun respond(raw: String): String {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (!BuildConfig.NOTIFICATION_ACCESS_ENABLED && isNotificationAccessCommand(normalized)) {
+            return if (isTelugu()) {
+                "ఈ Sideload build లో notification reading/reply feature చేర్చలేదు. ఈ feature అవసరమైతే Full build ఉపయోగించండి."
+            } else {
+                "Notification reading and inline replies are not included in this sideload-safe build. Use the Full build for those features."
+            }
+        }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Offline automation agent: planning is separate from approval and execution.
         if (normalized.startsWith("agent plan ")) {
