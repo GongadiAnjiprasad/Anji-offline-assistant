@@ -62,6 +62,7 @@ class OllamaToolAgent:
             {"type": "function", "function": {"name": "remember_note", "description": "Save a note only when the user explicitly asks Mitra to remember or save it.", "parameters": {"type": "object", "properties": {"text": {"type": "string", "maxLength": 1000}}, "required": ["text"]}}},
             {"type": "function", "function": {"name": "open_allowed_app", "description": "Open one app only when the user explicitly asks. This tool supports the built-in safe app allowlist and exact Windows Start Menu shortcuts.", "parameters": {"type": "object", "properties": {"app": {"type": "string", "minLength": 1, "maxLength": 80}}, "required": ["app"]}}},
             {"type": "function", "function": {"name": "list_home_files", "description": "List filenames in the user's home folder, optionally matching a name. Does not read or modify file contents.", "parameters": {"type": "object", "properties": {"query": {"type": "string", "maxLength": 120}}, "required": []}}},
+            {"type": "function", "function": {"name": "read_home_text_file", "description": "Read one exact TXT, MD, CSV, JSON, XML or LOG filename under the user's home folder, limited to 64 KB; read-only.", "parameters": {"type": "object", "properties": {"filename": {"type": "string", "maxLength": 180}}, "required": ["filename"]}}},
         ]
 
     def _call_tool(self, name: str, arguments: dict) -> str:
@@ -100,6 +101,31 @@ class OllamaToolAgent:
                 return json.dumps(names[:80], ensure_ascii=False)
             except OSError as exc:
                 return f"Could not list the home folder: {exc}"
+        if name == "read_home_text_file":
+            filename = str(arguments.get("filename", "")).strip()
+            if (not filename or len(filename) > 180 or "/" in filename or "\\" in filename
+                    or Path(filename).name != filename):
+                return "Rejected: provide an exact filename, not a path."
+            if Path(filename).suffix.casefold() not in {".txt", ".md", ".csv", ".json", ".xml", ".log"}:
+                return "Only TXT, MD, CSV, JSON, XML and LOG files can be read."
+            try:
+                root = Path.home().resolve()
+                visited = 0
+                for candidate in root.rglob(filename):
+                    visited += 1
+                    if visited > 500:
+                        break
+                    try:
+                        resolved = candidate.resolve(strict=True)
+                        resolved.relative_to(root)
+                        if not resolved.is_file() or resolved.stat().st_size > 64 * 1024:
+                            continue
+                        return resolved.read_text(encoding="utf-8")
+                    except (OSError, ValueError, UnicodeError):
+                        continue
+                return "No exact matching text file under the home folder was found within the search limit."
+            except OSError as exc:
+                return f"Could not search the home folder: {exc}"
         return "Rejected: unknown tool."
 
     def run(self, user_goal: str) -> str:
