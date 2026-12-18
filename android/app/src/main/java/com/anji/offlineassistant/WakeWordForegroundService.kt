@@ -30,7 +30,7 @@ import kotlinx.coroutines.runBlocking
  */
 class WakeWordForegroundService : Service() {
     companion object {
-        private const val MAX_WAKE_RESTARTS = 5
+        private const val MAX_WAKE_RESTARTS = WakeWordRecoveryPolicy.MAX_ATTEMPTS
         const val ACTION_START = "com.anji.offlineassistant.action.START_WAKE_WORD"
         const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
         const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
@@ -161,7 +161,7 @@ class WakeWordForegroundService : Service() {
             stopSelf()
             return
         }
-        val delayMs = (500L shl (attempt - 1)).coerceAtMost(8_000L)
+        val delayMs = WakeWordRecoveryPolicy.delayMs(attempt) ?: return
         updateNotification("Wake-word error: $message · retry $attempt/$MAX_WAKE_RESTARTS in ${delayMs / 1000}s")
         restartWorker?.interrupt()
         restartWorker = Thread({
