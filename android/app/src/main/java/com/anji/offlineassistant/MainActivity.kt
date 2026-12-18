@@ -82,6 +82,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var pendingHandsFreeStart = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    private fun selectedAssistantMode(): AssistantMode =
+        AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun panel(): GradientDrawable = GradientDrawable().apply {
@@ -575,7 +578,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val context = (recentContext + relatedMemory).distinct().takeLast(20)
             activityScope.launch {
                 try {
-                    val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage))
+                    val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     memory.add("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()
@@ -657,6 +660,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun speakOffline(text: String) {
+        if (selectedAssistantMode() == AssistantMode.SILENT) {
+            status.text = "Silent mode · text reply only"
+            return
+        }
         if (sherpaTts.isReady) {
             activityScope.launch {
                 try {
