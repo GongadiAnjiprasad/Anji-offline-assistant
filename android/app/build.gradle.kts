@@ -16,6 +16,9 @@ android {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
         }
+        getByName("release") {
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+        }
         create("sideload") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".sideload"
