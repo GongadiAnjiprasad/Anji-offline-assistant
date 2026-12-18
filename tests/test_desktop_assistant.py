@@ -136,3 +136,37 @@ def test_memory_search_supports_telugu_script_synonyms(tmp_path):
     assert "job in Hyderabad" in result.response
     assert "wedding video" not in result.response
 
+
+
+def test_desktop_modes_persist_and_silent_disables_speech(tmp_path):
+    prefs = tmp_path / "prefs.json"
+    assistant = MitraAssistant(tmp_path / "memory.json", preferences_path=prefs)
+    changed = assistant.handle("mode silent")
+    assert changed.intent == "mode"
+    assert assistant.mode == "silent"
+    assert assistant.speech_enabled is False
+    restarted = MitraAssistant(tmp_path / "memory.json", preferences_path=prefs)
+    assert restarted.mode == "silent"
+
+
+def test_desktop_focus_mode_avoids_playful_reply(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("mode focus")
+    reply = assistant.handle("tease me")
+    assert reply.intent == "focus"
+    assert "stay with the task" in reply.response
+
+
+def test_desktop_driving_mode_blocks_live_computer_control(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("mode driving")
+    reply = assistant.handle("computer run notepad.exe type hello")
+    assert reply.intent == "computer_blocked"
+    assert "blocks live computer control" in reply.response
+
+
+def test_desktop_learning_mode_expands_help(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    assistant.handle("mode learning")
+    reply = assistant.handle("help")
+    assert "Learning mode:" in reply.response

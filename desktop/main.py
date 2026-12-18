@@ -9,7 +9,7 @@ from anji_core.windows_voice import WindowsSpeech, WindowsSpeechUnavailable
 def _reply(assistant: MitraAssistant, text: str, speech: WindowsSpeech | None = None) -> bool:
     result = assistant.handle(text)
     print(f"Mitra> {result.response}")
-    if speech is not None:
+    if speech is not None and assistant.speech_enabled:
         try:
             speech.speak(result.response)
         except WindowsSpeechUnavailable as exc:
@@ -25,7 +25,7 @@ def main() -> None:
     args = parser.parse_args()
 
     assistant = MitraAssistant()
-    print("Mitra — local mode (type 'exit' to quit)")
+    print("Mitra — local mode (type 'exit' to quit; use mode normal|fast|focus|driving|learning|silent)")
     print("Your saved notes stay in your local user profile.")
 
     if args.voice or args.hands_free:
