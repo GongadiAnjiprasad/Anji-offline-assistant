@@ -32,6 +32,12 @@ interface LocalBrain : AutoCloseable {
         personaInstructions: String
     ): String
 
+    /**
+     * Expand a memory-recall query using the already-loaded local model.
+     * Implementations without query expansion return the original query only.
+     */
+    suspend fun expandMemoryQuery(query: String): List<String> = listOf(query)
+
     /** Stop the current generation, if one is running. */
     fun cancel()
 }
