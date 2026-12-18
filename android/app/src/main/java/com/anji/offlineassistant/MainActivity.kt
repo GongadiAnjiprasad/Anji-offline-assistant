@@ -792,11 +792,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(tokens, "tokens.txt")
                     },
                     validate = { staging ->
-                        require(listOf("encoder.onnx", "decoder.onnx", "tokens.txt").all { File(staging, it).length() > 0L }) {
-                            "The selected ASR model files are incomplete."
-                        }
-                        require(WhisperLanguageSupport.supportsTeluguEnglish(File(staging, "tokens.txt").readText())) {
-                            "Choose a multilingual Whisper model whose tokens include both English and Telugu."
+                        SherpaOfflineAsr(this).use { validator ->
+                            require(validator.initialize("en-IN")) {
+                                "The selected ASR model is not a valid multilingual Telugu/English Whisper model."
+                            }
                         }
                     }
                 )
