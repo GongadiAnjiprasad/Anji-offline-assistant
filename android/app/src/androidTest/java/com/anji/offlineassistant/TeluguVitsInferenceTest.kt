@@ -1,5 +1,6 @@
 package com.anji.offlineassistant
 
+import android.os.ParcelFileDescriptor
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.k2fsa.sherpa.onnx.OfflineTts
@@ -7,7 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
-import java.io.FileInputStream
+import java.io.FileOutputStream
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,18 +25,27 @@ class TeluguVitsInferenceTest {
             "Cannot create Telugu VITS test directory: ${modelDirectory.absolutePath}"
         }
 
-        // UiAutomation shell output can be empty even when a command ran.
-        // Invoke each run-as copy separately, then verify the resulting files
-        // from the app process instead of relying on shell output/exit markers.
-        val stagedDirectory = "/data/local/tmp/mitra-test-tts"
-        val modelPath = File(modelDirectory, "model.onnx").absolutePath
-        val tokensPath = File(modelDirectory, "tokens.txt").absolutePath
-        instrumentation.uiAutomation.executeShellCommand(
-            "run-as ${context.packageName} cp $stagedDirectory/model.onnx $modelPath"
-        ).close()
-        instrumentation.uiAutomation.executeShellCommand(
-            "run-as ${context.packageName} cp $stagedDirectory/tokens.txt $tokensPath"
-        ).close()
+        // Read staged files as the adb shell user through UiAutomation's pipe,
+        // then write them from the instrumentation process into app-private storage.
+        // This avoids run-as/SELinux access differences between emulator images.
+        fun stageFromShell(sourcePath: String, destination: File) {
+            val descriptor = instrumentation.uiAutomation.executeShellCommand("cat $sourcePath")
+            ParcelFileDescriptor.AutoCloseInputStream(descriptor).use { input ->
+                FileOutputStream(destination).use { output -> input.copyTo(output) }
+            }
+            check(destination.length() > 0L) {
+                "Shell staging produced an empty file: source=$sourcePath, destination=${destination.absolutePath}"
+            }
+        }
+
+        stageFromShell(
+            "/data/local/tmp/mitra-test-tts/model.onnx",
+            File(modelDirectory, "model.onnx")
+        )
+        stageFromShell(
+            "/data/local/tmp/mitra-test-tts/tokens.txt",
+            File(modelDirectory, "tokens.txt")
+        )
 
         val modelFile = File(modelDirectory, "model.onnx")
         check(modelFile.length() > 1_000_000L) {
