@@ -60,4 +60,24 @@ class SherpaVitsModelCompatibilityTest {
             }
         } finally { dir.deleteRecursively() }
     }
+    @Test fun rejectsTeluguModelWhenAppLanguageIsEnglish() {
+        val dir = modelDirectory()
+        try {
+            File(dir, "mitra-tts.properties").writeText("language=te\\nengine=sherpa-onnx-vits\\n")
+            assertThrows(IllegalArgumentException::class.java) {
+                SherpaVitsModelCompatibility.resolve(dir, "en-IN")
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun rejectsUnsupportedDeclaredLanguage() {
+        val dir = modelDirectory()
+        try {
+            File(dir, "mitra-tts.properties").writeText("language=hi\\nengine=sherpa-onnx-vits\\n")
+            assertThrows(IllegalArgumentException::class.java) {
+                SherpaVitsModelCompatibility.resolve(dir, "hi-IN")
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
 }
