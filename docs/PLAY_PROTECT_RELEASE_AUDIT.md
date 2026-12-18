@@ -24,7 +24,7 @@ Official guidance: https://developers.google.com/android/play-protect/warning-de
 ## Release choices
 
 1. **Full-feature Mitra:** keep notification access, explain it clearly in-app, request it only after the user chooses the notification feature, and pursue Google Play distribution / Play Protect review as appropriate. Do not promise direct sideload installation will be allowed.
-2. **Sideload-minimal build:** only if the product owner explicitly accepts losing notification capture/read-aloud/inline-reply features, create a separate build variant that excludes the notification-listener component and every UI path that depends on it. Re-audit the merged manifest and test that variant before distributing it. Do not silently remove this feature from the full app.
+2. **Sideload-safe build:** a separate `sideload` build type now removes the `NotificationInboxService` component from the merged manifest and makes notification-reading/inline-reply commands explicitly unavailable. The full `debug` build retains the notification feature. CI builds both APKs and checks the sideload APK manifest. This is a reduced-feature distribution option, not a guarantee that Play Protect will permit installation.
 3. Never disable Play Protect, disguise permission declarations, or ask users to bypass a security block.
 
 ## CI guard
@@ -47,3 +47,12 @@ The CI guard is not a malware scan and does not inspect every merged/transitive 
 ## Signing status
 
 The current CI workflow builds a debug-signed QA APK and verifies its signature; it only compiles the release variant unsigned. A valid debug signature is not a stable publisher identity and does not establish Play Protect trust. The release signing key must be created and controlled by the app owner and stored as a protected CI secret.
+
+## Sideload-safe variant implementation
+
+- Build the full-feature QA APK with `gradle -p android assembleDebug`.
+- Build the reduced sideload APK with `gradle -p android assembleSideload`.
+- The sideload variant uses package ID `com.anji.offlineassistant.sideload` so it can coexist with a full build.
+- The sideload manifest overlay removes the notification-listener service; app commands for notification capture, history, reading, and inline replies explain that the capability is unavailable.
+- CI verifies the generated APK signature, package ID, and absence of the notification-listener service from the final APK manifest.
+- The release signing key, Google review/appeal outcome, and actual Play Protect install result remain separate release/device acceptance gates.
