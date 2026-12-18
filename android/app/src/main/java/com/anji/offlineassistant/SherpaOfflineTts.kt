@@ -29,36 +29,15 @@ class SherpaOfflineTts : AutoCloseable {
     @Synchronized
     fun initialize(modelDirectory: File, requiredLanguage: String? = null) {
         close()
-        require(modelDirectory.isDirectory) { "Select a TTS model folder." }
-        val models = modelDirectory.listFiles()
-            ?.filter { it.isFile && it.extension.equals("onnx", true) }
-            .orEmpty()
-        require(models.size == 1) { "TTS folder must contain exactly one VITS .onnx model; found ${models.size}." }
-        val model = models.single()
-        if (requiredLanguage?.substringBefore("-") == "te") {
-            val metadata = File(modelDirectory, "mitra-tts.properties")
-            require(metadata.isFile) {
-                "Telugu TTS needs mitra-tts.properties declaring language=te and engine=sherpa-onnx-vits."
-            }
-            val properties = Properties().apply { metadata.inputStream().use { load(it) } }
-            require(properties.getProperty("language")?.trim()?.equals("te", true) == true) {
-                "The imported VITS model is not declared as Telugu (language=te)."
-            }
-            require(properties.getProperty("engine")?.trim()?.equals("sherpa-onnx-vits", true) == true) {
-                "The Telugu model must declare engine=sherpa-onnx-vits."
-            }
-        }
-        val tokens = File(modelDirectory, "tokens.txt")
-        require(tokens.isFile && tokens.length() > 0L) { "TTS folder must contain tokens.txt." }
-        val lexicon = File(modelDirectory, "lexicon.txt").takeIf { it.isFile && it.length() > 0L }?.absolutePath.orEmpty()
+        val files = SherpaVitsModelCompatibility.resolve(modelDirectory, requiredLanguage)
         try {
             engine = OfflineTts(
                 config = OfflineTtsConfig(
                     model = OfflineTtsModelConfig(
                         vits = OfflineTtsVitsModelConfig(
-                            model = model.absolutePath,
-                            tokens = tokens.absolutePath,
-                            lexicon = lexicon
+                            model = files.model.absolutePath,
+                            tokens = files.tokens.absolutePath,
+                            lexicon = files.lexicon?.absolutePath.orEmpty()
                         ),
                         numThreads = 2,
                         provider = "cpu"
