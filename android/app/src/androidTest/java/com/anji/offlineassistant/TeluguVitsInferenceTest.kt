@@ -17,15 +17,18 @@ class TeluguVitsInferenceTest {
     @Test
     fun sherpaRuntimeGeneratesTeluguAudioFromSyspinModel() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val modelDirectory = File(context.getExternalFilesDir(null), "mitra-test-tts")
+        val externalFiles = context.getExternalFilesDir(null)
+            ?: error("Android returned no external files directory for ${context.packageName}")
+        val modelDirectory = File(externalFiles, "mitra-test-tts")
         check(modelDirectory.isDirectory) {
-            "CI must stage the pinned Telugu model in " + modelDirectory.absolutePath
+            "CI model directory missing: package=${context.packageName}, path=${modelDirectory.absolutePath}, parentExists=${externalFiles.exists()}, parentFiles=${externalFiles.list()?.toList()}"
         }
-        check(File(modelDirectory, "model.onnx").length() > 1_000_000L) {
-            "Telugu VITS ONNX model download is missing or truncated."
+        val modelFile = File(modelDirectory, "model.onnx")
+        check(modelFile.length() > 1_000_000L) {
+            "Telugu VITS ONNX model missing/truncated: package=${context.packageName}, path=${modelFile.absolutePath}, exists=${modelFile.exists()}, bytes=${modelFile.length()}, directoryFiles=${modelDirectory.list()?.toList()}"
         }
         check(File(modelDirectory, "tokens.txt").length() > 0L) {
-            "Telugu VITS tokens.txt is missing."
+            "Telugu VITS tokens.txt is missing: ${File(modelDirectory, "tokens.txt").absolutePath}"
         }
         File(modelDirectory, "mitra-tts.properties").writeText(
             "language=te\nengine=sherpa-onnx-vits\n"
