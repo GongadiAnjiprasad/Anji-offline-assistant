@@ -18,7 +18,7 @@ internal class AssistantProfileStore(private val preferences: SharedPreferences)
         val patterns = listOf(
             Regex("""(?i)\b(?:from now on )?(?:your name is|your name|call yourself|i(?:'m| am) calling you|i will call you)\s+([\p{L}][\p{L}\p{N}_-]{1,23})\b"""),
             Regex("""(?i)\b(?:nee peru|ninnu)\s+([\p{L}][\p{L}\p{N}_-]{1,23})(?:\s+(?:ani pilustha|ani pilustanu|ani pilusthaanu))?\b"""),
-            Regex("""(?i)\b(?:from now on|inka nunchi)\s+(?:nee peru\s+)?([\p{L}][\p{L}\p{N}_-]{1,23})\b""")
+            Regex("""(?i)\binka nunchi\s+nee peru\s+([\p{L}][\p{L}\p{N}_-]{1,23})\b""")
         )
         val match = patterns.firstNotNullOfOrNull { it.find(userText.trim()) } ?: return null
         val name = match.groupValues[1].trim().trim('-', '_')
