@@ -1,5 +1,6 @@
 package com.anji.offlineassistant
 
+import android.content.ComponentName
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -9,6 +10,30 @@ import android.service.notification.StatusBarNotification
  * to the foreground UI for explicit review and confirmation.
  */
 class NotificationInboxService : NotificationListenerService() {
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        // A listener can reconnect after Android temporarily disconnects it. Rebuild
+        // reply availability from currently posted notifications; never revive a
+        // cached PendingIntent from before the disconnect.
+        try {
+            activeNotifications?.forEach { refreshReplyTarget(it) }
+        } catch (_: SecurityException) {
+            NotificationReplyBridge.clearAll()
+        }
+    }
+
+    override fun onListenerDisconnected() {
+        // Invalidate every cached action before asking Android to rebind. Any voice
+        // reply preview held by the foreground service will now fail isCurrent().
+        NotificationReplyBridge.clearAll()
+        try {
+            requestRebind(ComponentName(this, NotificationInboxService::class.java))
+        } catch (_: RuntimeException) {
+            // The user may have revoked notification access; stale actions are still cleared.
+        }
+        super.onListenerDisconnected()
+    }
+
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn?.let { NotificationReplyBridge.clear(it.key) }
     }
@@ -16,31 +41,11 @@ class NotificationInboxService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val item = sbn ?: return
         if (item.packageName == packageName) return
+        refreshReplyTarget(item)
+
         val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
         val blockedPackages = prefs.getStringSet("blocked_packages", emptySet()).orEmpty()
-        if (item.packageName in blockedPackages) {
-            NotificationReplyBridge.clear(item.key)
-            return
-        }
-        val replyAction = item.notification.actions.orEmpty().firstOrNull { action ->
-            action.actionIntent != null && action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
-        }
-        val remoteInputs = replyAction?.remoteInputs.orEmpty().filter { it.allowFreeFormInput }.toTypedArray()
-        if (replyAction != null && remoteInputs.isNotEmpty()) {
-            NotificationReplyBridge.update(
-                NotificationReplyBridge.Target(
-                    notificationKey = item.key,
-                    packageName = item.packageName,
-                    title = item.notification.extras.getCharSequence("android.title")?.toString().orEmpty().take(160),
-                    pendingIntent = replyAction.actionIntent,
-                    remoteInputs = remoteInputs
-                )
-            )
-        } else {
-            // A notification update can remove its inline-reply action while retaining
-            // the same key. Do not leave an expired/stale action available to Mitra.
-            NotificationReplyBridge.clear(item.key)
-        }
+        if (item.packageName in blockedPackages) return
         if (!prefs.getBoolean("capture_enabled", false)) return
         val extras = item.notification.extras
         val title = extras.getCharSequence("android.title")?.toString().orEmpty()
@@ -71,5 +76,34 @@ class NotificationInboxService : NotificationListenerService() {
             .putString("latest_text", safeBody)
             .putLong("latest_time", item.postTime)
             .apply()
+    }
+
+    private fun refreshReplyTarget(item: StatusBarNotification) {
+        if (item.packageName == packageName) return
+        val prefs = getSharedPreferences("notification_inbox", MODE_PRIVATE)
+        val blockedPackages = prefs.getStringSet("blocked_packages", emptySet()).orEmpty()
+        if (item.packageName in blockedPackages) {
+            NotificationReplyBridge.clear(item.key)
+            return
+        }
+        val replyAction = item.notification.actions.orEmpty().firstOrNull { action ->
+            action.actionIntent != null && action.remoteInputs.orEmpty().any { it.allowFreeFormInput }
+        }
+        val remoteInputs = replyAction?.remoteInputs.orEmpty()
+            .filter { it.allowFreeFormInput }.toTypedArray()
+        if (replyAction != null && remoteInputs.isNotEmpty()) {
+            NotificationReplyBridge.update(
+                NotificationReplyBridge.Target(
+                    notificationKey = item.key,
+                    packageName = item.packageName,
+                    title = item.notification.extras.getCharSequence("android.title")?.toString().orEmpty().take(160),
+                    pendingIntent = replyAction.actionIntent,
+                    remoteInputs = remoteInputs
+                )
+            )
+        } else {
+            // An update can remove inline reply while retaining the same notification key.
+            NotificationReplyBridge.clear(item.key)
+        }
     }
 }
