@@ -1970,11 +1970,23 @@ No account is created, so account deletion is not applicable. This notice descri
         }
     }
 
+    private fun restoreBlockedRemindersIfPossible() {
+        if (!ReminderAccess.canPostNotifications(this)) return
+        try {
+            ReminderStore(this).use { store ->
+                store.restoreBlocked().forEach { reminder -> ReminderAccess.schedule(this, reminder) }
+            }
+        } catch (error: Exception) {
+            status.text = "Could not restore blocked reminders: ${error.message ?: "storage error"}"
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
         modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
+        restoreBlockedRemindersIfPossible()
         openPendingReminderSettings()
     }
 
