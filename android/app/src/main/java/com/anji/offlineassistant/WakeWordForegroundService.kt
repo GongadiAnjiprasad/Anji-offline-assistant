@@ -71,27 +71,40 @@ class WakeWordForegroundService : Service() {
         return START_NOT_STICKY
     }
 
+    private fun failStartup(reason: String) {
+        // Never leave a stale "active" preference when foreground service setup fails.
+        active = false
+        WakeWordSessionState.setActive(this, false)
+        updateNotification(reason)
+        requestSessionStop()
+        stopSelf()
+    }
+
     private fun startHandsFreeSession() {
         if (active || stopped.get()) return
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            stopSelf(); return
+            failStartup("Required microphone or phone-state permission is missing.")
+            return
         }
         createChannel()
         try {
-            val notification = listeningNotification("Waiting for the wake word. Speak naturally after it.")
+            val notification = listeningNotification("Starting local voice services…")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(LISTENING_NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             } else startForeground(LISTENING_NOTIFICATION_ID, notification)
-        } catch (_: Exception) { stopSelf(); return }
+        } catch (t: Exception) {
+            failStartup("Could not start microphone foreground service: ${t.message ?: "Android rejected startup"}")
+            return
+        }
 
         val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
         language = prefs.getString("language", "en-IN") ?: "en-IN"
         assistantMode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
         asr = SherpaOfflineAsr(this)
         if (asr?.isModelInstalled != true) {
-            updateNotification("Offline speech model missing. Open the app and import the Telugu/English ASR model.")
-            stopSelf(); return
+            failStartup("Offline speech model missing. Open Mitra and import the Telugu/English ASR model.")
+            return
         }
         tts = SherpaOfflineTts()
         val ttsDirectory = File(filesDir, "speech-models/tts-vits")
@@ -108,19 +121,18 @@ class WakeWordForegroundService : Service() {
         try {
             asr?.initialize(language)
         } catch (t: Throwable) {
-            updateNotification("Offline ASR could not load: ${t.message ?: "model error"}")
-            stopSelf(); return
+            failStartup("Offline ASR could not load: ${t.message ?: "model error"}")
+            return
         }
-        active = true
-        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", true).apply()
         callStateMonitor = CallStateMonitor(this) { inCall -> onCallStateChanged(inCall) }
         try {
             callStateMonitor?.start()
         } catch (t: Throwable) {
-            updateNotification("Call-state monitoring unavailable: " + (t.message ?: "permission error"))
-            stopSelf()
+            failStartup("Call-state monitoring unavailable: " + (t.message ?: "permission error"))
             return
         }
+        active = true
+        WakeWordSessionState.setActive(this, true)
         if (callActive) {
             updateNotification("Cellular call active · Hey Mitra listening paused")
         } else {
@@ -135,8 +147,8 @@ class WakeWordForegroundService : Service() {
         val modelDirectory = File(filesDir, "wake-word/english-kws")
         val next = SherpaWakeWordDetector(modelDirectory)
         if (!next.isModelInstalled) {
-            updateNotification("Wake-word model is missing. Open the app and import it.")
-            stopSelf(); return
+            failStartup("Wake-word model is missing. Open Mitra and import it.")
+            return
         }
         detector = next
         next.start(
