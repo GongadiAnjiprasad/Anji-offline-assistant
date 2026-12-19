@@ -39,7 +39,7 @@ interface LocalBrain : AutoCloseable {
     suspend fun expandMemoryQuery(query: String): List<String> = listOf(query)
 
     /** Ask the local model for one strict JSON tool/final step. Null means unsupported. */
-    suspend fun planAgentStep(goal: String, context: List<String>, tools: List<Pair<String, String>>, results: List<String>): String? = null
+    suspend fun planAgentStep(goal: String, context: List<String>, tools: List<Pair<String, String>>, results: List<String>, personaInstructions: String = ""): String? = null
 
     /** Stop the current generation, if one is running. */
     fun cancel()

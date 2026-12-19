@@ -62,6 +62,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedLanguage = "en-IN"
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
+    private val assistantProfile by lazy { AssistantProfileStore(prefs) }
     private lateinit var memory: ConversationMemory
     @Volatile private var semanticEmbedder: SemanticTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
@@ -138,17 +139,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             wave.close()
             edge.shader = null
-            edge.color = Color.rgb(255, 188, 91)
-            edge.alpha = 65
-            edge.strokeWidth = dp(10).toFloat()
-            edge.setShadowLayer(dp(18).toFloat(), 0f, 0f, Color.rgb(255, 160, 65))
+            // Multicolour aurora rim inspired by the Vivo charging orb, while
+            // retaining Mitra's dark glass core and voice-reactive organic outline.
+            val hue = seconds * if (processing) 34f else if (speaking || listening) 22f else 9f
+            val dx = kotlin.math.cos(hue * 0.0174533f) * radius
+            val dy = kotlin.math.sin(hue * 0.0174533f) * radius
+            val aurora = intArrayOf(
+                Color.rgb(255, 196, 92), Color.rgb(255, 105, 128),
+                Color.rgb(190, 112, 255), Color.rgb(89, 177, 255),
+                Color.rgb(75, 235, 211), Color.rgb(165, 245, 139),
+                Color.rgb(255, 196, 92)
+            )
+            edge.alpha = 92
+            edge.strokeWidth = dp(11).toFloat()
+            edge.shader = android.graphics.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
+                aurora, null, Shader.TileMode.MIRROR)
+            edge.setShadowLayer(dp(18).toFloat(), 0f, 0f, Color.rgb(173, 128, 255))
             canvas.drawPath(wave, edge)
             edge.clearShadowLayer()
             edge.strokeWidth = dp(2).toFloat()
-            edge.alpha = 235
-            edge.shader = android.graphics.LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
-                intArrayOf(Color.rgb(255, 224, 153), Color.rgb(255, 174, 82), Color.rgb(255, 112, 65)),
-                null, Shader.TileMode.CLAMP)
+            edge.alpha = 245
+            edge.shader = android.graphics.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
+                aurora, null, Shader.TileMode.MIRROR)
             canvas.drawPath(wave, edge)
             edge.shader = null
 
@@ -830,6 +842,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handle(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        val nameChange = assistantProfile.adoptNameFrom(clean)
+        if (nameChange != null) {
+            saveMessage("user", clean)
+            saveMessage("assistant", nameChange.reply)
+            renderConversation()
+            speakOffline(nameChange.reply)
+            return
+        }
         val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
         if (clearRequest) {
             prefs.edit().remove("notes").apply()
@@ -963,13 +983,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     )
                     val agentResult = LocalAgentLoop(
                         planner = { goal, agentContext, availableTools, previousResults ->
-                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults)
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                         },
                         tools = tools,
                         maxSteps = 8
                     ).run(clean, context)
                     val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
-                        localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                        localBrain.reply(clean, context, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     saveMessage("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()

@@ -3,6 +3,7 @@ package com.anji.offlineassistant
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Test
 
 class AssistantIdentityTest {
@@ -42,4 +43,28 @@ class AssistantIdentityTest {
         assertTrue(prompt.contains("saved memories"))
         assertTrue(prompt.contains("driving mode"))
     }
+    @Test
+    fun assistantDisplayNameCanBeChangedAndPersistsAcrossStoreInstances() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("assistant_profile_test", 0)
+        preferences.edit().clear().commit()
+
+        val firstStore = AssistantProfileStore(preferences)
+        val change = firstStore.adoptNameFrom("From now on your name is Alex")
+        assertEquals("Alex", change?.newName)
+        assertEquals("Alex", firstStore.assistantName())
+        assertTrue(firstStore.personaInstructions("en-IN").contains("You are Alex"))
+
+        val recreatedStore = AssistantProfileStore(preferences)
+        assertEquals("Alex", recreatedStore.assistantName())
+        assertEquals("Mitra", recreatedStore.resetName())
+        assertEquals("Mitra", AssistantProfileStore(preferences).assistantName())
+
+        val teluguChange = firstStore.adoptNameFrom("Inka nunchi nee peru Bujji")
+        assertEquals("Bujji", teluguChange?.newName)
+        firstStore.resetName()
+        assertEquals(null, firstStore.adoptNameFrom("Inka nunchi coffee tagudam"))
+        assertEquals("Mitra", firstStore.assistantName())
+    }
+
 }
