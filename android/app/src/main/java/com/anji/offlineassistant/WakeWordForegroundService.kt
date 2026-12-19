@@ -333,6 +333,13 @@ class WakeWordForegroundService : Service() {
                 ?: return "There is no pending reply to send."
             val message = pendingNotificationReply
                 ?: return "There is no pending reply to send."
+            // The notification may have been dismissed or updated after preview.
+            // Never send a cached RemoteInput action unless it is still the live target.
+            if (!NotificationReplyBridge.isCurrent(target)) {
+                pendingNotificationTarget = null
+                pendingNotificationReply = null
+                return "That notification is no longer available. I did not send the reply."
+            }
             pendingNotificationTarget = null
             pendingNotificationReply = null
             return try {
