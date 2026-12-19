@@ -78,7 +78,7 @@ final class UnigramEncoder implements Serializable {
       throw new IllegalArgumentException("normalized must not be null");
     }
     if (size == 0) {
-      return List.of();
+      return Collections.emptyList();
     }
 
     // The best path ending at each byte position (exclusive end), stored as

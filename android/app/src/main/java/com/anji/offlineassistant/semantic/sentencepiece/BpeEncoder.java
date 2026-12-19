@@ -19,6 +19,7 @@ package com.anji.offlineassistant.semantic.sentencepiece;
 import java.io.Serializable;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -87,7 +88,7 @@ final class BpeEncoder implements Serializable {
       throw new IllegalArgumentException("normalized must not be null");
     }
     if (size == 0) {
-      return List.of();
+      return Collections.emptyList();
     }
 
     // The symbol list uses linked ranges of normalized bytes; merged symbols become empty ranges.
