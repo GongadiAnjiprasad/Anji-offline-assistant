@@ -1281,7 +1281,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showVoiceDisclosure() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Voice input privacy")
-            .setMessage("Voice starts only after you tap Continue. If you import a Sherpa model, transcription runs inside this app on this phone; otherwise the app requests Android's on-device speech service. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
+            .setMessage("Voice starts only after you tap Continue. Mitra's bundled Whisper model transcribes inside this app on this phone. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Import Sherpa model") { _, _ -> chooseSherpaModelFolder() }
             .setPositiveButton("Continue") { _, _ -> startListening() }
@@ -1418,21 +1418,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun importWakeWordModel(folderUri: android.net.Uri) {
-        status.text = "Importing offline Hey Mitra wake-word model…"
+        status.text = "Searching selected folder for the Mitra wake-word model…"
         Thread {
             try {
-                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                val root = DocumentFile.fromTreeUri(this, folderUri)
                     ?: throw IllegalArgumentException("Selected folder cannot be opened")
-                val files = folder.listFiles().filter { it.isFile }
+
+                // Model archives commonly extract into a parent folder containing one
+                // nested model directory. Search a bounded tree instead of checking only
+                // the selected directory's immediate children.
+                val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+                pending.addLast(root to 0)
+                var modelFolder: DocumentFile? = null
+                var inspected = 0
+                while (pending.isNotEmpty() && inspected < 500 && modelFolder == null) {
+                    val (directory, depth) = pending.removeFirst()
+                    inspected++
+                    val children = try { directory.listFiles().toList() } catch (_: Exception) { emptyList() }
+                    val directFiles = children.filter { it.isFile }
+                    fun hasModel(stem: String): Boolean = WakeWordModelFiles.candidates(stem).any { expected ->
+                        directFiles.any { it.name.equals(expected, ignoreCase = true) }
+                    }
+                    val hasTextFiles = directFiles.any { it.name.equals("tokens.txt", true) } &&
+                        directFiles.any { it.name.equals("keywords.txt", true) }
+                    if (listOf("encoder", "decoder", "joiner").all(::hasModel) && hasTextFiles) {
+                        modelFolder = directory
+                    } else if (depth < 5) {
+                        children.filter { it.isDirectory }.forEach { pending.addLast(it to depth + 1) }
+                    }
+                }
+                val selectedModelFolder = modelFolder ?: throw IllegalArgumentException(
+                    "Could not find a complete Mitra wake-word model in the selected folder or its first 5 subfolder levels. " +
+                        "The model directory must contain encoder, decoder, joiner, tokens.txt and keywords.txt."
+                )
+                val files = selectedModelFolder.listFiles().filter { it.isFile }
                 fun findExact(name: String): DocumentFile = files.firstOrNull {
                     it.name.equals(name, ignoreCase = true)
-                } ?: throw IllegalArgumentException("Missing $name")
+                } ?: throw IllegalArgumentException("Missing $name in the detected model directory")
                 fun findModel(stem: String): DocumentFile {
                     val candidates = WakeWordModelFiles.candidates(stem)
                     return candidates.asSequence().mapNotNull { expected ->
                         files.firstOrNull { it.name.equals(expected, ignoreCase = true) }
                     }.firstOrNull() ?: throw IllegalArgumentException(
-                        "Missing ${stem} model. Expected one of: ${candidates.joinToString(" or ")}"
+                        "Missing $stem model. Expected one of: ${candidates.joinToString(" or ")}"
                     )
                 }
                 val modelFiles = listOf("encoder", "decoder", "joiner").map { findModel(it) }
@@ -1454,11 +1482,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         require(WakeWordModelFiles.isComplete(staging)) {
                             "The selected wake-word model files are incomplete. Include encoder, decoder, joiner, tokens.txt and keywords.txt."
                         }
-                        require(WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                        require(WakeWordKeywordSupport.containsValidMitraKeyword(
                             File(staging, "keywords.txt").readText(),
                             File(staging, "tokens.txt").readText()
                         )) {
-                            "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and the model's tokenizer, then import it again."
+                            "This model is not configured for Mitra. Regenerate keywords.txt with the MITRA @MITRA tag using this model's tokenizer, then import it again."
                         }
                         // Validate native Sherpa model loading before the atomic installer
                         // replaces an existing working wake-word model.
@@ -1470,12 +1498,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     wakeWordDetector = SherpaWakeWordDetector(target)
                     val imported = wakeWordDetector?.isModelInstalled == true
                     status.text = if (imported)
-                        "Wake-word model imported. Continuing hands-free setup…"
+                        "Mitra wake-word model imported and validated. Continuing hands-free setup…"
                     else "Wake-word model import incomplete."
                     if (imported) continuePendingHandsFreeStart()
                 }
             } catch (t: Throwable) {
-                runOnUiThread { status.text = "Wake-word model import failed: ${t.message ?: "check selected folder"}" }
+                runOnUiThread { status.text = "Mitra wake-word model import failed: ${t.message ?: "check the selected model folder"}" }
             }
         }.start()
     }
@@ -1521,15 +1549,43 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val detector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
         if (!detector.isModelInstalled) {
+            detector.close()
             pendingHandsFreeStart = true
-            chooseWakeWordFolder()
+            status.text = "Installing the built-in Mitra wake-word model from this APK…"
+            Thread({
+                try {
+                    BundledWakeWordModelInstaller.ensureInstalled(this@MainActivity)
+                    runOnUiThread {
+                        status.text = "Built-in Mitra wake-word model installed and validated offline."
+                        continuePendingHandsFreeStart()
+                    }
+                } catch (failure: Throwable) {
+                    runOnUiThread {
+                        pendingHandsFreeStart = false
+                        status.text = "Built-in wake-word setup failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    }
+                }
+            }, "MitraBundledWakeWordInstall").start()
             return
         }
         detector.close()
         if (!sherpaAsr.isModelInstalled) {
             pendingHandsFreeStart = true
-            status.text = "Import the offline multilingual ASR model to finish hands-free setup."
-            chooseSherpaModelFolder()
+            status.text = "Preparing Mitra's built-in Telugu + English voice model…"
+            Thread({
+                try {
+                    BundledAsrModelInstaller.ensureInstalled(this@MainActivity)
+                    runOnUiThread {
+                        status.text = "Built-in Telugu + English voice model is ready."
+                        continuePendingHandsFreeStart()
+                    }
+                } catch (failure: Throwable) {
+                    runOnUiThread {
+                        pendingHandsFreeStart = false
+                        status.text = "Built-in voice setup failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    }
+                }
+            }, "MitraBundledAsrInstall").start()
             return
         }
         try {
@@ -1558,7 +1614,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Conversation text is used to display chat history and perform local keyword-based memory search. If you import a compatible multilingual TFLite embedding model, local vector embeddings are stored in the same private database for semantic recall.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
-• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses the imported Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
+• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses its APK-bundled Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
 • Offline speech output is used only when a suitable non-network voice is installed.
 • Optional sherpa-onnx hands-free voice runs locally in a microphone foreground service only after you tap Hands-free. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. No wake notification tap is needed; raw audio is not saved or uploaded.
 • Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.

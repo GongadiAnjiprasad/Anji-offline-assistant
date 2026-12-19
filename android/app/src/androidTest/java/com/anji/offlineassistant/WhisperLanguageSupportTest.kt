@@ -6,46 +6,28 @@ import org.junit.Test
 
 class WhisperLanguageSupportTest {
     @Test
-    fun acceptsMultilingualVocabularyWithEnglishAndTeluguTokens() {
-        val tokens = """
-            <|en|> 1
-            <|te|> 2
-            hello 3
-            తెలుగు 4
-        """.trimIndent()
-
-        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish(tokens))
+    fun acceptsOfficialMultilingualWhisperTinyVocabularyFormat() {
+        val tokens = (0 until 50_257).joinToString("\n") { id ->
+            "${if (id == 0) "IQ==" else "YQ=="} $id"
+        }
+        assertTrue(WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(tokens))
     }
 
     @Test
-    fun rejectsEnglishOnlyVocabulary() {
+    fun rejectsIncompleteOrEnglishOnlyVocabulary() {
         val tokens = """
-            <|en|> 1
-            hello 2
+            IQ== 0
+            YQ== 1
+            <|en|> 2
         """.trimIndent()
-
-        assertFalse(WhisperLanguageSupport.supportsTeluguEnglish(tokens))
+        assertFalse(WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(tokens))
     }
 
     @Test
-    fun rejectsTeluguOnlyVocabulary() {
-        val tokens = """
-            <|te|> 1
-            తెలుగు 2
-        """.trimIndent()
-
-        assertFalse(WhisperLanguageSupport.supportsTeluguEnglish(tokens))
-    }
-
-    @Test
-    fun ignoresMalformedAndBlankLines() {
-        val tokens = """
-            
-            malformed
-            <|en|>
-            <|te|> 4
-        """.trimIndent()
-
-        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish(tokens))
+    fun rejectsMalformedRowsAndNonSequentialIds() {
+        val malformed = (0 until 50_257).joinToString("\n") { id ->
+            "${if (id == 0) "IQ==" else "YQ=="} ${if (id == 100) 99999 else id}"
+        }
+        assertFalse(WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(malformed))
     }
 }

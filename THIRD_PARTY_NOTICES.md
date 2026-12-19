@@ -13,3 +13,18 @@ is an upstream-generated test fixture, not a production model.
 
 License: https://www.apache.org/licenses/LICENSE-2.0
 Source: https://github.com/apache/opennlp-addons/tree/OPENNLP-1885-subword/subword
+
+The Android APK also bundles the English sherpa-onnx Zipformer KWS GigaSpeech
+3.3M model directory from the official sherpa-onnx `kws-models` release:
+`sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01`. The sherpa-onnx
+maintainer confirmed that Apache-2.0 applies to the GigaSpeech and zh-en KWS
+model directories; the GigaSpeech model README also states Apache License 2.0.
+The model is trained on the GigaSpeech XL subset and supports English only.
+Mitra uses the upstream INT8 encoder and joiner, FP32 decoder, tokens and BPE
+model; its `MITRA` keyword file is generated locally from the bundled BPE model.
+
+- Model source: https://github.com/k2-fsa/sherpa-onnx/releases/tag/kws-models
+- Model documentation: https://k2-fsa.github.io/sherpa/onnx/kws/pretrained_models/
+- Model directory license: Apache License 2.0
+- Model maintainer clarification: https://github.com/k2-fsa/sherpa-onnx/issues/3802
+- Archive SHA-256 is pinned and verified by the Android Gradle build before extraction.
