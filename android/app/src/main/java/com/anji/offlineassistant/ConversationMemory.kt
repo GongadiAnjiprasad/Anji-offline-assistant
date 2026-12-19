@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 class ConversationMemory(
     context: Context,
     databaseName: String = "conversation_memory.db"
-) : SQLiteOpenHelper(context, databaseName, null, 4) {
+) : SQLiteOpenHelper(context, databaseName, null, 5) {
     data class Message(val id: Long, val role: String, val text: String, val createdAt: Long)
 
     override fun onCreate(db: SQLiteDatabase) {
@@ -32,6 +32,7 @@ class ConversationMemory(
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
         if (oldVersion < 3) createSearchIndex(db, rebuild = true)
         if (oldVersion < 4) createSemanticIndex(db)
+        if (oldVersion < 5) migrateSemanticIndexToCompositeKey(db)
     }
 
     fun add(role: String, text: String): Long {
@@ -156,10 +157,28 @@ class ConversationMemory(
     private fun createSemanticIndex(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE IF NOT EXISTS semantic_embeddings (" +
-                "message_id INTEGER PRIMARY KEY, model_id TEXT NOT NULL, " +
-                "dimensions INTEGER NOT NULL, vector BLOB NOT NULL)"
+                "message_id INTEGER NOT NULL, model_id TEXT NOT NULL, " +
+                "dimensions INTEGER NOT NULL, vector BLOB NOT NULL, " +
+                "PRIMARY KEY(message_id, model_id))"
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS semantic_embeddings_model ON semantic_embeddings(model_id)")
+    }
+
+    /** Preserve embeddings from multiple model versions for the same transcript row. */
+    private fun migrateSemanticIndexToCompositeKey(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE semantic_embeddings_v5 (" +
+                "message_id INTEGER NOT NULL, model_id TEXT NOT NULL, " +
+                "dimensions INTEGER NOT NULL, vector BLOB NOT NULL, " +
+                "PRIMARY KEY(message_id, model_id))"
+        )
+        db.execSQL(
+            "INSERT OR REPLACE INTO semantic_embeddings_v5(message_id, model_id, dimensions, vector) " +
+                "SELECT message_id, model_id, dimensions, vector FROM semantic_embeddings"
+        )
+        db.execSQL("DROP TABLE semantic_embeddings")
+        db.execSQL("ALTER TABLE semantic_embeddings_v5 RENAME TO semantic_embeddings")
+        db.execSQL("CREATE INDEX semantic_embeddings_model ON semantic_embeddings(model_id)")
     }
 
     private fun createSearchIndex(db: SQLiteDatabase, rebuild: Boolean = false) {
