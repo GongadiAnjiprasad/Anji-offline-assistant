@@ -74,9 +74,9 @@ class MitraAssistant:
 
     def _rename_assistant(self, value: str) -> AssistantReply | None:
         patterns = (
-            r"^(?:from now on )?(?:your name is|call yourself|i(?:'m| am) calling you|i will call you)\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
-            r"^inka nunchi nee peru\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
-            r"^nee peru\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+            r"^(?:from now on )?(?:your name is|call yourself|i(?:'m| am) calling you|i will call you)\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+            r"^inka nunchi nee peru\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+            r"^nee peru\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
         )
         for pattern in patterns:
             match = re.fullmatch(pattern, value, re.IGNORECASE)
