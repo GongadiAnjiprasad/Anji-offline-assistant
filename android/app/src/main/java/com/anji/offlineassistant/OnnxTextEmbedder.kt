@@ -7,6 +7,11 @@ import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.sqrt
 
+internal fun previousWordPieceBoundary(text: String, endIndex: Int): Int {
+    require(endIndex in 1..text.length)
+    return text.offsetByCodePoints(endIndex, -1)
+}
+
 /**
  * Builds fixed-shape tokenizer input for TFLite models exported with int32 or
  * int64 token tensors. Both are used by published LiteRT transformer exports.
@@ -168,7 +173,7 @@ internal class LiteTextEmbedder(
                         break
                     }
                     if (end == 0) break
-                    end = word.offsetByCodePoints(end, -1)
+                    end = previousWordPieceBoundary(word, end)
                 }
                 if (found == null) {
                     failed = true
