@@ -45,6 +45,25 @@ object DeviceActionRouter {
                 Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
         }
 
+        // Named-contact SMS requires an explicit separator so contact names and message
+        // text are not guessed from ambiguous speech.
+        val contactMessage = Regex(
+            "^(?:sms|text|message|మెసేజ్)\\s+(.+?)\\s+(?:saying|that|:)\\s+(.+)$",
+            RegexOption.IGNORE_CASE
+        ).find(text)
+        if (contactMessage != null) {
+            val contactName = contactMessage.groupValues[1].trim()
+            val body = contactMessage.groupValues[2].trim()
+            if (contactName.isNotBlank() && body.isNotBlank()) {
+                val picker = Intent(context, ContactMessagePickerActivity::class.java)
+                    .putExtra(ContactMessagePickerActivity.EXTRA_MESSAGE_BODY, body)
+                return Action(
+                    "Choose $contactName from your contacts. I will open the SMS composer with your message for review; nothing is sent automatically.",
+                    picker
+                )
+            }
+        }
+
         val message = Regex("^(?:sms|text|message|మెసేజ్)\\s+([+0-9][0-9 -]{4,20})(?:\\s+(.+))?$", RegexOption.IGNORE_CASE).find(text)
         if (message != null) {
             val number = message.groupValues[1].replace(" ", "").replace("-", "")
