@@ -170,3 +170,41 @@ def test_desktop_learning_mode_expands_help(tmp_path):
     assistant.handle("mode learning")
     reply = assistant.handle("help")
     assert "Learning mode:" in reply.response
+
+
+
+def test_desktop_assistant_name_change_persists_across_restart(tmp_path):
+    memory = tmp_path / "memory.json"
+    preferences = tmp_path / "preferences.json"
+    assistant = MitraAssistant(memory, preferences_path=preferences)
+
+    renamed = assistant.handle("From now on your name is Alex")
+    assert renamed.intent == "assistant_renamed"
+    assert "call me Alex" in renamed.response
+    assert MitraAssistant(memory, preferences_path=preferences).assistant_name == "Alex"
+
+
+def test_desktop_assistant_name_change_supports_tenglish(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    renamed = assistant.handle("Inka nunchi nee peru Bujji")
+    assert renamed.intent == "assistant_renamed"
+    assert assistant.assistant_name == "Bujji"
+
+
+def test_desktop_name_change_does_not_match_ordinary_inka_nunchi_phrase(tmp_path):
+    assistant = MitraAssistant(tmp_path / "memory.json")
+    reply = assistant.handle("Inka nunchi coffee tagudam")
+    assert reply.intent != "assistant_renamed"
+    assert assistant.assistant_name == "Mitra"
+
+
+def test_mode_persistence_preserves_custom_assistant_name(tmp_path):
+    memory = tmp_path / "memory.json"
+    preferences = tmp_path / "preferences.json"
+    assistant = MitraAssistant(memory, preferences_path=preferences)
+    assistant.handle("your name is Alex")
+    assistant.handle("mode focus")
+
+    restarted = MitraAssistant(memory, preferences_path=preferences)
+    assert restarted.assistant_name == "Alex"
+    assert restarted.mode == "focus"
