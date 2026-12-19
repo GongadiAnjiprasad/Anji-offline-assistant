@@ -8,7 +8,7 @@
 - Official model source: https://huggingface.co/csukuangfj/sherpa-onnx-whisper-tiny and https://k2-fsa.github.io/sherpa/onnx/pretrained_models/whisper/export-onnx.html
 - The Whisper multilingual model can be configured for Telugu or English. Tenglish accuracy, latency, memory use, and device compatibility are not guaranteed until tested on the target phone.
 - The wake-word model is bundled in the APK. On first launch, the app copies it from APK assets into app-private storage, generates the MITRA keyword tokens locally, and validates the native Sherpa model. This is local extraction, not an internet download or a user folder import.
-- No wake-word service or always-on background microphone is included.
+- Hands-free wake-word listening is provided by the Android foreground service after explicit user permission and startup. Android displays its ongoing microphone notification; OEM battery/background restrictions still apply.
 
 
 ## Telugu VITS import
