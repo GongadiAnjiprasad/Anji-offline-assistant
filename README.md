@@ -17,6 +17,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
 - Telugu, English and Tenglish command normalization and UI language selection. Recognition quality depends on imported model compatibility and requires physical-phone validation.
 - The hands-free voice path uses the same persistent assistant display name and friend-style persona as the app conversation path; the wake phrase remains fixed as “Hey Mitra”.
+- During hands-free use, spoken commands can switch the reply language to Telugu, English or Tenglish; the preference is stored locally. Tenglish speech output still depends on the installed offline voice/model language coverage.
 - Permission-conscious phone actions: calls open the dialer, SMS opens a reviewable composer, alarms open the Clock UI, and sensitive actions are not silently sent.
 - Local one-time and recurring reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
 
