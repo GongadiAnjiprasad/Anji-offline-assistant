@@ -4,7 +4,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 
 ## Identity
 - Assistant name: **Mitra**
-- Android wake phrase: **Hey Mitra**
+- Android wake phrase: **Mitra**
 - User address: **Anji**
 - Responses should be contextual and natural; fixed sample phrases are not a required response template.
 
@@ -16,17 +16,17 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Voice-first launch flow: Mitra opens on the animated glass waveform orb and automatically begins the permission/model readiness flow. After the user grants Android permissions and imports compatible wake-word + ASR models, the app starts a visible microphone foreground service: local wake-word detection → command capture → ASR → local command/AI response → spoken reply → wake-word listening. Android still requires explicit runtime/special permissions; the app cannot silently grant them.
 - Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
 - Telugu, English and Tenglish command normalization and UI language selection. Recognition quality depends on imported model compatibility and requires physical-phone validation.
-- The hands-free voice path uses the same persistent assistant display name and friend-style persona as the app conversation path; the wake phrase remains fixed as “Hey Mitra”.
+- The hands-free voice path uses the same persistent assistant display name and friend-style persona as the app conversation path; the wake phrase remains fixed as “Mitra”.
 - During hands-free use, spoken commands can switch the reply language to Telugu, English or Tenglish; the preference is stored locally. Tenglish speech output still depends on the installed offline voice/model language coverage.
 - Permission-conscious phone actions: calls open the dialer, SMS opens a reviewable composer, alarms open the Clock UI, and sensitive actions are not silently sent.
 - Local one-time and recurring reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
 
 ## Windows / desktop
 - Local text-mode Mitra shell with persistent JSON memory and local mode preferences. Optional dense semantic recall uses an explicitly installed Ollama embedding model over a loopback-only endpoint (`MITRA_EMBEDDING_MODEL`). An optional local tool-calling agent uses `MITRA_AGENT_MODEL` and Ollama on loopback only; its registered tools cover local time, memory search, explicit note saving, exact safe app launches and read-only home-folder filename listing and bounded text-file reading. No arbitrary shell or code execution is exposed.
-- Supports persistent assistant renaming through English/Tenglish voice or text commands (for example, “From now on your name is Alex” / “Inka nunchi nee peru Bujji”); the adopted display name survives restart while the fixed wake phrase remains “Hey Mitra”.
+- Supports persistent assistant renaming through English/Tenglish voice or text commands (for example, “From now on your name is Alex” / “Inka nunchi nee peru Bujji”); the adopted display name survives restart while the fixed wake phrase remains “Mitra”.
 - Supports saving, recalling and clearing local notes, help, local time, and allowlisted Windows app launches (`settings`, `calculator`, `notepad`, `file explorer`, `task manager`). Arbitrary shell commands and paths are rejected.
 - Supports `mode normal`, `mode fast`, `mode focus`, `mode driving`, `mode learning`, and `mode silent`; the selection persists locally. Silent mode keeps text replies but suppresses voice output. Driving mode blocks live Freefall computer execution, and Focus mode avoids playful diversions.
-- Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Hey Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
+- Optional Windows voice input/output uses the locally installed `System.Speech` recognizer and synthesizer through PowerShell; no cloud speech API or Python speech dependency is used. Run `python desktop/main.py --voice` for one-shot speech or `python desktop/main.py --hands-free` for the `Mitra` phrase-gated loop. The installed Windows recognizer/voice and language packs determine which languages work; Telugu/Tenglish accuracy is not guaranteed. The phrase-gated loop is not a dedicated low-power wake-word model and repeatedly opens the local recognizer, so battery/latency must be measured on the target PC. Windows settings/device-control automation parity is not claimed.
 
 
 ### Optional Freefall computer use (Windows)
