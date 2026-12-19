@@ -85,9 +85,21 @@ val prepareBundledAsrModel by tasks.registering {
             }
             source.copyTo(File(assetDir, targetName), overwrite = true)
         }
-        val tokens = File(assetDir, "tokens.txt").readText()
-        check(tokens.contains("<|en|>") && tokens.contains("<|te|>")) {
-            "Bundled Whisper tokens must include both English and Telugu language IDs."
+        // sherpa-onnx Whisper stores byte-BPE token symbols as Base64 + ID.
+        // Language IDs (including en and te) are built into Whisper's multilingual
+        // tokenizer, so they are not literal rows in tiny-tokens.txt.
+        val tokenRows = File(assetDir, "tokens.txt").readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.split(Regex("\\s+")) }
+        check(tokenRows.size == 50_257 &&
+            tokenRows.firstOrNull()?.let { it.size == 2 && it[0] == "IQ==" && it[1] == "0" } == true &&
+            tokenRows.withIndex().all { (index, row) ->
+                row.size == 2 &&
+                    row[0].matches(Regex("[A-Za-z0-9+/=]+")) &&
+                    row[1].toIntOrNull() == index
+            }) {
+            "Bundled Whisper token vocabulary is not the expected official multilingual tiny format."
         }
     }
 }
