@@ -1532,10 +1532,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 .setAction(WakeWordForegroundService.ACTION_START)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(serviceIntent)
             else startService(serviceIntent)
-            wakeWordActive = true
-            wakePrefs.edit().putBoolean("active", true).apply()
-            button.text = "Hands-free: On"
-            status.text = "Hands-free active: wake word → command → local response → spoken reply. No notification tap required."
+            // The service sets the persisted active state only after ASR and call monitoring initialize.
+            // Avoid reporting success before Android has actually started the listener.
+            wakeWordActive = false
+            button.text = "Hands-free: Starting…"
+            status.text = "Starting hands-free voice services. The ongoing notification confirms when listening is ready."
         } catch (error: Exception) {
             wakeWordActive = false
             button.text = "Hands-free: Off"
