@@ -115,14 +115,14 @@ class MitraAssistant:
             self.mode = mode_match.group(1).lower()
             self._save_mode()
             self._previous_conversation_intent = None
-            return AssistantReply("mode", f"Mitra mode set to {self.mode.title()}.")
+            return AssistantReply("mode", f"{self.assistant_name} mode set to {self.mode.title()}.")
         if value.casefold() in {"agent status", "local agent status"}:
             if self.agent is None:
                 return AssistantReply("agent_status", "Local agent is not configured. Install Ollama and a local tool-capable model, then set MITRA_AGENT_MODEL. No cloud endpoint is supported.")
             return AssistantReply("agent_status", f"Local tool-calling agent is enabled with model {self.agent.model}. Tool calls are limited to Mitra's local allowlist.")
 
         if value.casefold() in {"show mode", "current mode", "mode"}:
-            return AssistantReply("mode", f"Current Mitra mode: {self.mode.title()}. Available: normal, fast, focus, driving, learning, silent.")
+            return AssistantReply("mode", f"Current {self.assistant_name} mode: {self.mode.title()}. Available: normal, fast, focus, driving, learning, silent.")
 
         if value.casefold() in {"computer help", "freefall help"}:
             self._previous_conversation_intent = None
@@ -208,7 +208,7 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, agent status, or help. Optional local agent: set MITRA_AGENT_MODEL after installing a tool-capable model in Ollama. Optional semantic recall: install Ollama locally, pull a multilingual embedding model, then set MITRA_EMBEDDING_MODEL.")
+            return AssistantReply("help", f"I'm {self.assistant_name}. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, agent status, or help. Optional local agent: set MITRA_AGENT_MODEL after installing a tool-capable model in Ollama. Optional semantic recall: install Ollama locally, pull a multilingual embedding model, then set MITRA_EMBEDDING_MODEL.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
