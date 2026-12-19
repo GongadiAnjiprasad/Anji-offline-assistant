@@ -605,16 +605,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         val recurringReminder = RecurringReminderCommand.parse(text)
         if (recurringReminder != null) {
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
-                return if (isTelugu()) "ముందుగా notifications permission allow చేయండి. Recurring reminder ఇంకా save కాలేదు; permission ఇచ్చాక ఇదే command మళ్లీ చెప్పండి." else "Please allow notifications first. The recurring reminder is not saved yet; repeat the command after granting permission."
+            if (!ensureReminderNotificationsAvailable()) {
+                return if (isTelugu()) "Notifications enable చేయలేదు. Reminder save చేయలేదు; permission enable చేసిన తర్వాత command మళ్లీ చెప్పండి."
+                else "Notifications are disabled. I did not save the reminder; enable Mitra notifications and repeat the command."
             }
             return try {
                 val exactDelivery = ReminderStore(this).use { store ->
                     val id = store.add(recurringReminder.task, System.currentTimeMillis() + recurringReminder.intervalMs, recurringReminder.intervalMs)
-                    ReminderScheduler.schedule(this, store.active().first { it.id == id }) == ReminderScheduler.Precision.EXACT
+                    ReminderAccess.schedule(this, store.active().first { it.id == id })
                 }
                 val base = if (isTelugu()) "ప్రతి ${recurringReminder.label}కి గుర్తు చేస్తాను: ${recurringReminder.task}" else "I'll remind you every ${recurringReminder.label}: ${recurringReminder.task}"
+                if (!exactDelivery) openExactAlarmSettingsIfNeeded()
                 if (exactDelivery) base else "$base (approximate timing; Android exact-alarm access is unavailable)."
             } catch (t: Throwable) {
                 if (isTelugu()) "Recurring reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that recurring reminder: ${t.message ?: "error"}"
@@ -634,16 +635,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val duration = amount * 60_000L * if (isHours) 60L else 1L
             if (duration <= 0L || duration > 30L * 24 * 60 * 60 * 1000)
                 return if (isTelugu()) "Reminder time లేదా విషయం సరిగా లేదు." else "Please check the reminder time and task (maximum 30 days)."
-            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
-                return if (isTelugu()) "ముందుగా notifications permission allow చేయండి. Reminder ఇంకా save కాలేదు; permission ఇచ్చాక ఇదే command మళ్లీ చెప్పండి." else "Please allow notifications first. I have not saved this reminder yet; repeat the same command after granting permission."
+            if (!ensureReminderNotificationsAvailable()) {
+                return if (isTelugu()) "Notifications enable చేయలేదు. Reminder save చేయలేదు; permission enable చేసిన తర్వాత command మళ్లీ చెప్పండి."
+                else "Notifications are disabled. I did not save the reminder; enable Mitra notifications and repeat the command."
             }
             return try {
                 val exactDelivery = ReminderStore(this).use { store ->
                     val id = store.add(task, System.currentTimeMillis() + duration)
-                    ReminderScheduler.schedule(this, store.active().first { it.id == id }) == ReminderScheduler.Precision.EXACT
+                    ReminderAccess.schedule(this, store.active().first { it.id == id })
                 }
                 val base = if (isTelugu() || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta")) "$amount $unit తర్వాత గుర్తు చేస్తాను: $task" else "I'll remind you in $amount $unit: $task"
+                if (!exactDelivery) openExactAlarmSettingsIfNeeded()
                 if (exactDelivery) base else if (isTelugu()) "$base (సుమారు సమయం; Android exact alarm access ఇవ్వలేదు)." else "$base (approximate timing; Android exact-alarm access is unavailable)."
             } catch (t: Throwable) {
                 if (isTelugu()) "Reminder save కాలేదు: ${t.message ?: "error"}" else "I couldn't save that reminder: ${t.message ?: "error"}"
@@ -1914,11 +1916,63 @@ No account is created, so account deletion is not applicable. This notice descri
         }
     }
 
+    private fun openPendingReminderSettings() {
+        if (ReminderAccess.consumePendingNotificationSettings(this)) {
+            if (Build.VERSION.SDK_INT >= 33 &&
+                checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
+            } else {
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+                } catch (_: Exception) {
+                    status.text = "Enable Mitra notifications in Android App Settings, then repeat the reminder command."
+                }
+            }
+            return
+        }
+        if (ReminderAccess.consumePendingExactAlarmSettings(this) &&
+            !ReminderAccess.hasExactAlarmAccess(this)) {
+            try {
+                startActivity(ReminderAccess.exactAlarmSettingsIntent(this))
+            } catch (_: Exception) {
+                status.text = "Enable Alarms & reminders access for Mitra in Android Special app access."
+            }
+        }
+    }
+
+    private fun ensureReminderNotificationsAvailable(): Boolean {
+        if (ReminderAccess.canPostNotifications(this)) return true
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 52)
+        } else {
+            try {
+                startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName))
+            } catch (_: Exception) {
+                status.text = "Enable Mitra notifications in Android App Settings."
+            }
+        }
+        return false
+    }
+
+    private fun openExactAlarmSettingsIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !ReminderAccess.hasExactAlarmAccess(this)) {
+            try {
+                startActivity(ReminderAccess.exactAlarmSettingsIntent(this))
+            } catch (_: Exception) {
+                status.text = "Enable Alarms & reminders access for Mitra in Android Special app access."
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
         modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
+        openPendingReminderSettings()
     }
 
     override fun onNewIntent(intent: Intent) {
