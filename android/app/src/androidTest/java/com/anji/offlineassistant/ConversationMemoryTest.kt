@@ -71,13 +71,19 @@ class ConversationMemoryTest {
             val weddingId = memory.add("user", "My wedding video project")
             assertEquals(2, memory.missingEmbeddings("multilingual-v1").size)
             memory.saveEmbedding(jobId, "multilingual-v1", floatArrayOf(0.98f, 0.2f))
+            memory.saveEmbedding(jobId, "second-model", floatArrayOf(0.1f, 0.99f))
             memory.saveEmbedding(weddingId, "multilingual-v1", floatArrayOf(0.1f, 0.99f))
 
             val results = memory.semanticSearch(floatArrayOf(1f, 0f), "multilingual-v1", 10)
             assertEquals(jobId, results.first().id)
             assertTrue(results.any { it.id == weddingId }.not())
-            assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "other-model", 10).isEmpty())
-            // Both messages were indexed above, so no rows remain missing for this model.
+
+            // A second model keeps its own vector for the same message instead of replacing v1.
+            val secondModelResults = memory.semanticSearch(floatArrayOf(0f, 1f), "second-model", 10)
+            assertEquals(jobId, secondModelResults.first().id)
+            assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "unknown-model", 10).isEmpty())
+            assertEquals(1, memory.missingEmbeddings("second-model").size)
+            // The two v1 messages and one v2 message are indexed independently.
             assertEquals(0, memory.missingEmbeddings("multilingual-v1").size)
             memory.clear()
             assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "multilingual-v1").isEmpty())
