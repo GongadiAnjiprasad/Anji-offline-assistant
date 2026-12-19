@@ -1458,6 +1458,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         )) {
                             "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and the model's tokenizer, then import it again."
                         }
+                        // Validate native Sherpa model loading before the atomic installer
+                        // replaces an existing working wake-word model.
+                        SherpaWakeWordDetector(staging).validateModel()
                     }
                 )
                 runOnUiThread {
