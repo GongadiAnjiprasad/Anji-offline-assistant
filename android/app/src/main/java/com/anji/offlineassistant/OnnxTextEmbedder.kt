@@ -8,6 +8,37 @@ import java.util.Locale
 import kotlin.math.sqrt
 
 /**
+ * Builds fixed-shape tokenizer input for TFLite models exported with int32 or
+ * int64 token tensors. Both are used by published LiteRT transformer exports.
+ */
+internal fun encodeEmbeddingInput(
+    inputName: String,
+    tensorType: String,
+    tokenIds: LongArray,
+    maxTokens: Int,
+    padId: Long
+): Any {
+    require(inputName in setOf("input_ids", "attention_mask", "token_type_ids"))
+    require(maxTokens > 0 && tokenIds.size <= maxTokens)
+    fun valueAt(index: Int): Long = when (inputName) {
+        "input_ids" -> if (index < tokenIds.size) tokenIds[index] else padId
+        "attention_mask" -> if (index < tokenIds.size) 1L else 0L
+        else -> 0L
+    }
+    return when (tensorType) {
+        "INT32" -> arrayOf(IntArray(maxTokens) { index ->
+            val value = valueAt(index)
+            require(value in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
+                "Token ID exceeds int32 range."
+            }
+            value.toInt()
+        })
+        "INT64" -> arrayOf(LongArray(maxTokens) { index -> valueAt(index) })
+        else -> throw IllegalArgumentException("Unsupported embedding input type: $tensorType")
+    }
+}
+
+/**
  * Local WordPiece embedding adapter for an explicitly exported TFLite model.
  * Contract: int32 inputs named input_ids, attention_mask and optionally token_type_ids,
  * fixed shape [1, maxTokens]; float32 output [1, dimensions] or [1, maxTokens, dimensions].
@@ -45,9 +76,9 @@ internal class LiteTextEmbedder(
                 names.distinct().size == names.size) { "Unsupported embedding input names: $names" }
             for (i in names.indices) {
                 val tensor = interpreter.getInputTensor(i)
-                require(tensor.dataType().toString() == "INT32" &&
+                require(tensor.dataType().toString() in setOf("INT32", "INT64") &&
                     tensor.shape().contentEquals(intArrayOf(1, maxTokens))) {
-                    "Embedding inputs must be int32 [1, $maxTokens]."
+                    "Embedding inputs must be int32 or int64 [1, $maxTokens]."
                 }
             }
             val output = interpreter.getOutputTensor(0)
@@ -72,14 +103,8 @@ internal class LiteTextEmbedder(
         val ids = longArrayOf(clsId) + tokenize(text.trim()).take(maxTokens - 2).toLongArray() + longArrayOf(sepId)
         val padId = vocabulary["[PAD]"] ?: 0L
         val inputs = Array<Any>(interpreter.inputTensorCount) { i ->
-            val name = inputName(i)
-            arrayOf(IntArray(maxTokens) { j ->
-                when (name) {
-                    "input_ids" -> if (j < ids.size) ids[j].toInt() else padId.toInt()
-                    "attention_mask" -> if (j < ids.size) 1 else 0
-                    else -> 0
-                }
-            })
+            val tensor = interpreter.getInputTensor(i)
+            encodeEmbeddingInput(inputName(i), tensor.dataType().toString(), ids, maxTokens, padId)
         }
         val shape = interpreter.getOutputTensor(0).shape()
         val output = ByteBuffer.allocateDirect(interpreter.getOutputTensor(0).numBytes()).order(ByteOrder.nativeOrder())
