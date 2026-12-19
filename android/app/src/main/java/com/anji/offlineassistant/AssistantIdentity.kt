@@ -2,11 +2,11 @@ package com.anji.offlineassistant
 
 /**
  * Product identity and conversational contract shared by the Android voice and chat paths.
- * Wake-word models must be trained/configured for this exact phrase before hands-free use.
+ * Wake-word models must be trained/configured for the single-word trigger before hands-free use.
  */
 internal object AssistantIdentity {
     const val NAME = "Mitra"
-    const val WAKE_PHRASE = "hey mitra"
+    const val WAKE_PHRASE = "mitra"
     const val USER_NAME = "Anji"
 
     fun wakeResponse(language: String): String =
@@ -16,7 +16,9 @@ internal object AssistantIdentity {
     fun matchesWakeWordLabel(label: String): Boolean {
         val normalized = label.trim().substringAfterLast('@').replace('_', ' ')
         return normalized.equals(WAKE_PHRASE, ignoreCase = true) ||
-            label.trim().equals(WAKE_PHRASE, ignoreCase = true)
+            label.trim().equals(WAKE_PHRASE, ignoreCase = true) ||
+            normalized.equals("mitra", ignoreCase = true) ||
+            label.trim().equals("@MITRA", ignoreCase = true)
     }
 
     fun personaInstructions(language: String, assistantName: String = NAME): String = buildString {
