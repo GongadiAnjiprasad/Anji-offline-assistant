@@ -62,6 +62,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var selectedLanguage = "en-IN"
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
+    private val assistantProfile by lazy { AssistantProfileStore(prefs) }
     private lateinit var memory: ConversationMemory
     @Volatile private var semanticEmbedder: SemanticTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
@@ -830,6 +831,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handle(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        val nameChange = assistantProfile.adoptNameFrom(clean)
+        if (nameChange != null) {
+            saveMessage("user", clean)
+            saveMessage("assistant", nameChange.reply)
+            renderConversation()
+            speakOffline(nameChange.reply)
+            return
+        }
         val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
         if (clearRequest) {
             prefs.edit().remove("notes").apply()
@@ -886,7 +895,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             return
         }
-        val conversation = ConversationPolicy.reply(clean, previousConversationIntent)
+        val conversation = ConversationPolicy.reply(clean, previousConversationIntent, assistantProfile.assistantName())
         if (conversation != null) {
             previousConversationIntent = conversation.intent
             saveMessage("assistant", conversation.text)
@@ -969,7 +978,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         maxSteps = 8
                     ).run(clean, context)
                     val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
-                        localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                        localBrain.reply(clean, context, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                     saveMessage("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()
