@@ -112,7 +112,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val listening = mode == OrbMode.LISTENING
             val speaking = mode == OrbMode.SPEAKING
             val processing = mode == OrbMode.PROCESSING
-            val activity = if (listening) inputLevel * 2.8f else if (speaking) (0.055f + 0.035f * kotlin.math.sin(seconds * 8f)) else if (processing) 0.045f else 0.012f
+            val activity = if (listening || speaking) inputLevel * 2.8f else if (processing) 0.045f else 0.012f
             val pulse = 1f + activity + 0.012f * kotlin.math.sin(seconds * if (speaking) 5f else 1.7f)
             val radius = base * pulse
 
@@ -1116,7 +1116,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             activityScope.launch {
                 setOrbMode(OrbMode.SPEAKING)
                 try {
-                    withContext(Dispatchers.IO) { sherpaTts.speak(text) }
+                    withContext(Dispatchers.IO) { sherpaTts.speak(text) { level -> runOnUiThread { voiceOrb?.setInputLevel(level) } } }
                 } catch (t: Throwable) {
                     status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}. Trying installed Android offline voice."
                     speakWithAndroidOfflineVoice(text)

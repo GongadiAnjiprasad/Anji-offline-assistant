@@ -39,7 +39,7 @@ class SherpaOfflineTts : AutoCloseable {
     }
 
     /** Generates and plays speech locally. Call from a worker thread. */
-    fun speak(text: String) {
+    fun speak(text: String, onAudioLevel: ((Float) -> Unit)? = null) {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -66,6 +66,14 @@ class SherpaOfflineTts : AutoCloseable {
             var offset = 0
             while (offset < generated.samples.size && playbackGate.isActive(ticket)) {
                 val count = minOf(4_096, generated.samples.size - offset)
+                // Measure the exact PCM chunk being sent to AudioTrack so the UI follows speech dynamics.
+                var energy = 0.0
+                for (index in offset until offset + count) {
+                    val sample = generated.samples[index].toDouble()
+                    energy += sample * sample
+                }
+                val rms = kotlin.math.sqrt(energy / count).toFloat()
+                onAudioLevel?.invoke((rms * 0.72f).coerceIn(0f, 0.22f))
                 val written = track.write(generated.samples, offset, count, AudioTrack.WRITE_BLOCKING)
                 check(written > 0) { "Audio output stopped while writing speech (code $written)." }
                 offset += written
