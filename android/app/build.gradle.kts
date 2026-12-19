@@ -1,3 +1,59 @@
+
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+
+val bundledWakeWordAssets = layout.buildDirectory.dir("generated/wakeWordAssets")
+val prepareBundledWakeWordModel by tasks.registering {
+    outputs.dir(bundledWakeWordAssets)
+    doLast {
+        val root = layout.buildDirectory.dir("wake-word-model-download").get().asFile
+        delete(root)
+        val extractDir = File(root, "extract").apply { mkdirs() }
+        val archive = File(root, "sherpa-onnx-kws-gigaspeech.tar.bz2")
+        val modelUrl = URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2")
+        modelUrl.openConnection().apply {
+            connectTimeout = 30_000
+            readTimeout = 180_000
+        }.getInputStream().use { input ->
+            archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(archive.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        check(digest == "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a") {
+            "The downloaded sherpa-onnx wake-word archive failed SHA-256 verification."
+        }
+
+        project.exec {
+            workingDir = root
+            commandLine("tar", "-xjf", archive.absolutePath, "-C", extractDir.absolutePath)
+        }
+        val modelDir = File(extractDir, "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
+        val files = listOf(
+            "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "tokens.txt",
+            "bpe.model"
+        )
+        val assetDir = File(bundledWakeWordAssets.get().asFile, "wake-word")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated wake-word asset directory." }
+        files.forEach { name ->
+            val source = File(modelDir, name)
+            check(source.isFile && source.length() > 0L) { "The upstream archive is missing required file: $name" }
+            source.copyTo(File(assetDir, name), overwrite = true)
+        }
+    }
+}
+
+android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
+tasks.named("preBuild").configure {
+    dependsOn(prepareBundledWakeWordModel)
+}
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
 android {
