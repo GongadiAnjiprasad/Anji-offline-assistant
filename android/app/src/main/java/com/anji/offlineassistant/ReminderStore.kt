@@ -170,6 +170,45 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         return next
     }
 
+    /**
+     * Re-enable reminders that exhausted delivery retries while notifications were disabled.
+     * One-time reminders retry shortly after access returns; recurring reminders resume at the
+     * next occurrence derived from their original schedule rather than the stale retry time.
+     */
+    fun restoreBlocked(now: Long = System.currentTimeMillis()): List<Reminder> {
+        val db = writableDatabase
+        val restoredIds = mutableListOf<Long>()
+        db.beginTransaction()
+        try {
+            blocked().forEach { reminder ->
+                val nextAt = when {
+                    reminder.wallClockMinute != null ->
+                        WallClockRecurringReminder.nextOccurrence(reminder.wallClockMinute, now)
+                    reminder.repeatIntervalMs > 0L ->
+                        nextOccurrence(reminder.scheduledAt, reminder.repeatIntervalMs, now)
+                    else -> maxOf(reminder.triggerAt, now + 60_000L)
+                }
+                val values = ContentValues().apply {
+                    put("enabled", 1)
+                    put("trigger_at", nextAt)
+                    put("scheduled_at", nextAt)
+                    put("delivery_attempts", 0)
+                    put("delivery_state", STATE_PENDING)
+                }
+                if (db.update(
+                        "reminders", values,
+                        "id=? AND enabled=0 AND delivery_state=?",
+                        arrayOf(reminder.id.toString(), STATE_BLOCKED)
+                    ) == 1) restoredIds += reminder.id
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        val restored = restoredIds.toSet()
+        return active().filter { it.id in restored }
+    }
+
     fun delete(id: Long) { writableDatabase.delete("reminders", "id=?", arrayOf(id.toString())) }
 
     companion object {
