@@ -25,6 +25,21 @@ class AssistantArchitectureManifestTest {
     }
 
     @Test
+    fun handsFreeNotificationCanReuseTheExistingLauncherActivity() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val activity = context.packageManager.getActivityInfo(
+            ComponentName(context, MainActivity::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertEquals(
+            "Notification taps should route through onNewIntent instead of creating duplicate screens",
+            android.content.pm.ActivityInfo.LAUNCH_SINGLE_TOP,
+            activity.launchMode
+        )
+        assertTrue(WakeWordForegroundService.ACTION_OPEN_UI.isNotBlank())
+    }
+
+    @Test
     fun notificationAccessIsPreservedAndWakeWordUsesVisibleMicrophoneService() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val manager = context.packageManager

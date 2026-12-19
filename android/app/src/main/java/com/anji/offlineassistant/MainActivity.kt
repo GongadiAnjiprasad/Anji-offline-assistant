@@ -1787,9 +1787,14 @@ No account is created, so account deletion is not applicable. This notice descri
             setupPrefs.edit().putBoolean("first_run_hub_shown", true).apply()
             window.decorView.post { if (!isFinishing) showGuidedSetup() }
         }
-        if (intent?.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            status.text = "Hey Mitra detected. Listening for your command…"
-            startListening()
+        when (intent?.action) {
+            WakeWordForegroundService.ACTION_WAKE_DETECTED -> {
+                status.text = "Hey Mitra detected. Listening for your command…"
+                startListening()
+            }
+            WakeWordForegroundService.ACTION_OPEN_UI -> {
+                status.text = "Hands-free is active. Mitra continues listening in the background."
+            }
         }
     }
 
@@ -1803,9 +1808,14 @@ No account is created, so account deletion is not applicable. This notice descri
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.action == WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            status.text = "Hey Mitra detected. Listening for your command…"
-            startListening()
+        when (intent.action) {
+            WakeWordForegroundService.ACTION_WAKE_DETECTED -> {
+                status.text = "Hey Mitra detected. Listening for your command…"
+                startListening()
+            }
+            WakeWordForegroundService.ACTION_OPEN_UI -> {
+                status.text = "Hands-free is active. Mitra continues listening in the background."
+            }
         }
     }
 
