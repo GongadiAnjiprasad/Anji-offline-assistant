@@ -16,7 +16,7 @@ class NotificationInboxService : NotificationListenerService() {
         // reply availability from currently posted notifications; never revive a
         // cached PendingIntent from before the disconnect.
         try {
-            activeNotifications?.forEach { refreshReplyTarget(it) }
+            activeNotifications?.sortedBy { it.postTime }?.forEach { refreshReplyTarget(it) }
         } catch (_: SecurityException) {
             NotificationReplyBridge.clearAll()
         }
@@ -98,7 +98,8 @@ class NotificationInboxService : NotificationListenerService() {
                     packageName = item.packageName,
                     title = item.notification.extras.getCharSequence("android.title")?.toString().orEmpty().take(160),
                     pendingIntent = replyAction.actionIntent,
-                    remoteInputs = remoteInputs
+                    remoteInputs = remoteInputs,
+                    postTime = item.postTime
                 )
             )
         } else {
