@@ -76,13 +76,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             } catch (_: Exception) { false }
         }
 
-    @Synchronized
-    fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
-        if (running) return
-        if (!isModelInstalled) {
-            onError("Wake-word model files are incomplete. Import the sherpa-onnx English KWS model folder.")
-            return
-        }
+    private fun createSpotter(): KeywordSpotter {
         val config = KeywordSpotterConfig(
             featConfig = getFeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OnlineModelConfig(
@@ -98,8 +92,36 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             ),
             keywordsFile = File(modelDirectory, "keywords.txt").absolutePath
         )
+        return KeywordSpotter(config = config)
+    }
+
+    /**
+     * Load the native KWS graph and create a stream without opening the microphone.
+     * Import uses this to reject incompatible/corrupt model files before replacing
+     * the last known-good model directory.
+     */
+    @Synchronized
+    fun validateModel() {
+        check(isModelInstalled) {
+            "Wake-word model files are incomplete or do not contain the Hey Mitra keyword."
+        }
+        val candidate = createSpotter()
         try {
-            spotter = KeywordSpotter(config = config)
+            candidate.createStream().release()
+        } finally {
+            candidate.release()
+        }
+    }
+
+    @Synchronized
+    fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
+        if (running) return
+        if (!isModelInstalled) {
+            onError("Wake-word model files are incomplete. Import the sherpa-onnx English KWS model folder.")
+            return
+        }
+        try {
+            spotter = createSpotter()
             stream = spotter!!.createStream()
             val minBytes = AudioRecord.getMinBufferSize(
                 SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT

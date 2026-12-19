@@ -1324,7 +1324,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(tokens, "tokens.txt")
                     },
                     validate = { staging ->
-                        SherpaOfflineAsr(this).use { validator ->
+                        SherpaOfflineAsr(this, staging).use { validator ->
                             require(validator.initialize("en-IN")) {
                                 "The selected ASR model is not a valid multilingual Telugu/English Whisper model."
                             }
@@ -1458,6 +1458,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         )) {
                             "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and the model's tokenizer, then import it again."
                         }
+                        // Validate native Sherpa model loading before the atomic installer
+                        // replaces an existing working wake-word model.
+                        SherpaWakeWordDetector(staging).validateModel()
                     }
                 )
                 runOnUiThread {

@@ -23,8 +23,10 @@ internal object WhisperLanguageSupport {
  *
  * No model downloads or network fallback are performed by this class.
  */
-class SherpaOfflineAsr(context: Context) : AutoCloseable {
-    private val modelDir = File(context.filesDir, "speech-models/whisper-multilingual")
+class SherpaOfflineAsr(
+    context: Context,
+    private val modelDir: File = File(context.filesDir, "speech-models/whisper-multilingual")
+) : AutoCloseable {
     private var recognizer: OfflineRecognizer? = null
 
     val isModelInstalled: Boolean
