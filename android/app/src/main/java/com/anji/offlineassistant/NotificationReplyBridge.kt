@@ -24,6 +24,9 @@ object NotificationReplyBridge {
         target = value
     }
 
+    /** True only while this exact action remains the currently posted notification action. */
+    fun isCurrent(value: Target): Boolean = target === value
+
     fun clear(notificationKey: String) {
         if (target?.notificationKey == notificationKey) target = null
     }
