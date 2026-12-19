@@ -75,19 +75,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private enum class OrbMode { IDLE, LISTENING, PROCESSING, SPEAKING }
 
-    /** Organic gold orb; microphone RMS drives listening motion, TTS lifecycle drives reply motion. */
+    /** Glass waveform orb: the inner spectrum follows live microphone and generated TTS PCM levels. */
     private inner class VoiceOrbView : View(this@MainActivity) {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(2).toFloat()
-            strokeCap = Paint.Cap.ROUND
+            strokeWidth = dp(1.4f).toFloat()
         }
-        private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        private val wavePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(1).toFloat()
-            color = Color.rgb(255, 203, 120)
-            alpha = 115
+            strokeWidth = dp(2.1f).toFloat()
+            strokeCap = Paint.Cap.ROUND
+            strokeJoin = Paint.Join.ROUND
+        }
+        private val highlight = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1f).toFloat()
+            color = Color.WHITE
+            alpha = 52
         }
         @Volatile private var mode = OrbMode.IDLE
         @Volatile private var inputLevel = 0f
@@ -95,7 +100,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
         fun setMode(next: OrbMode) {
             mode = next
-            if (next != OrbMode.LISTENING) inputLevel = 0f
+            if (next != OrbMode.LISTENING && next != OrbMode.SPEAKING) inputLevel = 0f
             invalidate()
         }
 
@@ -113,70 +118,78 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val listening = mode == OrbMode.LISTENING
             val speaking = mode == OrbMode.SPEAKING
             val processing = mode == OrbMode.PROCESSING
-            val activity = if (listening || speaking) inputLevel * 2.8f else if (processing) 0.045f else 0.012f
-            val pulse = 1f + activity + 0.012f * kotlin.math.sin(seconds * if (speaking) 5f else 1.7f)
-            val radius = base * pulse
+            val live = if (listening || speaking) inputLevel else 0f
+            val idlePulse = 1f + 0.012f * kotlin.math.sin(seconds * 1.35f)
+            val radius = base * (idlePulse + live * 0.34f + if (processing) 0.012f else 0f)
 
-            // Deep, almost-black glass centre with a warm gold/copper luminous rim.
             fill.style = Paint.Style.FILL
-            fill.shader = RadialGradient(cx - radius * .24f, cy - radius * .32f, radius * 1.45f,
-                intArrayOf(Color.rgb(56, 35, 18), Color.rgb(22, 18, 17), Color.rgb(5, 13, 25)),
-                floatArrayOf(0f, .58f, 1f), Shader.TileMode.CLAMP)
-            canvas.drawCircle(cx, cy, radius * .94f, fill)
+            fill.shader = RadialGradient(
+                cx - radius * 0.28f, cy - radius * 0.34f, radius * 1.55f,
+                intArrayOf(Color.rgb(43, 61, 91), Color.rgb(15, 25, 48), Color.rgb(5, 10, 23)),
+                floatArrayOf(0f, 0.52f, 1f), Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, radius, fill)
             fill.shader = null
 
-            val wave = Path()
-            val points = 180
-            for (i in 0..points) {
-                val angle = (i.toFloat() / points) * (Math.PI * 2.0).toFloat()
-                val voiceWave = kotlin.math.sin(angle * 3f + seconds * 2.2f) * activity * .42f
-                val fluid = kotlin.math.sin(angle * 2f - seconds * 1.15f) * .018f +
-                    kotlin.math.sin(angle * 5f + seconds * 1.65f) * .009f
-                val r = radius * (1f + fluid + voiceWave)
-                val x = cx + kotlin.math.cos(angle) * r
-                val y = cy + kotlin.math.sin(angle) * r
-                if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
-            }
-            wave.close()
-            edge.shader = null
-            // Multicolour aurora rim inspired by the Vivo charging orb, while
-            // retaining Mitra's dark glass core and voice-reactive organic outline.
-            val hue = seconds * if (processing) 34f else if (speaking || listening) 22f else 9f
-            val dx = kotlin.math.cos(hue * 0.0174533f) * radius
-            val dy = kotlin.math.sin(hue * 0.0174533f) * radius
-            val aurora = intArrayOf(
-                Color.rgb(255, 196, 92), Color.rgb(255, 105, 128),
-                Color.rgb(190, 112, 255), Color.rgb(89, 177, 255),
-                Color.rgb(75, 235, 211), Color.rgb(165, 245, 139),
-                Color.rgb(255, 196, 92)
-            )
-            edge.alpha = 92
-            edge.strokeWidth = dp(11).toFloat()
-            edge.shader = android.graphics.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
-                aurora, null, Shader.TileMode.MIRROR)
-            edge.setShadowLayer(dp(18).toFloat(), 0f, 0f, Color.rgb(173, 128, 255))
-            canvas.drawPath(wave, edge)
-            edge.clearShadowLayer()
-            edge.strokeWidth = dp(2).toFloat()
-            edge.alpha = 245
-            edge.shader = android.graphics.LinearGradient(cx - dx, cy - dy, cx + dx, cy + dy,
-                aurora, null, Shader.TileMode.MIRROR)
-            canvas.drawPath(wave, edge)
-            edge.shader = null
+            val glass = Path().apply { addCircle(cx, cy, radius * 0.985f, Path.Direction.CW) }
+            canvas.save()
+            canvas.clipPath(glass)
 
-            val ringRadius = radius * (0.72f + if (processing) .035f * kotlin.math.sin(seconds * 3f) else 0f)
-            inner.alpha = if (mode == OrbMode.IDLE) 65 else 135
-            canvas.drawCircle(cx, cy, ringRadius, inner)
-            if (mode != OrbMode.IDLE) {
-                val glint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    color = Color.rgb(255, 211, 133)
-                    alpha = 155
-                    style = Paint.Style.STROKE
-                    strokeWidth = dp(1).toFloat()
-                }
-                canvas.drawArc(cx - radius * 1.08f, cy - radius * 1.08f, cx + radius * 1.08f, cy + radius * 1.08f,
-                    (seconds * 32f) % 360f, 78f, false, glint)
+            // Three translucent spectral strands remain visible at idle and react to real audio.
+            val palette = intArrayOf(
+                Color.rgb(65, 226, 239),
+                Color.rgb(157, 116, 255),
+                Color.rgb(255, 203, 120)
+            )
+            val phases = floatArrayOf(0f, 2.15f, 4.25f)
+            val offsets = floatArrayOf(-0.105f, 0f, 0.105f)
+            val motion = when {
+                listening -> 2.4f
+                speaking -> 3.15f
+                processing -> 1.7f
+                else -> 0.75f
             }
+            val amplitude = radius * (0.035f + live * 1.42f + if (processing) 0.075f else 0f)
+            for (layer in 0..2) {
+                val path = Path()
+                val samples = 96
+                for (index in 0..samples) {
+                    val unit = index / samples.toFloat()
+                    val xNorm = (unit * 2f) - 1f
+                    val envelope = kotlin.math.sin(unit * Math.PI).toFloat().coerceAtLeast(0f)
+                    val wave = kotlin.math.sin(xNorm * 5.4f + seconds * motion + phases[layer])
+                    val fine = kotlin.math.sin(xNorm * 11f - seconds * motion * 0.72f + phases[layer]) * 0.22f
+                    val y = cy + offsets[layer] * radius + (wave + fine) * amplitude * envelope
+                    val x = cx + xNorm * radius * 0.86f
+                    if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                wavePaint.color = palette[layer]
+                wavePaint.alpha = if (layer == 1) 175 else 220
+                wavePaint.strokeWidth = dp(if (layer == 1) 1.6f else 2.2f).toFloat()
+                wavePaint.shader = android.graphics.LinearGradient(
+                    cx - radius * 0.86f, cy, cx + radius * 0.86f, cy,
+                    intArrayOf(palette[layer], Color.WHITE, palette[(layer + 1) % 3]),
+                    null, Shader.TileMode.CLAMP
+                )
+                wavePaint.setShadowLayer(dp(7).toFloat(), 0f, 0f, palette[layer])
+                canvas.drawPath(path, wavePaint)
+                wavePaint.clearShadowLayer()
+                wavePaint.shader = null
+            }
+            canvas.restore()
+
+            rim.shader = android.graphics.LinearGradient(
+                cx - radius, cy - radius, cx + radius, cy + radius,
+                intArrayOf(Color.argb(115, 65, 226, 239), Color.argb(105, 157, 116, 255),
+                    Color.argb(125, 255, 203, 120)), null, Shader.TileMode.CLAMP
+            )
+            canvas.drawCircle(cx, cy, radius * 0.985f, rim)
+            rim.shader = null
+            canvas.drawArc(
+                cx - radius * 0.84f, cy - radius * 0.84f,
+                cx + radius * 0.84f, cy + radius * 0.84f,
+                214f, 62f, false, highlight
+            )
             postInvalidateDelayed(32)
         }
     }
@@ -260,6 +273,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace(Regex("మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ"), "")
         .trim()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
     private fun panel(): GradientDrawable = GradientDrawable().apply {
         setColor(Color.rgb(28, 31, 42)); cornerRadius = dp(20).toFloat()
         setStroke(dp(1), Color.rgb(57, 63, 81))
