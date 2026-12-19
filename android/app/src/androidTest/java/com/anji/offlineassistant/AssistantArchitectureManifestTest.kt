@@ -75,16 +75,21 @@ class AssistantArchitectureManifestTest {
     }
 
     @Test
-    fun whisperModelMustContainBothTeluguAndEnglishLanguageTokens() {
-        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n<|te|> 2\n"))
-        assertFalse(WhisperLanguageSupport.supportsTeluguEnglish("<|en|> 1\n"))
+    fun whisperVocabularyMustMatchTheBundledMultilingualModelFormat() {
+        // A short token list (including literal language-token rows) is not the
+        // official sherpa-onnx multilingual Whisper Tiny byte-BPE vocabulary.
+        assertFalse(
+            WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(
+                "IQ== 0\\nYQ== 1\\n<|en|> 2\\n<|te|> 3\\n"
+            )
+        )
     }
 
     @Test
     fun wakeWordKeywordMustUseTokensFromTheSelectedModel() {
-        val tokens = "m 1\ni 2\nt 3\nr 4\na 5\n"
+        val tokens = "m 1\\ni 2\\nt 3\\nr 4\\na 5\\n"
         assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", tokens))
-        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", "m 1\ni 2\n"))
+        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", "m 1\\ni 2\\n"))
         assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @OTHER", tokens))
     }
 
