@@ -1324,7 +1324,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(tokens, "tokens.txt")
                     },
                     validate = { staging ->
-                        SherpaOfflineAsr(this).use { validator ->
+                        SherpaOfflineAsr(this, staging).use { validator ->
                             require(validator.initialize("en-IN")) {
                                 "The selected ASR model is not a valid multilingual Telugu/English Whisper model."
                             }
