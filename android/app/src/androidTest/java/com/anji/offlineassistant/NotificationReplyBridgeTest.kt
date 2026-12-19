@@ -37,6 +37,31 @@ class NotificationReplyBridgeTest {
     }
 
     @Test
+    fun listenerDisconnectInvalidationClearsEveryCachedReplyTarget() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pendingIntent = PendingIntent.getBroadcast(
+            context, 993, Intent("com.anji.offlineassistant.TEST_REPLY_DISCONNECTED"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val target = NotificationReplyBridge.Target(
+            "disconnect-key", "example.messaging", "Pending message",
+            pendingIntent, arrayOf(RemoteInput.Builder("reply").build())
+        )
+        try {
+            NotificationReplyBridge.update(target)
+            assertTrue(NotificationReplyBridge.isCurrent(target))
+
+            // Mirrors NotificationInboxService.onListenerDisconnected().
+            NotificationReplyBridge.clearAll()
+
+            assertFalse(NotificationReplyBridge.isCurrent(target))
+        } finally {
+            NotificationReplyBridge.clearAll()
+            pendingIntent.cancel()
+        }
+    }
+
+    @Test
     fun updatedNotificationInvalidatesOlderReplyActionEvenWhenKeyIsUnchanged() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val pendingIntent = PendingIntent.getBroadcast(
