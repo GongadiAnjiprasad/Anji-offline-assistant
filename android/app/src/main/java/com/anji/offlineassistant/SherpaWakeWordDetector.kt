@@ -11,6 +11,26 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import java.io.File
 import kotlin.concurrent.thread
 
+internal object WakeWordModelFiles {
+    private const val MODEL_SUFFIX = "-epoch-12-avg-2-chunk-16-left-64"
+
+    fun candidates(stem: String): List<String> = listOf(
+        "$stem$MODEL_SUFFIX.int8.onnx",
+        "$stem$MODEL_SUFFIX.onnx"
+    )
+
+    fun resolve(directory: File, stem: String): File? =
+        candidates(stem).asSequence()
+            .map { File(directory, it) }
+            .firstOrNull { it.isFile && it.length() > 0L }
+
+    fun isComplete(directory: File): Boolean =
+        listOf("encoder", "decoder", "joiner").all { resolve(directory, it) != null } &&
+            listOf("tokens.txt", "keywords.txt").all {
+                File(directory, it).let { file -> file.isFile && file.length() > 0L }
+            }
+}
+
 internal object WakeWordKeywordSupport {
     /** Reject a Hey Mitra tag whose token sequence cannot be resolved by this model tokenizer. */
     fun containsValidHeyMitraKeyword(keywordsText: String, tokensText: String): Boolean {
@@ -35,9 +55,6 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     companion object {
         private const val SAMPLE_RATE = 16000
         private const val WAKE_PHRASE = AssistantIdentity.WAKE_PHRASE
-        private const val ENCODER = "encoder-epoch-12-avg-2-chunk-16-left-64.onnx"
-        private const val DECODER = "decoder-epoch-12-avg-2-chunk-16-left-64.onnx"
-        private const val JOINER = "joiner-epoch-12-avg-2-chunk-16-left-64.onnx"
     }
 
     @Volatile private var running = false
@@ -48,9 +65,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
 
     val isModelInstalled: Boolean
         get() {
-            val filesPresent = listOf(ENCODER, DECODER, JOINER, "tokens.txt", "keywords.txt")
-                .all { File(modelDirectory, it).let { file -> file.isFile && file.length() > 0L } }
-            if (!filesPresent) return false
+            if (!WakeWordModelFiles.isComplete(modelDirectory)) return false
             // Sherpa returns the original @tag from the keyword file. Do not accept
             // a stock "hello" model that would silently never trigger Hey Mitra.
             return try {
@@ -72,9 +87,9 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             featConfig = getFeatureConfig(sampleRate = SAMPLE_RATE, featureDim = 80),
             modelConfig = OnlineModelConfig(
                 transducer = OnlineTransducerModelConfig(
-                    encoder = File(modelDirectory, ENCODER).absolutePath,
-                    decoder = File(modelDirectory, DECODER).absolutePath,
-                    joiner = File(modelDirectory, JOINER).absolutePath
+                    encoder = requireNotNull(WakeWordModelFiles.resolve(modelDirectory, "encoder")).absolutePath,
+                    decoder = requireNotNull(WakeWordModelFiles.resolve(modelDirectory, "decoder")).absolutePath,
+                    joiner = requireNotNull(WakeWordModelFiles.resolve(modelDirectory, "joiner")).absolutePath
                 ),
                 tokens = File(modelDirectory, "tokens.txt").absolutePath,
                 numThreads = 2,
