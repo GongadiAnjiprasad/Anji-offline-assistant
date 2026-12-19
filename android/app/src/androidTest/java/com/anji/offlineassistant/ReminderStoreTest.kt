@@ -129,6 +129,27 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun retryDeferralDoesNotShiftRecurringReminderCadence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_repeat_retry_" + System.nanoTime() + ".db"
+        ReminderStore(context, dbName).use { store ->
+            val interval = 60L * 60L * 1000L
+            val firstAt = System.currentTimeMillis() + 60_000L
+            val id = store.add("Hourly check", firstAt, interval)
+            val retryAt = firstAt + 15L * 60L * 1000L
+            val deferred = store.defer(id, retryAt)
+            assertNotNull(deferred)
+            assertTrue(deferred!!.triggerAt == retryAt)
+            assertTrue(deferred.scheduledAt == firstAt)
+            val next = store.complete(id, retryAt + 1_000L)
+            assertNotNull(next)
+            assertTrue(next!!.triggerAt == firstAt + interval)
+            assertTrue(next.scheduledAt == firstAt + interval)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun recurringReminderSkipsMissedOccurrencesAfterDowntime() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_repeat_missed_${System.nanoTime()}.db"
