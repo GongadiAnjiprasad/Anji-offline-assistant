@@ -156,7 +156,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 for (index in 0..samples) {
                     val unit = index / samples.toFloat()
                     val xNorm = (unit * 2f) - 1f
-                    val envelope = kotlin.math.sin(unit * Math.PI).toFloat().coerceAtLeast(0f).pow(0.62f)
+                    val envelope = kotlin.math.sin(unit * Math.PI).toFloat().coerceAtLeast(0f)
                     val wave = kotlin.math.sin(xNorm * 5.4f + seconds * motion + phases[layer])
                     val fine = kotlin.math.sin(xNorm * 11f - seconds * motion * 0.72f + phases[layer]) * 0.22f
                     val y = cy + offsets[layer] * radius + (wave + fine) * amplitude * envelope
@@ -192,8 +192,6 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             )
             postInvalidateDelayed(32)
         }
-
-        private fun Float.pow(power: Float): Float = kotlin.math.pow(this, power)
     }
 
     private fun setOrbMode(mode: OrbMode) {
@@ -275,6 +273,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         .replace(Regex("మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ"), "")
         .trim()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Float): Int = (value * resources.displayMetrics.density).toInt()
     private fun panel(): GradientDrawable = GradientDrawable().apply {
         setColor(Color.rgb(28, 31, 42)); cornerRadius = dp(20).toFloat()
         setStroke(dp(1), Color.rgb(57, 63, 81))
