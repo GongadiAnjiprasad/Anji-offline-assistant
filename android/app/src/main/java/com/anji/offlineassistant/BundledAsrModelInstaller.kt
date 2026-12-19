@@ -42,7 +42,7 @@ internal object BundledAsrModelInstaller {
         if (!listOf("encoder.onnx", "decoder.onnx", "tokens.txt")
                 .all { File(directory, it).isFile && File(directory, it).length() > 0L }) return false
         return try {
-            WhisperLanguageSupport.supportsTeluguEnglish(File(directory, "tokens.txt").readText())
+            WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(File(directory, "tokens.txt").readText())
         } catch (_: Exception) {
             false
         }
