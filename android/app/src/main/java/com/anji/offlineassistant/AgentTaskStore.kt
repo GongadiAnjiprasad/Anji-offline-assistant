@@ -343,21 +343,15 @@ class AutomationAgent(private val context: Context) {
                         val triggerAt = payload.getLong("triggerAt")
                         require(text.isNotBlank() && text.length <= 240) { "Reminder text is invalid." }
                         require(triggerAt > System.currentTimeMillis()) { "Scheduled time has already passed." }
-                        if (Build.VERSION.SDK_INT >= 33 &&
-                            context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                            throw IllegalStateException("Notification permission is not granted. Enable Mitra notifications and retry; no reminder was created.")
-                        }
-                        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-                        if (!NotificationManagerCompat.from(context).areNotificationsEnabled() ||
-                            (Build.VERSION.SDK_INT >= 26 &&
-                                notificationManager.getNotificationChannel(ReminderReceiver.CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE)) {
+                        if (!ReminderAccess.canPostNotifications(context)) {
+                            ReminderAccess.markNotificationSettingsPending(context)
                             throw IllegalStateException("Mitra notifications are disabled. Enable them in Android Settings and retry; no reminder was created.")
                         }
                         ReminderStore(context).use { reminders ->
                             val id = reminders.addForAgent(text, triggerAt, task.id)
                             val reminder = reminders.active().first { it.id == id }
-                            val precision = ReminderScheduler.schedule(context, reminder)
-                            resultMessage = if (precision == ReminderScheduler.Precision.APPROXIMATE) {
+                            val exact = ReminderAccess.schedule(context, reminder)
+                            resultMessage = if (!exact) {
                                 "Reminder saved, but Android may deliver it late because exact-alarm access is unavailable."
                             } else {
                                 "Reminder saved with exact-alarm scheduling."
