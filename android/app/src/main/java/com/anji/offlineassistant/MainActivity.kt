@@ -1843,94 +1843,52 @@ No account is created, so account deletion is not applicable. This notice descri
         statusCard.addView(status); statusCard.addView(memoryCount)
         root.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
 
-        val languageRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val english = makeButton("English", R.id.english_button, selectedLanguage.startsWith("en"))
-        val telugu = makeButton("తెలుగు", R.id.telugu_button, selectedLanguage.startsWith("te"))
-        english.setOnClickListener { selectedLanguage = "en-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, true); styleLanguageButton(telugu, false); status.text = "Language: English (India)" }
-        telugu.setOnClickListener { selectedLanguage = "te-IN"; prefs.edit().putString("language", selectedLanguage).apply(); styleLanguageButton(english, false); styleLanguageButton(telugu, true); status.text = "భాష: తెలుగు (భారతదేశం)" }
-        languageRow.addView(english, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(6) })
-        languageRow.addView(telugu, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(6) })
-        root.addView(languageRow)
-
-        val chatCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = panel()
-            setPadding(dp(14), dp(14), dp(14), dp(10))
-        }
-        chatCard.addView(makeText("CONVERSATION", 11f, Color.rgb(255, 196, 105), true))
+        // Voice-first surface: no chat composer, language selector or manual model controls.
+        // Keep the backing views initialized for existing local command/memory code, but never attach them.
         output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
-        output.setLineSpacing(dp(4).toFloat(), 1f)
+        input = EditText(this).apply { id = R.id.command_input }
         conversationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         conversationScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
-        chatCard.addView(conversationScroll, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(8) })
+        memoryCount = makeText("", 12f, Color.rgb(255, 196, 105), true)
+        wakeButton = makeButton("Hands-free")
+        modeButton = makeButton("Mode")
+        status.text = if (isTelugu()) "Hands-free ప్రారంభమవుతోంది…" else "Starting hands-free voice…"
+        memoryCount.visibility = View.GONE
         output.visibility = View.GONE
-        chatCard.addView(output)
-        root.addView(chatCard, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = dp(12); bottomMargin = dp(12) })
+        input.visibility = View.GONE
+        conversationScroll.visibility = View.GONE
 
-        input = EditText(this).apply {
-            id = R.id.command_input; hint = "Message in Telugu, English or Tenglish…"
-            textSize = 15f; setTextColor(Color.WHITE); setHintTextColor(Color.rgb(130, 139, 158))
-            setPadding(dp(14), dp(12), dp(14), dp(12)); background = panel()
+        root.gravity = Gravity.CENTER_HORIZONTAL
+        root.setPadding(dp(20), dp(24), dp(20), dp(24))
+        voiceOrb?.let { orb ->
+            (orb.layoutParams as? LinearLayout.LayoutParams)?.height = dp(320)
         }
-        root.addView(input, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
-        val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val run = makeButton("Send", R.id.run_command, true)
-        run.setOnClickListener { val value = input.text.toString(); input.setText(""); handle(value) }
-        val listen = makeButton("🎙  Voice", R.id.listen_button)
-        listen.setOnClickListener { showVoiceDisclosure() }
-        val history = makeButton("Memory", null)
-        history.setOnClickListener {
-            input.setText("show memories")
-            handle("show memories")
-        }
-        val aiModel = makeButton("AI Model", null)
-        aiModel.setOnClickListener { chooseLocalBrainFolder() }
-        actionRow.addView(run, LinearLayout.LayoutParams(0, -2, 1.1f).apply { rightMargin = dp(3) })
-        actionRow.addView(listen, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
-        actionRow.addView(history, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
-        actionRow.addView(aiModel, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(3) })
-        root.addView(actionRow)
-        val wakeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val wake = makeButton(if (getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)) "Hands-free: On" else "Hands-free: Off")
-        wakeButton = wake
-        wake.setOnClickListener { showHandsFreeDisclosure(wake) }
-        val ttsModelButton = makeButton("TTS Model")
-        ttsModelButton.setOnClickListener { chooseSherpaTtsFolder() }
-        wakeRow.addView(wake, LinearLayout.LayoutParams(0, -2, 1f).apply { rightMargin = dp(4) })
-        wakeRow.addView(ttsModelButton, LinearLayout.LayoutParams(0, -2, 1f).apply { leftMargin = dp(4) })
-        root.addView(wakeRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        val mode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
-        val modeControl = makeButton("Mode: ${mode.label}")
-        modeButton = modeControl
-        modeControl.setOnClickListener { showAssistantModeDialog() }
-        root.addView(modeControl, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
-        val setup = makeButton("Setup & permissions")
-        setup.tag = "mitra_setup_button"
-        setup.contentDescription = "Open Mitra guided setup"
-        setup.setOnClickListener { showGuidedSetup() }
-        root.addView(setup, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) })
-        val privacy = makeText("Privacy & data controls", 12f, Color.rgb(177, 187, 207)).apply {
-            id = R.id.privacy_button
+        root.addView(makeText("SAY “HEY MITRA”", 12f, Color.rgb(255, 196, 105), true).apply {
             gravity = Gravity.CENTER
-            setPadding(dp(8), dp(12), dp(8), dp(6))
-            contentDescription = "Open privacy and data controls"
-            setOnClickListener { showPrivacyDialog() }
-        }
-        root.addView(privacy)
-        status.text = if (isTelugu()) "భాష: తెలుగు · Local memory active" else "Language: English · Local memory active"
-        renderConversation()
-        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            letterSpacing = 0.18f
+            setPadding(0, dp(8), 0, dp(18))
+        })
+        window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         root.setOnApplyWindowInsetsListener { view, insets ->
-            view.setPadding(dp(18), dp(24) + insets.systemWindowInsetTop, dp(18), dp(14) + insets.systemWindowInsetBottom)
+            view.setPadding(dp(20), dp(24) + insets.systemWindowInsetTop, dp(20), dp(24) + insets.systemWindowInsetBottom)
             insets
         }
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
-        val setupPrefs = getSharedPreferences("mitra_setup", MODE_PRIVATE)
-        if (!setupPrefs.getBoolean("first_run_hub_shown", false) &&
-            intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            setupPrefs.edit().putBoolean("first_run_hub_shown", true).apply()
-            window.decorView.post { if (!isFinishing) showGuidedSetup() }
+        // Ask once for consent, then let Android present each required runtime permission.
+        // On later launches, automatically restore the hands-free session when it is not active.
+        if (intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
+            val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
+            if (!wakePrefs.getBoolean("active", false)) {
+                window.decorView.post {
+                    if (!isFinishing) wakeButton?.let { showHandsFreeDisclosure(it) }
+                }
+            } else {
+                wakeWordActive = true
+                voiceOrb?.setMode(OrbMode.LISTENING)
+                status.text = if (isTelugu()) "Hey Mitra వినడానికి సిద్ధంగా ఉంది." else "Hey Mitra is ready. I'm listening."
+            }
         }
         when (intent?.action) {
             WakeWordForegroundService.ACTION_WAKE_DETECTED -> {
