@@ -6,7 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
 /** Local-only persistent reminder records with bounded notification-delivery retries. */
-class ReminderStore(context: Context, databaseName: String = "reminders.db") : SQLiteOpenHelper(context, databaseName, null, 5) {
+class ReminderStore(context: Context, databaseName: String = "reminders.db") : SQLiteOpenHelper(context, databaseName, null, 6) {
     data class Reminder(
         val id: Long,
         val text: String,
@@ -15,11 +15,12 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         val deliveryAttempts: Int = 0,
         val deliveryState: String = STATE_PENDING,
         val repeatIntervalMs: Long = 0L,
-        val wallClockMinute: Int? = null
+        val wallClockMinute: Int? = null,
+        val scheduledAt: Long = triggerAt
     )
 
     override fun onCreate(db: SQLiteDatabase) {
-        db.execSQL("CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, trigger_at INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, source_task_id INTEGER, delivery_attempts INTEGER NOT NULL DEFAULT 0, delivery_state TEXT NOT NULL DEFAULT 'pending', repeat_interval_ms INTEGER NOT NULL DEFAULT 0, wall_clock_minute INTEGER)")
+        db.execSQL("CREATE TABLE reminders (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, trigger_at INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, source_task_id INTEGER, delivery_attempts INTEGER NOT NULL DEFAULT 0, delivery_state TEXT NOT NULL DEFAULT 'pending', repeat_interval_ms INTEGER NOT NULL DEFAULT 0, wall_clock_minute INTEGER, scheduled_at INTEGER NOT NULL DEFAULT 0)")
         db.execSQL("CREATE UNIQUE INDEX reminders_source_task ON reminders(source_task_id) WHERE source_task_id IS NOT NULL")
         db.execSQL("CREATE INDEX reminders_trigger ON reminders(enabled, trigger_at)")
     }
@@ -35,6 +36,10 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         }
         if (oldVersion < 4) db.execSQL("ALTER TABLE reminders ADD COLUMN repeat_interval_ms INTEGER NOT NULL DEFAULT 0")
         if (oldVersion < 5) db.execSQL("ALTER TABLE reminders ADD COLUMN wall_clock_minute INTEGER")
+        if (oldVersion < 6) {
+            db.execSQL("ALTER TABLE reminders ADD COLUMN scheduled_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("UPDATE reminders SET scheduled_at=trigger_at")
+        }
     }
 
     fun add(text: String, triggerAt: Long, repeatIntervalMs: Long = 0L, wallClockMinute: Int? = null): Long {
@@ -45,7 +50,7 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         val values = ContentValues().apply {
             put("text", text.trim()); put("trigger_at", triggerAt); put("enabled", 1)
             put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
-            put("repeat_interval_ms", repeatIntervalMs)
+            put("repeat_interval_ms", repeatIntervalMs); put("scheduled_at", triggerAt)
             if (wallClockMinute != null) put("wall_clock_minute", wallClockMinute)
         }
         return writableDatabase.insertOrThrow("reminders", null, values)
@@ -68,6 +73,7 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
                 put("text", text.trim()); put("trigger_at", triggerAt)
                 put("enabled", 1); put("source_task_id", taskId)
                 put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
+                put("scheduled_at", triggerAt)
             }
             val id = db.insertOrThrow("reminders", null, values)
             db.setTransactionSuccessful()
@@ -85,11 +91,11 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
     private fun readReminders(selection: String, args: Array<String>?): List<Reminder> {
         val out = mutableListOf<Reminder>()
         readableDatabase.rawQuery(
-            "SELECT id,text,trigger_at,enabled,delivery_attempts,delivery_state,repeat_interval_ms,wall_clock_minute FROM reminders WHERE $selection ORDER BY trigger_at",
+            "SELECT id,text,trigger_at,enabled,delivery_attempts,delivery_state,repeat_interval_ms,wall_clock_minute,scheduled_at FROM reminders WHERE $selection ORDER BY trigger_at",
             args
         ).use { c ->
             while (c.moveToNext()) out += Reminder(
-                c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4), c.getString(5), c.getLong(6), if (c.isNull(7)) null else c.getInt(7)
+                c.getLong(0), c.getString(1), c.getLong(2), c.getInt(3) == 1, c.getInt(4), c.getString(5), c.getLong(6), if (c.isNull(7)) null else c.getInt(7), c.getLong(8)
             )
         }
         return out
@@ -102,10 +108,10 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         val now = System.currentTimeMillis()
         val nextAt = when {
             current.wallClockMinute != null -> WallClockRecurringReminder.nextOccurrence(current.wallClockMinute, now)
-            current.repeatIntervalMs > 0L && current.triggerAt <= now -> nextOccurrence(current.triggerAt, current.repeatIntervalMs, now)
+            current.repeatIntervalMs > 0L && current.triggerAt <= now -> nextOccurrence(current.scheduledAt, current.repeatIntervalMs, now)
             else -> triggerAt
         }
-        writableDatabase.update("reminders", ContentValues().apply { put("trigger_at", nextAt) },
+        writableDatabase.update("reminders", ContentValues().apply { put("trigger_at", nextAt); put("scheduled_at", nextAt) },
             "id=? AND enabled=1", arrayOf(id.toString()))
         return active().firstOrNull { it.id == id }
     }
@@ -145,9 +151,10 @@ class ReminderStore(context: Context, databaseName: String = "reminders.db") : S
         val current = active().firstOrNull { it.id == id } ?: return null
         if (current.wallClockMinute != null || current.repeatIntervalMs > 0L) {
             val nextAt = current.wallClockMinute?.let { WallClockRecurringReminder.nextOccurrence(it, deliveredAt) }
-                ?: nextOccurrence(current.triggerAt, current.repeatIntervalMs, deliveredAt)
+                ?: nextOccurrence(current.scheduledAt, current.repeatIntervalMs, deliveredAt)
             val values = ContentValues().apply {
-                put("trigger_at", nextAt); put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
+                put("trigger_at", nextAt); put("scheduled_at", nextAt)
+                put("delivery_attempts", 0); put("delivery_state", STATE_PENDING)
             }
             writableDatabase.update("reminders", values, "id=? AND enabled=1", arrayOf(id.toString()))
             return active().firstOrNull { it.id == id }
