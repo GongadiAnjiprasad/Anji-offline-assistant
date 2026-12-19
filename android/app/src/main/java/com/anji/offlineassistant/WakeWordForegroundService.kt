@@ -52,6 +52,7 @@ class WakeWordForegroundService : Service() {
     private var memory: ConversationMemory? = null
     private var androidTts: TextToSpeech? = null
     private var language = "en-IN"
+    private val assistantProfile by lazy { AssistantProfileStore(getSharedPreferences("local_assistant", MODE_PRIVATE)) }
     @Volatile private var assistantMode = AssistantMode.NORMAL
     @Volatile private var previousConversationIntent: String? = null
     @Volatile private var pendingNotificationReply: String? = null
@@ -292,6 +293,25 @@ class WakeWordForegroundService : Service() {
     private fun handleVoiceCommand(raw: String): String {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        assistantProfile.adoptNameFrom(text)?.let { return it.reply }
+        AssistantLanguageCommand.parse(text)?.let { selection ->
+            language = selection.localeTag
+            getSharedPreferences("local_assistant", MODE_PRIVATE).edit()
+                .putString("language", language).apply()
+            try {
+                tts?.close()
+                tts = SherpaOfflineTts()
+                val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+                if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
+                    tts?.initialize(ttsDirectory, language)
+                }
+            } catch (_: Throwable) {
+                // Keep the selected language; speakReply will use a compatible offline platform voice if available.
+                try { tts?.close() } catch (_: Throwable) { }
+                tts = SherpaOfflineTts()
+            }
+            return selection.reply
+        }
         if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
             active = false
             WakeWordSessionState.setActive(this, false)
@@ -386,7 +406,7 @@ class WakeWordForegroundService : Service() {
             val related = memory?.search(text, 8).orEmpty()
             val context = (related + recent).distinctBy { it.id }.sortedBy { it.id }.takeLast(16)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            val instructions = AssistantIdentity.personaInstructions(language) + "\n" + AssistantModePolicy.instructions(assistantMode)
+            val instructions = assistantProfile.personaInstructions(language) + "\n" + AssistantModePolicy.instructions(assistantMode)
             return try { runBlocking { localBrain.reply(text, context, instructions) } }
             catch (t: Throwable) {
                 if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
