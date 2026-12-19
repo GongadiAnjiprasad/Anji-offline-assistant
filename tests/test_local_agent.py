@@ -104,6 +104,51 @@ def test_desktop_assistant_reports_agent_configuration_state(tmp_path):
     assert "not configured" in result.response
 
 
+def test_windows_agent_does_not_repeat_a_mutating_tool_call(tmp_path):
+    memory = LocalMemory(tmp_path / "memory.json")
+    agent = OllamaToolAgent("local-model", memory)
+    repeated = {"message": {"role": "assistant", "content": "", "tool_calls": [
+        {"function": {"name": "remember_note", "arguments": {"text": "one saved note"}}}
+    ]}}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, _limit):
+            return json.dumps(repeated).encode("utf-8")
+
+    with patch("anji_core.agent.urlopen", return_value=Response()):
+        answer = agent.run("Remember one saved note")
+    assert "repeated the same tool request" in answer
+    assert [item["text"] for item in memory.all()] == ["one saved note"]
+
+
+def test_windows_agent_rejects_non_object_tool_arguments(tmp_path):
+    memory = LocalMemory(tmp_path / "memory.json")
+    agent = OllamaToolAgent("local-model", memory)
+    malformed = {"message": {"role": "assistant", "content": "", "tool_calls": [
+        {"function": {"name": "remember_note", "arguments": ["not", "an", "object"]}}
+    ]}}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def read(self, _limit):
+            return json.dumps(malformed).encode("utf-8")
+
+    with patch("anji_core.agent.urlopen", return_value=Response()):
+        answer = agent.run("Remember a note")
+    assert "invalid tool arguments" in answer
+    assert memory.all() == []
+
 
 def test_windows_agent_reads_only_bounded_exact_text_files_under_home(tmp_path):
     memory = LocalMemory(tmp_path / "memory.json")
