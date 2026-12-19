@@ -1,105 +1,103 @@
 package com.anji.offlineassistant
 
-import ai.onnxruntime.OnnxTensor
-import ai.onnxruntime.OrtEnvironment
-import ai.onnxruntime.OrtSession
+import org.tensorflow.lite.Interpreter
 import java.io.File
-import java.nio.LongBuffer
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.sqrt
 
 /**
- * Small WordPiece + ONNX sentence-embedding adapter for multilingual BERT-style
- * models. The model and vocab are user-imported; no model download or network call
- * is performed. Expected files: model.onnx and vocab.txt.
+ * Local WordPiece embedding adapter for an explicitly exported TFLite model.
+ * Contract: int32 inputs named input_ids, attention_mask and optionally token_type_ids,
+ * fixed shape [1, maxTokens]; float32 output [1, dimensions] or [1, maxTokens, dimensions].
+ * Vocabulary must match the model. ONNX files cannot be loaded by this adapter.
  */
-internal class OnnxTextEmbedder(
+internal class LiteTextEmbedder(
     modelFile: File,
     vocabularyFile: File,
     private val maxTokens: Int = 128
 ) : AutoCloseable {
-    private val environment = OrtEnvironment.getEnvironment()
-    private val session: OrtSession
+    private val interpreter: Interpreter
     private val vocabulary: Map<String, Long>
     private val unknownId: Long
     private val clsId: Long
     private val sepId: Long
 
     init {
-        require(modelFile.isFile && modelFile.canRead() && modelFile.length() > 0L) {
-            "Select a readable, non-empty model.onnx file."
-        }
-        require(vocabularyFile.isFile && vocabularyFile.canRead()) {
-            "The embedding model folder must contain vocab.txt."
-        }
+        require(modelFile.isFile && modelFile.canRead() && modelFile.length() > 0)
+        require(vocabularyFile.isFile && vocabularyFile.canRead())
         require(maxTokens in 16..512)
         vocabulary = vocabularyFile.readLines(Charsets.UTF_8)
             .mapIndexedNotNull { index, token -> token.takeIf { it.isNotEmpty() }?.let { it to index.toLong() } }
             .toMap()
-        unknownId = vocabulary["[UNK]"] ?: throw IllegalArgumentException("vocab.txt is missing [UNK].")
-        clsId = vocabulary["[CLS]"] ?: throw IllegalArgumentException("vocab.txt is missing [CLS].")
-        sepId = vocabulary["[SEP]"] ?: throw IllegalArgumentException("vocab.txt is missing [SEP].")
-        val options = OrtSession.SessionOptions()
-        session = try { environment.createSession(modelFile.absolutePath, options) } finally { options.close() }
-        require(session.inputNames.contains("input_ids")) {
-            "The ONNX model must expose an input named input_ids."
-        }
-        require(session.inputNames.contains("attention_mask")) {
-            "The ONNX model must expose an attention_mask input."
+        unknownId = vocabulary["[UNK]"] ?: error("vocab.txt is missing [UNK].")
+        clsId = vocabulary["[CLS]"] ?: error("vocab.txt is missing [CLS].")
+        sepId = vocabulary["[SEP]"] ?: error("vocab.txt is missing [SEP].")
+        interpreter = Interpreter(modelFile, Interpreter.Options().setNumThreads(2))
+        try {
+            require(interpreter.inputTensorCount in 2..3 && interpreter.outputTensorCount == 1) {
+                "Expected two or three inputs and one embedding output."
+            }
+            val names = (0 until interpreter.inputTensorCount).map { inputName(it) }
+            require(names.containsAll(listOf("input_ids", "attention_mask")) &&
+                names.all { it in setOf("input_ids", "attention_mask", "token_type_ids") } &&
+                names.distinct().size == names.size) { "Unsupported embedding input names: $names" }
+            for (i in names.indices) {
+                val tensor = interpreter.getInputTensor(i)
+                require(tensor.dataType().toString() == "INT32" &&
+                    tensor.shape().contentEquals(intArrayOf(1, maxTokens))) {
+                    "Embedding inputs must be int32 [1, $maxTokens]."
+                }
+            }
+            val output = interpreter.getOutputTensor(0)
+            val shape = output.shape()
+            require(output.dataType().toString() == "FLOAT32" &&
+                ((shape.size == 2 && shape[0] == 1) ||
+                 (shape.size == 3 && shape[0] == 1 && shape[1] == maxTokens)) &&
+                shape.last() in 1..16384) { "Unsupported embedding output shape or type." }
+        } catch (e: Exception) {
+            interpreter.close()
+            throw e
         }
     }
 
+    private fun inputName(index: Int): String =
+        interpreter.getInputTensor(index).name().substringAfterLast('/').substringBefore(':')
+            .removePrefix("serving_default_")
+
     @Synchronized
     fun embed(text: String): FloatArray {
-        val body = text.trim()
-        require(body.isNotEmpty()) { "Cannot embed an empty message." }
-        val pieces = tokenize(body).take(maxTokens - 2)
-        val ids = longArrayOf(clsId) + pieces.toLongArray() + longArrayOf(sepId)
-        val mask = LongArray(ids.size) { 1L }
-        val tokenTypes = LongArray(ids.size)
-        val tensors = mutableListOf<OnnxTensor>()
-        try {
-            val inputs = linkedMapOf<String, OnnxTensor>()
-            fun tensor(values: LongArray): OnnxTensor =
-                OnnxTensor.createTensor(environment, LongBuffer.wrap(values), longArrayOf(1L, values.size.toLong()))
-                    .also { tensors += it }
-            inputs["input_ids"] = tensor(ids)
-            inputs["attention_mask"] = tensor(mask)
-            if (session.inputNames.contains("token_type_ids")) inputs["token_type_ids"] = tensor(tokenTypes)
-            session.run(inputs).use { result ->
-                val outputName = session.outputNames.firstOrNull { it.contains("last_hidden_state", true) }
-                    ?: session.outputNames.first()
-                val raw = result.get(outputName).get().value
-                val pooled = when (raw) {
-                    is Array<*> -> {
-                        val first = raw.firstOrNull()
-                        when (first) {
-                            is Array<*> -> {
-                                val tokenVectors = first.filterIsInstance<FloatArray>()
-                                require(tokenVectors.size >= ids.size) {
-                                    "The ONNX output sequence is shorter than the tokenized input."
-                                }
-                                val sum = FloatArray(tokenVectors.first().size)
-                                // Exclude [CLS] and [SEP] from mean pooling.
-                                for (index in 1 until tokenVectors.size - 1) {
-                                    val vector = tokenVectors[index]
-                                    require(vector.size == sum.size) { "Inconsistent ONNX embedding dimensions." }
-                                    for (dimension in sum.indices) sum[dimension] += vector[dimension]
-                                }
-                                val count = maxOf(1, tokenVectors.size - 2).toFloat()
-                                FloatArray(sum.size) { sum[it] / count }
-                            }
-                            is FloatArray -> first
-                            else -> throw IllegalStateException("Unsupported ONNX embedding output shape.")
-                        }
-                    }
-                    else -> throw IllegalStateException("Unsupported ONNX embedding output.")
+        require(text.isNotBlank()) { "Cannot embed an empty message." }
+        val ids = longArrayOf(clsId) + tokenize(text.trim()).take(maxTokens - 2).toLongArray() + longArrayOf(sepId)
+        val padId = vocabulary["[PAD]"] ?: 0L
+        val inputs = Array<Any>(interpreter.inputTensorCount) { i ->
+            val name = inputName(i)
+            arrayOf(IntArray(maxTokens) { j ->
+                when (name) {
+                    "input_ids" -> if (j < ids.size) ids[j].toInt() else padId.toInt()
+                    "attention_mask" -> if (j < ids.size) 1 else 0
+                    else -> 0
                 }
-                return normalize(pooled)
-            }
-        } finally {
-            tensors.forEach { try { it.close() } catch (_: Exception) { } }
+            })
         }
+        val shape = interpreter.getOutputTensor(0).shape()
+        val output = ByteBuffer.allocateDirect(interpreter.getOutputTensor(0).numBytes()).order(ByteOrder.nativeOrder())
+        interpreter.runForMultipleInputsOutputs(inputs, mutableMapOf<Int, Any>(0 to output))
+        output.rewind()
+        val dimensions = shape.last()
+        val sum = FloatArray(dimensions)
+        if (shape.size == 2) {
+            for (d in sum.indices) sum[d] = output.float
+        } else {
+            for (token in 0 until maxTokens) {
+                for (d in sum.indices) {
+                    val value = output.float
+                    if (token in 1 until ids.size - 1) sum[d] += value
+                }
+            }
+        }
+        return normalize(sum)
     }
 
     private fun tokenize(text: String): List<Long> {
@@ -181,7 +179,17 @@ internal class OnnxTextEmbedder(
         return FloatArray(vector.size) { vector[it] / norm }
     }
 
-    override fun close() {
-        session.close()
+    private fun normalize(vector: FloatArray): FloatArray {
+        require(vector.isNotEmpty() && vector.size <= 16384)
+        var squared = 0.0
+        vector.forEach {
+            require(it.isFinite()) { "The embedding model returned a non-finite value." }
+            squared += it.toDouble() * it
+        }
+        val norm = sqrt(squared).toFloat()
+        require(norm > 1e-8f) { "The embedding model returned a zero vector." }
+        return FloatArray(vector.size) { vector[it] / norm }
     }
+
+    override fun close() = interpreter.close()
 }
