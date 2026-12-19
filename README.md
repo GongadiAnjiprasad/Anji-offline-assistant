@@ -16,6 +16,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Voice-first launch flow: Mitra opens on the animated glass waveform orb and automatically begins the permission/model readiness flow. After the user grants Android permissions and imports compatible wake-word + ASR models, the app starts a visible microphone foreground service: local wake-word detection → command capture → ASR → local command/AI response → spoken reply → wake-word listening. Android still requires explicit runtime/special permissions; the app cannot silently grant them.
 - Cellular call-state monitoring pauses wake listening and stops speech output during ringing/active calls; listening resumes when the cellular call ends, subject to Android permission and device behaviour. VoIP calls are not guaranteed to be detected.
 - Telugu, English and Tenglish command normalization and UI language selection. Recognition quality depends on imported model compatibility and requires physical-phone validation.
+- The hands-free voice path uses the same persistent assistant display name and friend-style persona as the app conversation path; the wake phrase remains fixed as “Hey Mitra”.
 - Permission-conscious phone actions: calls open the dialer, SMS opens a reviewable composer, alarms open the Clock UI, and sensitive actions are not silently sent.
 - Local one-time and recurring reminders, notification history/privacy controls, and read-only file listing/search within a user-selected folder.
 
