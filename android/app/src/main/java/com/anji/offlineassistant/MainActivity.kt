@@ -1281,7 +1281,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun showVoiceDisclosure() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Voice input privacy")
-            .setMessage("Voice starts only after you tap Continue. If you import a Sherpa model, transcription runs inside this app on this phone; otherwise the app requests Android's on-device speech service. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
+            .setMessage("Voice starts only after you tap Continue. Mitra's bundled Whisper model transcribes inside this app on this phone. The app does not save raw audio. Android/OEM speech service privacy terms may apply to the fallback. You can use typed chat without microphone permission.")
             .setNegativeButton("Cancel", null)
             .setNeutralButton("Import Sherpa model") { _, _ -> chooseSherpaModelFolder() }
             .setPositiveButton("Continue") { _, _ -> startListening() }
@@ -1571,8 +1571,21 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         detector.close()
         if (!sherpaAsr.isModelInstalled) {
             pendingHandsFreeStart = true
-            status.text = "Import the offline multilingual ASR model to finish hands-free setup."
-            chooseSherpaModelFolder()
+            status.text = "Preparing Mitra's built-in Telugu + English voice model…"
+            Thread({
+                try {
+                    BundledAsrModelInstaller.ensureInstalled(this@MainActivity)
+                    runOnUiThread {
+                        status.text = "Built-in Telugu + English voice model is ready."
+                        continuePendingHandsFreeStart()
+                    }
+                } catch (failure: Throwable) {
+                    runOnUiThread {
+                        pendingHandsFreeStart = false
+                        status.text = "Built-in voice setup failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    }
+                }
+            }, "MitraBundledAsrInstall").start()
             return
         }
         try {
@@ -1601,7 +1614,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Conversation text is used to display chat history and perform local keyword-based memory search. If you import a compatible multilingual TFLite embedding model, local vector embeddings are stored in the same private database for semantic recall.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
-• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses the imported Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
+• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses its APK-bundled Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
 • Offline speech output is used only when a suitable non-network voice is installed.
 • Optional sherpa-onnx hands-free voice runs locally in a microphone foreground service only after you tap Hands-free. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. No wake notification tap is needed; raw audio is not saved or uploaded.
 • Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.
