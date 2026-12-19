@@ -34,6 +34,7 @@ class WakeWordForegroundService : Service() {
         const val ACTION_START = "com.anji.offlineassistant.action.START_WAKE_WORD"
         const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
         const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
+        const val ACTION_OPEN_UI = "com.anji.offlineassistant.action.OPEN_UI"
         private const val CHANNEL_ID = "wake_word_listener"
         private const val LISTENING_NOTIFICATION_ID = 4101
     }
@@ -466,10 +467,17 @@ class WakeWordForegroundService : Service() {
             this, 4103, Intent(this, WakeWordForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val openUiIntent = PendingIntent.getActivity(
+            this, 4102,
+            Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_UI)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("Mitra · Hands-free")
             .setContentText(message)
+            .setContentIntent(openUiIntent)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(android.R.drawable.ic_media_pause, "Stop listening", stopIntent)
