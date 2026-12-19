@@ -1,8 +1,8 @@
-# Hey Mitra wake-word model
+# Mitra wake-word model
 
-The application now expects the exact wake phrase **Hey Mitra**. A generic Sherpa-ONNX
+The application now expects the exact wake phrase **Mitra**. A generic Sherpa-ONNX
 keyword-spotting bundle is not sufficient: its `keywords.txt` must contain a BPE-tokenized
-keyword with the original tag `@HEY_MITRA`. The Android importer rejects a stock model
+keyword with the original tag `@MITRA`. The Android importer rejects a stock model
 that only contains a different keyword, instead of silently installing a listener that
 can never match the requested phrase.
 
@@ -14,7 +14,7 @@ and token table. Keep its `bpe.model` during keyword preparation.
 Create `keywords_raw.txt` with:
 
 ```text
-HEY MITRA @HEY_MITRA
+MITRA @MITRA
 ```
 
 Install the official Sherpa-ONNX CLI in a Python environment and generate the token file:
@@ -35,8 +35,8 @@ The imported folder must contain all five runtime files:
 - `tokens.txt`
 - `keywords.txt`
 
-The final `keywords.txt` must include the `@HEY_MITRA` tag. Do not simply type
-`hey mitra` into `keywords.txt`: it contains model-token sequences, not ordinary text.
+The final `keywords.txt` must include the `@MITRA` tag. Do not simply type
+`Mitra` into `keywords.txt`: it contains model-token sequences, not ordinary text.
 The model's BPE vocabulary must encode the phrase correctly. If the generated sequence
 contains unknown or fragmented tokens, this particular KWS model may not be suitable.
 
@@ -44,7 +44,7 @@ contains unknown or fragmented tokens, this particular KWS model may not be suit
 
 - This is an English keyword model. Telugu-accented pronunciation, noisy rooms, false
   activations, missed activations and battery use must be measured on the target phone.
-- The three-syllable phrase is a candidate, not a certified wake phrase.
+- The single-word wake trigger is a candidate, not a certified wake phrase.
 - Keep the foreground-service notification and Android microphone permission enabled.
   The app does not bypass Android's microphone/background restrictions.
 - Model files and CLI are separate from the APK. No model is downloaded automatically.
