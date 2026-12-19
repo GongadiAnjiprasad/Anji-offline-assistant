@@ -81,7 +81,18 @@ class WakeWordForegroundService : Service() {
     }
 
     private fun startHandsFreeSession() {
-        if (active || stopped.get()) return
+        // MainActivity may issue START again when it opens while this service is
+        // already alive. Restore the persisted truth instead of returning with
+        // the launcher's stale-state reset still set to false.
+        if (stopped.get()) return
+        if (active) {
+            WakeWordSessionState.setActive(this, true)
+            updateNotification(
+                if (callActive) "Cellular call active · Hey Mitra listening paused"
+                else "Hands-free active · waiting for wake word · local voice processing"
+            )
+            return
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED ||
             checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             failStartup("Required microphone or phone-state permission is missing.")
