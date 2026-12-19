@@ -1,0 +1,53 @@
+name: Publish Mitra APK release
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/publish-mitra-release.yml"
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download the verified APK artifact from the successful main CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: anji-offline-assistant-verified-debug-apk
+          path: qa-apk
+          repository: GongadiAnjiprasad/Anji-offline-assistant
+          run-id: 50511593560
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify checksums and package the APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd qa-apk
+          sha256sum --check SHA256SUMS.txt
+          cd ..
+          zip -9 -r mitra-apks-v0.1.0.zip qa-apk/
+
+      - name: Publish public GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.0
+          target_commitish: ${{ github.sha }}
+          name: Mitra v0.1.0 — Verified Android APKs
+          body: |
+            Verified Android APK bundle built from the successful main-branch CI run.
+
+            - mitra-full-debug.apk: full-feature QA build (notification listener capability included; requires user-granted notification access).
+            - mitra-sideload-safe.apk: sideload-safe build without notification-listener capability.
+            - SHA256SUMS.txt: SHA-256 checksums.
+
+            Note: model weights are not bundled in these APKs. Import the required local models and grant Android permissions before testing. Physical-device wake-word/background reliability has not yet been validated.
+          files: mitra-apks-v0.1.0.zip
+          fail_on_unmatched_files: true
+          make_latest: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
