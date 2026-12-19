@@ -36,4 +36,25 @@ class SentencePieceTokenizerRuntimeTest {
         assertTrue(telugu.isNotEmpty())
         assertTrue(telugu.all { it.id() in 0 until tokenizer.vocabularySize() })
     }
+
+    @Test
+    fun supportsBpeModels() {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val tokenizer = context.assets.open("tiny-bpe.model").use { SentencePieceTokenizer.load(it) }
+        assertEquals(SentencePieceTokenizer.Algorithm.BPE, tokenizer.algorithm())
+        assertArrayEquals(intArrayOf(8), tokenizer.encode("a").map { it.id() }.toIntArray())
+        assertArrayEquals(
+            intArrayOf(177, 246, 48, 186, 183, 38, 129),
+            tokenizer.encode("Hello world").map { it.id() }.toIntArray()
+        )
+    }
+
+    @Test
+    fun supportsSentencePieceByteFallback() {
+        val context = InstrumentationRegistry.getInstrumentation().context
+        val tokenizer = context.assets.open("tiny-unigram-bytefb.model").use { SentencePieceTokenizer.load(it) }
+        val pieces = tokenizer.encode("3.14159 x 42 = 1024?")
+        assertTrue(pieces.isNotEmpty())
+        assertTrue(pieces.any { tokenizer.isByte(it.id()) })
+    }
 }
