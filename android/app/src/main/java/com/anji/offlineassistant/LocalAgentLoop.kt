@@ -40,16 +40,34 @@ class LocalAgentLoop(
         require(request.isNotBlank()) { "Agent goal cannot be empty." }
         val toolDescriptions = toolsByName.values.map { it.name to it.description.take(300) }
         val results = mutableListOf<String>()
+        val executedCalls = mutableSetOf<String>()
         repeat(maxSteps) { step ->
-            val raw = planner(request, context.takeLast(12), toolDescriptions, results.takeLast(8))
-                ?: return LocalAgentResult("", step)
-            val action = parse(raw) ?: return LocalAgentResult("", step)
+            val raw = try {
+                planner(request, context.takeLast(12), toolDescriptions, results.takeLast(8))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                return LocalAgentResult("I couldn't continue because the local planner failed: ${error.message ?: error.javaClass.simpleName}.", step)
+            } ?: return LocalAgentResult("I couldn't get a usable plan from the local model. Please rephrase the request.", step)
+
+            val action = parse(raw)
+                ?: return LocalAgentResult("I couldn't understand the local model's action plan, so I stopped without running a tool.", step + 1)
             val final = action.optString("final").trim()
-            if (final.isNotEmpty()) return LocalAgentResult(final.take(6000), step + 1)
             val toolName = action.optString("tool").trim()
+            if (final.isNotEmpty() && toolName.isNotEmpty()) {
+                return LocalAgentResult("The local model returned an ambiguous plan. I stopped without running a tool.", step + 1)
+            }
+            if (final.isNotEmpty()) return LocalAgentResult(final.take(6000), step + 1)
+            if (toolName.isEmpty()) {
+                return LocalAgentResult("The local model did not provide a final answer or a valid tool. I stopped safely.", step + 1)
+            }
             val tool = toolsByName[toolName]
                 ?: return LocalAgentResult("I stopped because the local model requested an unavailable tool: $toolName.", step + 1)
-            val args = action.optJSONObject("arguments") ?: JSONObject()
+            val rawArguments = action.opt("arguments")
+            if (rawArguments != null && rawArguments !is JSONObject) {
+                return LocalAgentResult("I stopped because the local model supplied invalid arguments for $toolName.", step + 1)
+            }
+            val args = rawArguments as? JSONObject ?: JSONObject()
             if (tool.requiresApproval) {
                 return LocalAgentResult(
                     "This action needs your approval before Mitra can run it: ${tool.description}",
@@ -57,14 +75,18 @@ class LocalAgentLoop(
                     pendingApprovalTool = tool.name
                 )
             }
+            val callKey = "$toolName:${args}"
+            if (!executedCalls.add(callKey)) {
+                return LocalAgentResult("I stopped because the local model repeated the same tool request. No duplicate action was run.", step + 1)
+            }
             val result = try {
                 tool.execute(args).take(2000)
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Throwable) {
+            } catch (error: Exception) {
                 "Tool failed safely: ${error.message ?: error.javaClass.simpleName}"
             }
-            results += "${tool.name}: $result"
+            results += "$toolName: $result"
         }
         return LocalAgentResult(
             "I reached the local agent step limit after ${maxSteps} steps. Ask me to continue with a narrower goal.",
