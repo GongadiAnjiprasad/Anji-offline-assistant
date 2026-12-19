@@ -116,8 +116,8 @@ class DeviceActionRouterInstrumentedTest {
     fun contactNameCallOpensPhoneContactPickerWithoutDirectCalling() {
         val action = DeviceActionRouter.create(context, "call to home")
         assertNotNull(action)
-        assertEquals(Intent.ACTION_PICK, action!!.intent.action)
-        assertEquals(android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI, action.intent.data)
+        assertEquals(ContactCallPickerActivity::class.java.name, action!!.intent.component?.className)
+        assertEquals("home", action.intent.getStringExtra(ContactCallPickerActivity.EXTRA_CONTACT_NAME))
         assertTrue(action.reply.contains("no call is placed automatically"))
     }
 
@@ -125,6 +125,7 @@ class DeviceActionRouterInstrumentedTest {
     fun contactPickerCommandSupportsTenglishName() {
         val action = DeviceActionRouter.create(context, "phone amma")
         assertNotNull(action)
-        assertEquals(Intent.ACTION_PICK, action!!.intent.action)
+        assertEquals(ContactCallPickerActivity::class.java.name, action!!.intent.component?.className)
+        assertEquals("amma", action.intent.getStringExtra(ContactCallPickerActivity.EXTRA_CONTACT_NAME))
     }
 }
