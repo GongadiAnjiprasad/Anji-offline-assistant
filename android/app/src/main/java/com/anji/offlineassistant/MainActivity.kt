@@ -79,12 +79,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
         private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(2.2)
+            strokeWidth = dp(2).toFloat()
             strokeCap = Paint.Cap.ROUND
         }
         private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = dp(1.1)
+            strokeWidth = dp(1).toFloat()
             color = Color.rgb(255, 203, 120)
             alpha = 115
         }
@@ -144,7 +144,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             edge.setShadowLayer(dp(18).toFloat(), 0f, 0f, Color.rgb(255, 160, 65))
             canvas.drawPath(wave, edge)
             edge.clearShadowLayer()
-            edge.strokeWidth = dp(2.1)
+            edge.strokeWidth = dp(2).toFloat()
             edge.alpha = 235
             edge.shader = android.graphics.LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
                 intArrayOf(Color.rgb(255, 224, 153), Color.rgb(255, 174, 82), Color.rgb(255, 112, 65)),
