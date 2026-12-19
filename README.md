@@ -36,7 +36,7 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Setup and privacy details: [Freefall Windows integration](docs/FREEFALL_WINDOWS_INTEGRATION.md).
 
 ## Offline and model setup
-The app does not download model weights automatically. Users must supply compatible model files through in-app import controls:
+The wake-word model is included in the APK. Other optional model weights must be supplied through in-app import controls:
 - **AI Model**: a supported `.litertlm` model.
 - **Voice**: a compatible Sherpa-ONNX multilingual ASR model directory.
 - **TTS Model**: a compatible Sherpa-ONNX VITS model directory containing an ONNX model and `tokens.txt`; include `lexicon.txt` when required.
@@ -72,7 +72,7 @@ GitHub Actions runs Python tests, Android debug and unsigned release builds, and
 ## First-launch guided setup
 
 - The first app launch opens a guided setup hub, and the **Setup & permissions** control reopens it later.
-- The hub groups hands-free setup (microphone, Android notification permission, phone-state permission, wake-word model and multilingual ASR model), optional notification-listener access, optional read-only folder selection through Android's Storage Access Framework, optional local AI model import, and optional offline TTS voice import.
+- The hub groups hands-free setup (microphone, Android notification permission, phone-state permission and multilingual ASR model; the wake-word model is already bundled), optional notification-listener access, optional read-only folder selection through Android's Storage Access Framework, optional local AI model import, and optional offline TTS voice import.
 - Android still presents runtime permission prompts and special-access Settings screens separately; Mitra does not and cannot silently grant them. Users can skip optional features and continue using typed chat.
 - Mitra does not request broad all-files/storage access. File listing remains read-only and restricted to the folder the user explicitly selects.
 - Hands-free listening starts only after the user selects that setup action, grants the required permissions, imports compatible wake/ASR models, and the foreground service successfully starts. The service remains visible with Android's ongoing microphone notification.
