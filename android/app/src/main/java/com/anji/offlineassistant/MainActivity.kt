@@ -1418,21 +1418,49 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun importWakeWordModel(folderUri: android.net.Uri) {
-        status.text = "Importing offline Hey Mitra wake-word model…"
+        status.text = "Searching selected folder for the Mitra wake-word model…"
         Thread {
             try {
-                val folder = DocumentFile.fromTreeUri(this, folderUri)
+                val root = DocumentFile.fromTreeUri(this, folderUri)
                     ?: throw IllegalArgumentException("Selected folder cannot be opened")
-                val files = folder.listFiles().filter { it.isFile }
+
+                // Model archives commonly extract into a parent folder containing one
+                // nested model directory. Search a bounded tree instead of checking only
+                // the selected directory's immediate children.
+                val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+                pending.addLast(root to 0)
+                var modelFolder: DocumentFile? = null
+                var inspected = 0
+                while (pending.isNotEmpty() && inspected < 500 && modelFolder == null) {
+                    val (directory, depth) = pending.removeFirst()
+                    inspected++
+                    val children = try { directory.listFiles().toList() } catch (_: Exception) { emptyList() }
+                    val directFiles = children.filter { it.isFile }
+                    fun hasModel(stem: String): Boolean = WakeWordModelFiles.candidates(stem).any { expected ->
+                        directFiles.any { it.name.equals(expected, ignoreCase = true) }
+                    }
+                    val hasTextFiles = directFiles.any { it.name.equals("tokens.txt", true) } &&
+                        directFiles.any { it.name.equals("keywords.txt", true) }
+                    if (listOf("encoder", "decoder", "joiner").all(::hasModel) && hasTextFiles) {
+                        modelFolder = directory
+                    } else if (depth < 5) {
+                        children.filter { it.isDirectory }.forEach { pending.addLast(it to depth + 1) }
+                    }
+                }
+                val selectedModelFolder = modelFolder ?: throw IllegalArgumentException(
+                    "Could not find a complete Mitra wake-word model in the selected folder or its first 5 subfolder levels. " +
+                        "The model directory must contain encoder, decoder, joiner, tokens.txt and keywords.txt."
+                )
+                val files = selectedModelFolder.listFiles().filter { it.isFile }
                 fun findExact(name: String): DocumentFile = files.firstOrNull {
                     it.name.equals(name, ignoreCase = true)
-                } ?: throw IllegalArgumentException("Missing $name")
+                } ?: throw IllegalArgumentException("Missing $name in the detected model directory")
                 fun findModel(stem: String): DocumentFile {
                     val candidates = WakeWordModelFiles.candidates(stem)
                     return candidates.asSequence().mapNotNull { expected ->
                         files.firstOrNull { it.name.equals(expected, ignoreCase = true) }
                     }.firstOrNull() ?: throw IllegalArgumentException(
-                        "Missing ${stem} model. Expected one of: ${candidates.joinToString(" or ")}"
+                        "Missing $stem model. Expected one of: ${candidates.joinToString(" or ")}"
                     )
                 }
                 val modelFiles = listOf("encoder", "decoder", "joiner").map { findModel(it) }
@@ -1454,11 +1482,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         require(WakeWordModelFiles.isComplete(staging)) {
                             "The selected wake-word model files are incomplete. Include encoder, decoder, joiner, tokens.txt and keywords.txt."
                         }
-                        require(WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                        require(WakeWordKeywordSupport.containsValidMitraKeyword(
                             File(staging, "keywords.txt").readText(),
                             File(staging, "tokens.txt").readText()
                         )) {
-                            "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and the model's tokenizer, then import it again."
+                            "This model is not configured for Mitra. Regenerate keywords.txt with the MITRA @MITRA tag using this model's tokenizer, then import it again."
                         }
                         // Validate native Sherpa model loading before the atomic installer
                         // replaces an existing working wake-word model.
@@ -1470,12 +1498,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     wakeWordDetector = SherpaWakeWordDetector(target)
                     val imported = wakeWordDetector?.isModelInstalled == true
                     status.text = if (imported)
-                        "Wake-word model imported. Continuing hands-free setup…"
+                        "Mitra wake-word model imported and validated. Continuing hands-free setup…"
                     else "Wake-word model import incomplete."
                     if (imported) continuePendingHandsFreeStart()
                 }
             } catch (t: Throwable) {
-                runOnUiThread { status.text = "Wake-word model import failed: ${t.message ?: "check selected folder"}" }
+                runOnUiThread { status.text = "Mitra wake-word model import failed: ${t.message ?: "check the selected model folder"}" }
             }
         }.start()
     }
