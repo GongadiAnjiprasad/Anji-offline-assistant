@@ -180,7 +180,7 @@ class WakeWordForegroundService : Service() {
         val attempt = ++wakeRestartAttempts
         if (attempt > MAX_WAKE_RESTARTS) {
             active = false
-            getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            WakeWordSessionState.setActive(this, false)
             updateNotification("Wake-word listener stopped after $MAX_WAKE_RESTARTS recovery attempts: $message. Reopen Mitra to start again.")
             stopSelf()
             return
@@ -223,7 +223,13 @@ class WakeWordForegroundService : Service() {
                     updateNotification("Call active · Hey Mitra listening paused")
                 } else {
                     updateNotification("Hands-free active · waiting for wake word")
-                    restartWakeDetector()
+                    try {
+                        restartWakeDetector()
+                    } catch (t: Throwable) {
+                        // Command completion is also a listener restart boundary.
+                        // Keep failures on the same bounded recovery path as KWS errors.
+                        scheduleWakeRestart(t.message ?: t.javaClass.simpleName)
+                    }
                 }
             } else {
                 stopSelf()
@@ -288,7 +294,7 @@ class WakeWordForegroundService : Service() {
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
             active = false
-            getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+            WakeWordSessionState.setActive(this, false)
             previousConversationIntent = null
             return if (language.startsWith("te")) "Hands-free listening ఆపుతున్నాను." else "Stopping hands-free listening."
         }
@@ -526,7 +532,7 @@ class WakeWordForegroundService : Service() {
         active = false
         stopped.set(true)
         speechGate.pause()
-        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+        WakeWordSessionState.setActive(this, false)
         restartWorker?.interrupt()
         restartWorker = null
         try { detector?.close() } catch (_: Exception) { }
