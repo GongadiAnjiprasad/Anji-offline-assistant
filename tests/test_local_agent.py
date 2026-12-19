@@ -62,12 +62,11 @@ def test_agent_tool_loop_stays_on_loopback_and_finishes_after_tool_result(tmp_pa
 def test_agent_stops_at_tool_call_limit(tmp_path):
     memory = LocalMemory(tmp_path / "memory.json")
     agent = OllamaToolAgent("local-model", memory)
-    repeated = {"message": {"role": "assistant", "content": "", "tool_calls": [
-        {"function": {"name": "get_local_time", "arguments": {}}},
-        {"function": {"name": "get_local_time", "arguments": {}}}
-    ]}}
 
     class Response:
+        def __init__(self):
+            self.round = 0
+
         def __enter__(self):
             return self
 
@@ -75,7 +74,12 @@ def test_agent_stops_at_tool_call_limit(tmp_path):
             return False
 
         def read(self, _limit):
-            return json.dumps(repeated).encode("utf-8")
+            self.round += 1
+            calls = [
+                {"function": {"name": "get_local_time", "arguments": {"round": self.round, "slot": slot}}}
+                for slot in range(2)
+            ]
+            return json.dumps({"message": {"role": "assistant", "content": "", "tool_calls": calls}}).encode("utf-8")
 
     with patch("anji_core.agent.urlopen", return_value=Response()):
         answer = agent.run("Do many local tool steps")
