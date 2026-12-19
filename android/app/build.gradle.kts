@@ -49,9 +49,52 @@ val prepareBundledWakeWordModel by tasks.registering {
     }
 }
 
-android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
+
+val bundledAsrAssets = layout.buildDirectory.dir("generated/bundledAsrAssets")
+val prepareBundledAsrModel by tasks.registering {
+    outputs.dir(bundledAsrAssets)
+    doLast {
+        val root = layout.buildDirectory.dir("asr-model-download").get().asFile
+        delete(root)
+        val extractDir = File(root, "extract").apply { mkdirs() }
+        val archive = File(root, "sherpa-onnx-whisper-tiny.tar.bz2")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2")
+            .openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 300_000
+            }.getInputStream().use { input ->
+                archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+        project.exec {
+            workingDir = root
+            commandLine("tar", "-xjf", archive.absolutePath, "-C", extractDir.absolutePath)
+        }
+        val modelDir = File(extractDir, "sherpa-onnx-whisper-tiny")
+        val assetDir = File(bundledAsrAssets.get().asFile, "speech-model/whisper-multilingual")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated Whisper ASR asset directory." }
+        val files = mapOf(
+            "tiny-encoder.int8.onnx" to "encoder.onnx",
+            "tiny-decoder.int8.onnx" to "decoder.onnx",
+            "tiny-tokens.txt" to "tokens.txt"
+        )
+        files.forEach { (sourceName, targetName) ->
+            val source = File(modelDir, sourceName)
+            check(source.isFile && source.length() > 0L) {
+                "Official multilingual Whisper archive is missing $sourceName"
+            }
+            source.copyTo(File(assetDir, targetName), overwrite = true)
+        }
+        val tokens = File(assetDir, "tokens.txt").readText()
+        check(tokens.contains("<|en|>") && tokens.contains("<|te|>")) {
+            "Bundled Whisper tokens must include both English and Telugu language IDs."
+        }
+    }
+}
+
+android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
 tasks.named("preBuild").configure {
-    dependsOn(prepareBundledWakeWordModel)
+    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel)
 }
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
