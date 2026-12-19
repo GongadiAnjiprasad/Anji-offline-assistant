@@ -1388,22 +1388,26 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val folder = DocumentFile.fromTreeUri(this, folderUri)
                     ?: throw IllegalArgumentException("Selected folder cannot be opened")
                 val files = folder.listFiles().filter { it.isFile }
-                fun find(name: String): DocumentFile = files.firstOrNull {
+                fun findExact(name: String): DocumentFile = files.firstOrNull {
                     it.name.equals(name, ignoreCase = true)
                 } ?: throw IllegalArgumentException("Missing $name")
-                val required = listOf(
-                    "encoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                    "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
-                    "joiner-epoch-12-avg-2-chunk-16-left-64.onnx",
-                    "tokens.txt",
-                    "keywords.txt"
-                )
+                fun findModel(stem: String): DocumentFile {
+                    val candidates = WakeWordModelFiles.candidates(stem)
+                    return candidates.asSequence().mapNotNull { expected ->
+                        files.firstOrNull { it.name.equals(expected, ignoreCase = true) }
+                    }.firstOrNull() ?: throw IllegalArgumentException(
+                        "Missing ${stem} model. Expected one of: ${candidates.joinToString(" or ")}"
+                    )
+                }
+                val modelFiles = listOf("encoder", "decoder", "joiner").map { findModel(it) }
+                val tokens = findExact("tokens.txt")
+                val keywords = findExact("keywords.txt")
                 val target = File(filesDir, "wake-word/english-kws")
                 ModelDirectoryInstaller.install(
                     target,
                     populate = { staging ->
-                        required.forEach { name ->
-                            val source = find(name)
+                        (modelFiles + tokens + keywords).forEach { source ->
+                            val name = requireNotNull(source.name)
                             contentResolver.openInputStream(source.uri).use { input ->
                                 requireNotNull(input) { "Cannot read $name" }
                                 FileOutputStream(File(staging, name)).use { output -> input.copyTo(output, 64 * 1024) }
@@ -1411,14 +1415,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         }
                     },
                     validate = { staging ->
-                        require(required.all { File(staging, it).isFile && File(staging, it).length() > 0L }) {
-                            "The selected wake-word model files are incomplete."
+                        require(WakeWordModelFiles.isComplete(staging)) {
+                            "The selected wake-word model files are incomplete. Include encoder, decoder, joiner, tokens.txt and keywords.txt."
                         }
                         require(WakeWordKeywordSupport.containsValidHeyMitraKeyword(
                             File(staging, "keywords.txt").readText(),
                             File(staging, "tokens.txt").readText()
                         )) {
-                            "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and import it again."
+                            "This model is not configured for Hey Mitra. Regenerate keywords.txt with the HEY_MITRA tag and the model's tokenizer, then import it again."
                         }
                     }
                 )
