@@ -33,7 +33,8 @@ object DeviceActionRouter {
         val contactCall = Regex("^(?:call|dial|phone|కాల్)\\s+(?:to\\s+)?([A-Za-z][A-Za-z .'-]{0,39})$", RegexOption.IGNORE_CASE).find(text)
         if (contactCall != null) {
             val contactName = contactCall.groupValues[1].trim()
-            val picker = Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI)
+            val picker = Intent(context, ContactCallPickerActivity::class.java)
+                .putExtra(ContactCallPickerActivity.EXTRA_CONTACT_NAME, contactName)
             return Action("Choose $contactName from your contacts. I will open the dialer for your review; no call is placed automatically.", picker)
         }
 
