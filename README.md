@@ -40,7 +40,7 @@ The app does not download model weights automatically. Users must supply compati
 - **AI Model**: a supported `.litertlm` model.
 - **Voice**: a compatible Sherpa-ONNX multilingual ASR model directory.
 - **TTS Model**: a compatible Sherpa-ONNX VITS model directory containing an ONNX model and `tokens.txt`; include `lexicon.txt` when required.
-- **Wake**: compatible Sherpa-ONNX KWS files and a `keywords.txt` generated with the exact model tokenizer and the `@HEY_MITRA` tag.
+- **Wake**: compatible Sherpa-ONNX KWS files and a `keywords.txt` generated with the exact model tokenizer and the `@MITRA` tag.
 - **Semantic memory (optional)**: a compatible TensorFlow Lite sentence-embedding model folder containing `model.tflite` and exactly one matching tokenizer: WordPiece `vocab.txt` or SentencePiece `sentencepiece.bpe.model`. Import it from Guided setup. The selected adapter validates the model's input/output tensor names, dtypes and shapes before activation. The app uses TensorFlow Lite; ONNX files are not accepted by these adapters. Model weights are not bundled.
 
 Model weights and model-card licences are separate from the runtime library licence. Check each model's terms before redistribution. The app does not bundle model weights or silently use a network service as a fallback.
