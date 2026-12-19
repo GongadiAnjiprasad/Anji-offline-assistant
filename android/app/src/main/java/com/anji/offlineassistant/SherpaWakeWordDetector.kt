@@ -32,8 +32,8 @@ internal object WakeWordModelFiles {
 }
 
 internal object WakeWordKeywordSupport {
-    /** Reject a Hey Mitra tag whose token sequence cannot be resolved by this model tokenizer. */
-    fun containsValidHeyMitraKeyword(keywordsText: String, tokensText: String): Boolean {
+    /** Reject a Mitra tag whose token sequence cannot be resolved by this model tokenizer. */
+    fun containsValidMitraKeyword(keywordsText: String, tokensText: String): Boolean {
         val vocabulary = tokensText.lineSequence()
             .mapNotNull { it.trim().split(Regex("\\s+")).firstOrNull()?.takeIf(String::isNotBlank) }
             .toSet()
@@ -42,7 +42,7 @@ internal object WakeWordKeywordSupport {
             val parts = line.trim().split(Regex("\\s+")).filter(String::isNotBlank)
             val tagIndex = parts.indexOfLast { it.startsWith("@") }
             tagIndex > 0 &&
-                parts[tagIndex].equals("@HEY_MITRA", ignoreCase = true) &&
+                parts[tagIndex].equals("@MITRA", ignoreCase = true) &&
                 parts.take(tagIndex).all { it in vocabulary }
         }
     }
@@ -67,7 +67,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
         get() {
             if (!WakeWordModelFiles.isComplete(modelDirectory)) return false
             // Sherpa returns the original @tag from the keyword file. Do not accept
-            // a stock "hello" model that would silently never trigger Hey Mitra.
+            // a stock "hello" model that would silently never trigger Mitra.
             return try {
                 WakeWordKeywordSupport.containsValidHeyMitraKeyword(
                     File(modelDirectory, "keywords.txt").readText(),
@@ -103,7 +103,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
     @Synchronized
     fun validateModel() {
         check(isModelInstalled) {
-            "Wake-word model files are incomplete or do not contain the Hey Mitra keyword."
+            "Wake-word model files are incomplete or do not contain the Mitra keyword."
         }
         val candidate = createSpotter()
         try {
