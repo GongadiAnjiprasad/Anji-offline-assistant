@@ -3,6 +3,9 @@ plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 android {
     namespace = "com.anji.offlineassistant"
     compileSdk = 36
+    buildFeatures {
+        buildConfig = true
+    }
     defaultConfig {
         applicationId = "com.anji.offlineassistant"
         minSdk = 26
@@ -11,7 +14,10 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
-    buildFeatures { buildConfig = true }
+    packaging {
+        jniLibs {
+        }
+    }
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
@@ -44,6 +50,8 @@ dependencies {
     // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")

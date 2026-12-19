@@ -27,7 +27,6 @@ class ConversationMemoryTest {
         assertTrue(MemoryRelevance.tokens("what did we do about it").isEmpty())
     }
 
-
     @Test
     fun ftsIndexFindsTeluguAndTenglishSynonymMatches() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -56,6 +55,32 @@ class ConversationMemoryTest {
             assertTrue(memory.search("career").isNotEmpty())
             memory.clear()
             assertTrue(memory.search("career").isEmpty())
+        } finally {
+            memory.close()
+            context.deleteDatabase(dbName)
+        }
+    }
+
+    @Test
+    fun semanticIndexRanksNearestVectorAndKeepsModelVersionsSeparate() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "memory_vector_${System.nanoTime()}.db"
+        val memory = ConversationMemory(context, dbName)
+        try {
+            val jobId = memory.add("user", "I am looking for a job in Hyderabad")
+            val weddingId = memory.add("user", "My wedding video project")
+            assertEquals(2, memory.missingEmbeddings("multilingual-v1").size)
+            memory.saveEmbedding(jobId, "multilingual-v1", floatArrayOf(0.98f, 0.2f))
+            memory.saveEmbedding(weddingId, "multilingual-v1", floatArrayOf(0.1f, 0.99f))
+
+            val results = memory.semanticSearch(floatArrayOf(1f, 0f), "multilingual-v1", 10)
+            assertEquals(jobId, results.first().id)
+            assertTrue(results.any { it.id == weddingId }.not())
+            assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "other-model", 10).isEmpty())
+            // Both messages were indexed above, so no rows remain missing for this model.
+            assertEquals(0, memory.missingEmbeddings("multilingual-v1").size)
+            memory.clear()
+            assertTrue(memory.semanticSearch(floatArrayOf(1f, 0f), "multilingual-v1").isEmpty())
         } finally {
             memory.close()
             context.deleteDatabase(dbName)

@@ -1,6 +1,6 @@
 """Mitra desktop text assistant with persistent, local-only memory.
 
-This is a Windows-friendly text shell foundation, not a voice or LLM implementation.
+The Windows companion can optionally use a loopback-only local Ollama model for tool-calling.
 """
 from dataclasses import dataclass
 from datetime import datetime
@@ -12,6 +12,8 @@ from .commands import CommandResult, handle_text
 from .conversation import conversational_reply
 from .freefall_bridge import FreefallBridge, FreefallUnavailable
 from .memory import LocalMemory
+from .embeddings import OllamaLocalEmbeddings
+from .agent import LocalAgentUnavailable, OllamaToolAgent
 from .windows_actions import WindowsActions, WindowsActionUnavailable
 
 
@@ -26,10 +28,11 @@ class MitraAssistant:
 
     def __init__(self, memory_path: str | Path | None = None, user_name: str = "Anji", preferences_path: str | Path | None = None):
         default_path = Path.home() / ".mitra-assistant" / "memory.json"
-        self.memory = LocalMemory(memory_path or default_path)
+        self.memory = LocalMemory(memory_path or default_path, embedding_provider=OllamaLocalEmbeddings.from_environment())
         self.user_name = user_name
         self.freefall = FreefallBridge()
         self.windows_actions = WindowsActions()
+        self.agent = OllamaToolAgent.from_environment(self.memory, windows_actions=self.windows_actions, freefall=self.freefall)
         self._previous_conversation_intent: str | None = None
         self.preferences_path = Path(preferences_path) if preferences_path else (Path(memory_path).parent / "preferences.json" if memory_path else default_path.parent / "preferences.json")
         self.mode = self._load_mode()
@@ -74,6 +77,11 @@ class MitraAssistant:
             self._save_mode()
             self._previous_conversation_intent = None
             return AssistantReply("mode", f"Mitra mode set to {self.mode.title()}.")
+        if value.casefold() in {"agent status", "local agent status"}:
+            if self.agent is None:
+                return AssistantReply("agent_status", "Local agent is not configured. Install Ollama and a local tool-capable model, then set MITRA_AGENT_MODEL. No cloud endpoint is supported.")
+            return AssistantReply("agent_status", f"Local tool-calling agent is enabled with model {self.agent.model}. Tool calls are limited to Mitra's local allowlist.")
+
         if value.casefold() in {"show mode", "current mode", "mode"}:
             return AssistantReply("mode", f"Current Mitra mode: {self.mode.title()}. Available: normal, fast, focus, driving, learning, silent.")
 
@@ -91,7 +99,7 @@ class MitraAssistant:
             )
 
         open_app = re.fullmatch(
-            r"(?:open|launch|start)\s+(settings|calculator|calc|notepad|text editor|file explorer|explorer|task manager)",
+            r"(?:open|launch|start)\s+([A-Za-z0-9][A-Za-z0-9 ._-]{0,79})",
             value,
             re.IGNORECASE,
         )
@@ -161,13 +169,20 @@ class MitraAssistant:
             return AssistantReply("time", f"Anji, the local PC time is {now}.")
 
         if result.intent == "help":
-            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, or help.")
+            return AssistantReply("help", "I'm Mitra. Try: time, remember <note>, show memories, search memory about <topic>, clear memories, mode normal|fast|focus|driving|learning|silent, computer help, agent status, or help. Optional local agent: set MITRA_AGENT_MODEL after installing a tool-capable model in Ollama. Optional semantic recall: install Ollama locally, pull a multilingual embedding model, then set MITRA_EMBEDDING_MODEL.")
 
         conversation = conversational_reply(value, self.user_name, self._previous_conversation_intent)
         if conversation:
             intent, response = conversation
             self._previous_conversation_intent = intent
             return AssistantReply(intent, response)
+
+        if self.agent is not None and result.intent in {"unknown", "conversation"}:
+            self._previous_conversation_intent = None
+            try:
+                return AssistantReply("agent", self.agent.run(value))
+            except LocalAgentUnavailable as exc:
+                return AssistantReply("agent_unavailable", f"Local agent unavailable: {exc}")
 
         self._previous_conversation_intent = None
         return AssistantReply(result.intent, result.response)

@@ -57,6 +57,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
+    @Volatile private var semanticEmbedder: LiteTextEmbedder? = null
+    @Volatile private var semanticModelId: String = ""
     private val localBrain = LiteRtLocalBrain()
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
@@ -86,6 +88,57 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         AssistantMode.fromStored(prefs.getString("assistant_mode", null))
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
+
+    /** Persist the transcript immediately; semantic indexing is best-effort and local. */
+    private fun saveMessage(role: String, text: String) {
+        val id = memory.add(role, text)
+        val embedder = semanticEmbedder ?: return
+        val modelId = semanticModelId
+        if (id <= 0L || modelId.isBlank()) return
+        activityScope.launch(Dispatchers.IO) {
+            try {
+                memory.saveEmbedding(id, modelId, embedder.embed(text))
+            } catch (_: Throwable) {
+                // Keep the original transcript even if optional embedding inference fails.
+            }
+        }
+    }
+
+    private fun backfillSemanticMemory() {
+        val embedder = semanticEmbedder ?: return
+        val modelId = semanticModelId
+        if (modelId.isBlank()) return
+        activityScope.launch(Dispatchers.IO) {
+            var indexed = 0
+            val pending = memory.missingEmbeddings(modelId, 2000)
+            for (message in pending) {
+                try {
+                    memory.saveEmbedding(message.id, modelId, embedder.embed(message.text))
+                    indexed++
+                } catch (_: Throwable) {
+                    // A single unsupported/oversized message must not stop the remaining index.
+                }
+            }
+            withContext(Dispatchers.Main) {
+                if (indexed > 0 && ::status.isInitialized) {
+                    status.text = "Semantic memory indexed $indexed existing messages locally."
+                }
+            }
+        }
+    }
+
+    private fun isMemoryRecallRequest(text: String): Boolean {
+        val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        return listOf("search memory", "what did we discuss", "what we discussed", "remember when",
+            "last time", "previous discussion", "manam appudu", "manam em matladam",
+            "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం",
+            "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) }
+    }
+
+    private fun memoryRecallQuery(text: String): String = text
+        .replace(Regex("(?i)search memory|what did we discuss( about)?|what we discussed( about)?|remember when|last time|previous discussion|manam appudu|manam em matladam|appudu discuss|gurthunda|gurthu unda"), "")
+        .replace(Regex("మనం ఏం మాట్లాడాం|అప్పుడు మాట్లాడిన|గుర్తుందా|పాత సంభాషణ"), "")
+        .trim()
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
     private fun panel(): GradientDrawable = GradientDrawable().apply {
         setColor(Color.rgb(28, 31, 42)); cornerRadius = dp(20).toFloat()
@@ -157,6 +210,52 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
+    /** Read a small text file by exact name inside the SAF folder the user selected. */
+    private fun readSelectedTextFile(requestedName: String): String {
+        val name = requestedName.trim()
+        if (name.isBlank() || name.length > 180 || name.contains('/') || name.contains('\\')) {
+            return "Rejected: provide an exact filename, not a path."
+        }
+        val extension = name.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        if (extension !in setOf("txt", "md", "csv", "json", "xml", "log")) {
+            return "Only plain-text TXT, MD, CSV, JSON, XML and LOG files can be read by this tool."
+        }
+        val root = selectedFileTree()
+            ?: return "Choose a folder first. File access is limited to the folder you select."
+        val pending = ArrayDeque<Pair<DocumentFile, Int>>()
+        pending.add(root to 0)
+        var visited = 0
+        while (pending.isNotEmpty() && visited < 500) {
+            val (directory, depth) = pending.removeFirst()
+            val children = try { directory.listFiles() } catch (_: Exception) { emptyArray() }
+            for (child in children) {
+                visited++
+                val childName = child.name ?: continue
+                if (child.isFile && childName.equals(name, ignoreCase = true)) {
+                    val input = try { contentResolver.openInputStream(child.uri) }
+                    catch (_: Exception) { null }
+                        ?: return "The selected file could not be opened."
+                    return input.use { stream ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = stream.read(buffer, 0, minOf(buffer.size, 64 * 1024 + 1 - total))
+                            if (count <= 0) break
+                            total += count
+                            if (total > 64 * 1024) return@use "File is larger than the 64 KB local-agent read limit."
+                            output.write(buffer, 0, count)
+                        }
+                        String(output.toByteArray(), Charsets.UTF_8)
+                    }
+                }
+                if (child.isDirectory && depth < 4 && visited < 500) pending.add(child to depth + 1)
+                if (visited >= 500) break
+            }
+        }
+        return "No exact matching text file was found in the selected folder."
+    }
+
     private fun isNotificationAccessCommand(command: String): Boolean =
         command in setOf(
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
@@ -184,6 +283,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             } else {
                 "Notification reading and inline replies are not included in this sideload-safe build. Use the Full build for those features."
             }
+        }
+        if (normalized in setOf("import semantic model", "semantic memory model", "import embeddings")) {
+            chooseSemanticModelFolder()
+            return "Select a local TFLite embedding folder containing model.tflite and vocab.txt (int32 inputs, float32 output, 128 tokens). Nothing will be downloaded."
         }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Plan a complete ordered workflow in one request; every step remains approval-gated.
@@ -631,9 +734,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val deviceAction = DeviceActionRouter.create(this, clean)
         if (deviceAction != null) {
-            memory.add("user", clean)
+            saveMessage("user", clean)
             val reply = deviceAction.reply
-            memory.add("assistant", reply)
+            saveMessage("assistant", reply)
             renderConversation()
             status.text = "Opening requested phone action…"
             try {
@@ -648,11 +751,37 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             return
         }
-        memory.add("user", clean)
+        saveMessage("user", clean)
+        if (isMemoryRecallRequest(clean) && semanticEmbedder != null) {
+            val query = memoryRecallQuery(clean)
+            val embedder = semanticEmbedder
+            val modelId = semanticModelId
+            renderConversation()
+            status.text = "Searching local semantic memory…"
+            activityScope.launch {
+                val matches = withContext(Dispatchers.IO) {
+                    val semantic = try {
+                        if (query.isBlank()) emptyList() else memory.semanticSearch(embedder!!.embed(query), modelId, 12)
+                    } catch (_: Throwable) { emptyList() }
+                    val lexical = memory.search(query, 12)
+                    (semantic + lexical).distinctBy { it.id }.filter { it.text != clean }.take(12)
+                }
+                val reply = if (matches.isEmpty()) {
+                    if (isTelugu()) "ఆ విషయం గురించి semantic memoryలో సరిపడ సమాచారం దొరకలేదు." else "I couldn't find a matching earlier discussion in semantic memory."
+                } else {
+                    (if (isTelugu()) "మన పాత సంభాషణలో దొరికినవి:" else "I found these earlier messages:") +
+                        "\\n" + matches.joinToString("\\n") { "• ${it.text}" }
+                }
+                saveMessage("assistant", reply)
+                renderConversation()
+                speakOffline(reply)
+            }
+            return
+        }
         val conversation = ConversationPolicy.reply(clean, previousConversationIntent)
         if (conversation != null) {
             previousConversationIntent = conversation.intent
-            memory.add("assistant", conversation.text)
+            saveMessage("assistant", conversation.text)
             renderConversation()
             speakOffline(conversation.text)
             return
@@ -673,22 +802,73 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 } catch (_: Throwable) {
                     listOf(clean)
                 }
-                val relatedMemory = recallQueries
-                    .flatMap { memory.search(it, 8) }
+                val lexicalMemory = recallQueries.flatMap { memory.search(it, 8) }
+                val semanticMemory = try {
+                    val embedder = semanticEmbedder
+                    if (embedder == null || semanticModelId.isBlank()) emptyList()
+                    else withContext(Dispatchers.IO) {
+                        memory.semanticSearch(embedder.embed(clean), semanticModelId, 12)
+                    }
+                } catch (_: Throwable) { emptyList() }
+                val relatedMemory = (semanticMemory + lexicalMemory)
                     .distinctBy { it.id }
                     .filter { it.text != clean }
                     .take(12)
                     .map { "RELATED PAST MESSAGE (${it.role}): ${it.text}" }
                 val context = (recentContext + relatedMemory).distinct().takeLast(20)
                 try {
-                    val reply = localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
-                    memory.add("assistant", reply)
+                    val tools = listOf(
+                        LocalAgentTool("search_memory", "Search saved local conversation memory by topic") { args ->
+                            val query = args.optString("query").trim().take(240)
+                            if (query.isBlank()) "Provide a topic to search."
+                            else withContext(Dispatchers.IO) {
+                                val semantic = try {
+                                    val embedder = semanticEmbedder
+                                    if (embedder == null || semanticModelId.isBlank()) emptyList()
+                                    else memory.semanticSearch(embedder.embed(query), semanticModelId, 8)
+                                } catch (_: Throwable) { emptyList() }
+                                val lexical = memory.search(query, 8)
+                                (semantic + lexical).distinctBy { it.id }.take(8)
+                                    .joinToString("\n") { it.text }
+                                    .ifBlank { "No matching local memory was found." }
+                            }
+                        },
+                        LocalAgentTool("get_local_time", "Read the current local date and time") {
+                            LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        },
+                        LocalAgentTool("search_files", "Search names in the folder the user explicitly selected; read-only") { args ->
+                            withContext(Dispatchers.IO) {
+                                describeLocalFiles(args.optString("query").trim().take(120))
+                            }
+                        },
+                        LocalAgentTool("read_selected_text_file", "Read an exact TXT, MD, CSV, JSON, XML or LOG filename in the selected SAF folder; read-only and limited to 64 KB") { args ->
+                            withContext(Dispatchers.IO) {
+                                readSelectedTextFile(args.optString("filename").trim())
+                            }
+                        },
+                        LocalAgentTool("recent_conversation", "Read recent local conversation messages") {
+                            withContext(Dispatchers.IO) {
+                                memory.recent(8).dropLast(1).joinToString("\n") { "${it.role}: ${it.text}" }
+                                    .ifBlank { "No earlier conversation is available." }
+                            }
+                        }
+                    )
+                    val agentResult = LocalAgentLoop(
+                        planner = { goal, agentContext, availableTools, previousResults ->
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults)
+                        },
+                        tools = tools,
+                        maxSteps = 8
+                    ).run(clean, context)
+                    val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
+                        localBrain.reply(clean, context, AssistantIdentity.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                    saveMessage("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()
                     speakOffline(reply)
                 } catch (t: Throwable) {
                     val fallback = if (isTelugu()) "Local AI response లో సమస్య వచ్చింది: ${t.message ?: "తెలియని లోపం"}" else "The local AI had a problem: ${t.message ?: "unknown error"}"
-                    memory.add("assistant", fallback)
+                    saveMessage("assistant", fallback)
                     status.text = "Offline AI error"
                     renderConversation()
                     speakOffline(fallback)
@@ -697,7 +877,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val reply = respond(clean)
-        memory.add("assistant", reply)
+        saveMessage("assistant", reply)
         renderConversation()
         speakOffline(reply)
     }
@@ -723,9 +903,66 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు",
             "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు",
             "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్",
-            "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు"
+            "show reminders", "list reminders", "నా reminders చూపించు", "రిమైండర్లు చూపించు", "import semantic model", "semantic memory model", "import embeddings"
         ) || Regex("^(?:cancel|delete|remove) reminder\\s+#?\\d+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:reply notification with|reply to notification)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^(?:block|unblock) notification app\\s+[A-Za-z0-9_.]+$", RegexOption.IGNORE_CASE).matches(text.trim()) || (Regex("^(?:remind me in|set reminder in)\\s+\\d+\\s+(?:minutes?|mins?|hours?|hrs?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || Regex("^\\d+\\s*(?:నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు|nimishallo|nimishalaki|gantallo|gantalaki)\\s*.+$", RegexOption.IGNORE_CASE).matches(text.trim())) || Regex("^(?:remind me )?every\\s+(?:\\d+\\s*)?(?:minutes?|mins?|hours?|hrs?|days?|weeks?)\\s+(?:to\\s+)?.+$", RegexOption.IGNORE_CASE).matches(text.trim()) || value in setOf("show notifications", "read notifications", "notifications chupinchu", "నోటిఫికేషన్లు చూపించు", "enable notification access", "notification access", "నోటిఫికేషన్ యాక్సెస్", "show notification history", "list notifications", "notification history", "clear notification history", "delete notification history", "pause notification capture", "stop notification capture", "resume notification capture", "start notification capture", "నోటిఫికేషన్ చరిత్ర చూపించు", "నోటిఫికేషన్ చరిత్ర తొలగించు", "నోటిఫికేషన్ క్యాప్చర్ ఆపు", "నోటిఫికేషన్ క్యాప్చర్ ప్రారంభించు") || Regex("^(remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim()) ||
             listOf("search memory", "what did we discuss", "what we discussed", "remember when", "last time", "previous discussion", "manam appudu", "manam em matladam", "appudu discuss", "gurthunda", "gurthu unda", "మనం ఏం మాట్లాడాం", "అప్పుడు మాట్లాడిన", "గుర్తుందా", "పాత సంభాషణ").any { value.contains(it) } || Regex("^(?:search files|find file|find files)\\s+.+$", RegexOption.IGNORE_CASE).matches(text.trim())
+    }
+
+    private fun chooseSemanticModelFolder() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, 48)
+    }
+
+    private fun importSemanticModel(folderUri: android.net.Uri) {
+        status.text = "Importing local semantic embedding model…"
+        activityScope.launch {
+            try {
+                val target = withContext(Dispatchers.IO) {
+                    val folder = DocumentFile.fromTreeUri(this@MainActivity, folderUri)
+                        ?: throw IllegalArgumentException("Selected model folder cannot be opened.")
+                    val files = folder.listFiles().filter { it.isFile }
+                    val model = files.firstOrNull { it.name.equals("model.tflite", true) }
+                        ?: throw IllegalArgumentException("Folder must contain model.tflite.")
+                    val vocab = files.firstOrNull { it.name.equals("vocab.txt", true) }
+                        ?: throw IllegalArgumentException("Folder must contain vocab.txt.")
+                    val destination = File(filesDir, "semantic-model")
+                    ModelDirectoryInstaller.install(destination, populate = { staging ->
+                        fun copy(source: DocumentFile) {
+                            val name = source.name ?: throw IllegalArgumentException("A model file has no name.")
+                            contentResolver.openInputStream(source.uri).use { input ->
+                                requireNotNull(input) { "Cannot read $name." }
+                                FileOutputStream(File(staging, name)).use { output -> input.copyTo(output, 64 * 1024) }
+                            }
+                        }
+                        copy(model)
+                        copy(vocab)
+                    }, validate = { staging ->
+                        LiteTextEmbedder(File(staging, "model.tflite"), File(staging, "vocab.txt")).use {
+                            require(it.embed("Mitra local semantic memory").isNotEmpty()) {
+                                "The selected TFLite model did not produce a valid embedding."
+                            }
+                        }
+                    })
+                    destination
+                }
+                val modelFile = File(target, "model.tflite")
+                val vocabFile = File(target, "vocab.txt")
+                val loaded = withContext(Dispatchers.IO) {
+                    LiteTextEmbedder(modelFile, vocabFile).also {
+                        it.embed("Mitra local semantic memory validation")
+                    }
+                }
+                semanticEmbedder?.close()
+                semanticEmbedder = loaded
+                semanticModelId = "${modelFile.name}:${modelFile.length()}:${vocabFile.length()}:${modelFile.lastModified()}"
+                status.text = "Local semantic memory model ready. Indexing existing conversations…"
+                backfillSemanticMemory()
+            } catch (t: Throwable) {
+                status.text = "Semantic model import failed: ${t.message ?: t.javaClass.simpleName}"
+            }
+        }
     }
 
     private fun chooseLocalBrainFolder() {
@@ -961,6 +1198,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (requestCode == 44 && resultCode == RESULT_OK) {
             data?.data?.let { importWakeWordModel(it) }
         }
+        if (requestCode == 48 && resultCode == RESULT_OK) {
+            data?.data?.let { uri ->
+                try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                importSemanticModel(uri)
+            }
+        }
         if (requestCode == 47 && resultCode == RESULT_OK) {
             data?.data?.let { uri ->
                 try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
@@ -1155,7 +1398,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 
 • Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
 • The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
-• Conversation text is used to display chat history and perform local keyword-based memory search.
+• Conversation text is used to display chat history and perform local keyword-based memory search. If you import a compatible multilingual TFLite embedding model, local vector embeddings are stored in the same private database for semantic recall.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
 • Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses the imported Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
@@ -1347,6 +1590,16 @@ No account is created, so account deletion is not applicable. This notice descri
                     ) {
                         localBrain.initialize(brainDirectory)
                     }
+                    val semanticDirectory = File(filesDir, "semantic-model")
+                    val semanticModel = File(semanticDirectory, "model.tflite")
+                    val semanticVocab = File(semanticDirectory, "vocab.txt")
+                    if (semanticModel.isFile && semanticVocab.isFile) {
+                        val restored = LiteTextEmbedder(semanticModel, semanticVocab)
+                        restored.embed("Mitra semantic memory restore check")
+                        semanticEmbedder?.close()
+                        semanticEmbedder = restored
+                        semanticModelId = "${semanticModel.name}:${semanticModel.length()}:${semanticVocab.length()}:${semanticModel.lastModified()}"
+                    }
                     val ttsDirectory = File(filesDir, "speech-models/tts-vits")
                     if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any {
                             it.isFile && it.extension.equals("onnx", true)
@@ -1356,6 +1609,10 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
+                if (semanticEmbedder != null) {
+                    messages.add("Semantic memory model restored")
+                    backfillSemanticMemory()
+                }
                 if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
             } catch (t: Throwable) {
                 messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
@@ -1378,7 +1635,8 @@ No account is created, so account deletion is not applicable. This notice descri
             "Enable notification reading and quick replies (optional)",
             "Choose a files folder (optional, read-only)",
             "Import offline AI model (optional)",
-            "Import offline speech-output voice (optional)"
+            "Import offline speech-output voice (optional)",
+            "Import multilingual semantic memory model (optional)"
         )
         AlertDialog.Builder(this)
             .setTitle("Mitra · Guided setup")
@@ -1406,6 +1664,7 @@ No account is created, so account deletion is not applicable. This notice descri
                     2 -> browseLocalFiles()
                     3 -> chooseLocalBrainFolder()
                     4 -> chooseSherpaTtsFolder()
+                    5 -> chooseSemanticModelFolder()
                 }
             }
             .setNegativeButton("Not now", null)
@@ -1566,6 +1825,8 @@ No account is created, so account deletion is not applicable. This notice descri
         if (::memory.isInitialized) memory.close()
         activityScope.cancel()
         localBrain.close()
+        semanticEmbedder?.close()
+        semanticEmbedder = null
         super.onDestroy()
     }
 }

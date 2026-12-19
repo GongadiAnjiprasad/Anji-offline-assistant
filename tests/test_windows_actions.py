@@ -28,6 +28,23 @@ def test_windows_app_launcher_rejects_arbitrary_commands_and_paths():
         actions.open_app("C:\\Users\\Anji\\anything.exe")
 
 
+def test_windows_launcher_opens_only_an_exact_start_menu_shortcut(tmp_path):
+    programs = tmp_path / "Start Menu" / "Programs"
+    programs.mkdir(parents=True)
+    shortcut = programs / "Video Editor.lnk"
+    shortcut.write_text("test shortcut", encoding="utf-8")
+    opened = []
+    actions = WindowsActions(
+        platform="nt",
+        startfile=opened.append,
+        start_menu_dirs=(programs,),
+    )
+    assert actions.open_app("video editor") == "Opened video editor from the Windows Start Menu."
+    assert opened == [str(shortcut.resolve())]
+    with pytest.raises(WindowsActionUnavailable):
+        actions.open_app("video")
+
+
 def test_windows_app_launcher_refuses_non_windows_platform():
     actions = WindowsActions(platform="posix")
     with pytest.raises(WindowsActionUnavailable, match="only on Windows"):
