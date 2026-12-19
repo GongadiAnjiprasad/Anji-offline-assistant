@@ -37,6 +37,73 @@ class NotificationReplyBridgeTest {
     }
 
     @Test
+    fun removingNewestNotificationRestoresMostRecentRemainingReplyTarget() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val firstIntent = PendingIntent.getBroadcast(
+            context, 994, Intent("com.anji.offlineassistant.TEST_REPLY_FALLBACK_FIRST"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val secondIntent = PendingIntent.getBroadcast(
+            context, 995, Intent("com.anji.offlineassistant.TEST_REPLY_FALLBACK_SECOND"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val first = NotificationReplyBridge.Target(
+            "older-key", "example.messaging", "Older message",
+            firstIntent, arrayOf(RemoteInput.Builder("reply").build()), 100L
+        )
+        val second = NotificationReplyBridge.Target(
+            "newer-key", "example.messaging", "Newer message",
+            secondIntent, arrayOf(RemoteInput.Builder("reply").build()), 200L
+        )
+        try {
+            NotificationReplyBridge.update(first)
+            NotificationReplyBridge.update(second)
+            assertTrue(NotificationReplyBridge.target === second)
+
+            NotificationReplyBridge.clear(second.notificationKey)
+
+            assertTrue(NotificationReplyBridge.target === first)
+            assertTrue(NotificationReplyBridge.isCurrent(first))
+            assertFalse(NotificationReplyBridge.isCurrent(second))
+        } finally {
+            NotificationReplyBridge.clearAll()
+            firstIntent.cancel()
+            secondIntent.cancel()
+        }
+    }
+
+    @Test
+    fun outOfOrderNotificationUpdatesDoNotReplaceNewerReplyTarget() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val newerIntent = PendingIntent.getBroadcast(
+            context, 996, Intent("com.anji.offlineassistant.TEST_REPLY_ORDER_NEWER"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val olderIntent = PendingIntent.getBroadcast(
+            context, 997, Intent("com.anji.offlineassistant.TEST_REPLY_ORDER_OLDER"),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val newer = NotificationReplyBridge.Target(
+            "newer-time-key", "example.messaging", "Newer",
+            newerIntent, arrayOf(RemoteInput.Builder("reply").build()), 300L
+        )
+        val older = NotificationReplyBridge.Target(
+            "older-time-key", "example.messaging", "Older",
+            olderIntent, arrayOf(RemoteInput.Builder("reply").build()), 250L
+        )
+        try {
+            NotificationReplyBridge.update(newer)
+            NotificationReplyBridge.update(older)
+
+            assertTrue(NotificationReplyBridge.target === newer)
+        } finally {
+            NotificationReplyBridge.clearAll()
+            newerIntent.cancel()
+            olderIntent.cancel()
+        }
+    }
+
+    @Test
     fun listenerDisconnectInvalidationClearsEveryCachedReplyTarget() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val pendingIntent = PendingIntent.getBroadcast(
