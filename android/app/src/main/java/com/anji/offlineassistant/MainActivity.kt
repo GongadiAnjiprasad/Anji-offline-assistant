@@ -1554,16 +1554,18 @@ No account is created, so account deletion is not applicable. This notice descri
         recognizer?.destroy()
         recognizer = SpeechRecognizer.createOnDeviceSpeechRecognizer(this).also { speech ->
             speech.setRecognitionListener(object : RecognitionListener {
-                override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening locally…" }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onReadyForSpeech(params: Bundle?) { status.text = "Listening locally…"; setOrbMode(OrbMode.LISTENING) }
+                override fun onBeginningOfSpeech() { setOrbMode(OrbMode.LISTENING) }
+                override fun onRmsChanged(rmsdB: Float) {
+                    voiceOrb?.setInputLevel((rmsdB + 2f).coerceIn(0f, 14f) / 65f)
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() { status.text = "Processing on device…" }
-                override fun onError(error: Int) { status.text = "Offline speech error $error. Check installed $selectedLanguage model." }
+                override fun onEndOfSpeech() { status.text = "Processing on device…"; setOrbMode(OrbMode.PROCESSING) }
+                override fun onError(error: Int) { status.text = "Offline speech error $error. Check installed $selectedLanguage model."; setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE) }
                 override fun onResults(results: Bundle?) {
                     val phrase = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()
-                    if (phrase.isNullOrBlank()) status.text = "No speech recognized."
-                    else { status.text = "Recognized locally."; handle(phrase) }
+                    if (phrase.isNullOrBlank()) { status.text = "No speech recognized."; setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE) }
+                    else { status.text = "Recognized locally."; setOrbMode(OrbMode.PROCESSING); handle(phrase) }
                 }
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
