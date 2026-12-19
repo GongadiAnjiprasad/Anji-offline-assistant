@@ -16,8 +16,11 @@ class BundledAsrModelInstallerTest {
 
         assertTrue(File(installed, "encoder.onnx").length() > 0L)
         assertTrue(File(installed, "decoder.onnx").length() > 0L)
-        assertTrue(File(installed, "tokens.txt").length() > 0L)
-        assertTrue(WhisperLanguageSupport.supportsTeluguEnglish(File(installed, "tokens.txt").readText()))
+        val tokens = File(installed, "tokens.txt")
+        assertTrue(tokens.length() > 0L)
+        assertTrue(
+            WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(tokens.readText())
+        )
 
         SherpaOfflineAsr(context, installed).use { recognizer ->
             assertTrue(recognizer.initialize("en-IN", autoDetect = true))
