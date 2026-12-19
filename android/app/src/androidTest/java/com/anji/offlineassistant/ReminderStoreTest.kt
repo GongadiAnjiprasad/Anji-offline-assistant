@@ -150,6 +150,11 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun exactAlarmPermissionGrantIsAReminderRestoreAction() {
+        assertTrue(ReminderBootReceiver.isRestoreAction(android.app.AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED))
+    }
+
+    @Test
     fun recurringReminderSkipsMissedOccurrencesAfterDowntime() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_repeat_missed_${System.nanoTime()}.db"
