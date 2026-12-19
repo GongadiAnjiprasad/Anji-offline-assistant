@@ -1549,8 +1549,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val detector = SherpaWakeWordDetector(File(filesDir, "wake-word/english-kws"))
         if (!detector.isModelInstalled) {
+            detector.close()
             pendingHandsFreeStart = true
-            chooseWakeWordFolder()
+            status.text = "Installing the built-in Mitra wake-word model from this APK…"
+            Thread({
+                try {
+                    BundledWakeWordModelInstaller.ensureInstalled(this@MainActivity)
+                    runOnUiThread {
+                        status.text = "Built-in Mitra wake-word model installed and validated offline."
+                        continuePendingHandsFreeStart()
+                    }
+                } catch (failure: Throwable) {
+                    runOnUiThread {
+                        pendingHandsFreeStart = false
+                        status.text = "Built-in wake-word setup failed: ${failure.message ?: failure.javaClass.simpleName}"
+                    }
+                }
+            }, "MitraBundledWakeWordInstall").start()
             return
         }
         detector.close()
