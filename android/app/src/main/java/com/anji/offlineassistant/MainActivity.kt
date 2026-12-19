@@ -1860,9 +1860,7 @@ No account is created, so account deletion is not applicable. This notice descri
 
         root.gravity = Gravity.CENTER_HORIZONTAL
         root.setPadding(dp(20), dp(24), dp(20), dp(24))
-        voiceOrb?.let { orb ->
-            (orb.layoutParams as? LinearLayout.LayoutParams)?.height = dp(320)
-        }
+        voiceOrb?.layoutParams = LinearLayout.LayoutParams(-1, dp(320))
         root.addView(makeText("SAY “HEY MITRA”", 12f, Color.rgb(255, 196, 105), true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.18f
