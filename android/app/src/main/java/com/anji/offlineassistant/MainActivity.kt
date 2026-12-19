@@ -57,7 +57,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
-    @Volatile private var semanticEmbedder: OnnxTextEmbedder? = null
+    @Volatile private var semanticEmbedder: LiteTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
     private val localBrain = LiteRtLocalBrain()
     private var wakeWordDetector: SherpaWakeWordDetector? = null
@@ -286,7 +286,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (normalized in setOf("import semantic model", "semantic memory model", "import embeddings")) {
             chooseSemanticModelFolder()
-            return "Select a local multilingual BERT-style embedding folder containing model.onnx and vocab.txt. Nothing will be downloaded."
+            return "Select a local TFLite embedding folder containing model.tflite and vocab.txt (int32 inputs, float32 output, 128 tokens). Nothing will be downloaded."
         }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Plan a complete ordered workflow in one request; every step remains approval-gated.
@@ -923,8 +923,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val folder = DocumentFile.fromTreeUri(this@MainActivity, folderUri)
                         ?: throw IllegalArgumentException("Selected model folder cannot be opened.")
                     val files = folder.listFiles().filter { it.isFile }
-                    val model = files.firstOrNull { it.name.equals("model.onnx", true) }
-                        ?: throw IllegalArgumentException("Folder must contain model.onnx.")
+                    val model = files.firstOrNull { it.name.equals("model.tflite", true) }
+                        ?: throw IllegalArgumentException("Folder must contain model.tflite.")
                     val vocab = files.firstOrNull { it.name.equals("vocab.txt", true) }
                         ?: throw IllegalArgumentException("Folder must contain vocab.txt.")
                     val destination = File(filesDir, "semantic-model")
@@ -939,18 +939,18 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         copy(model)
                         copy(vocab)
                     }, validate = { staging ->
-                        OnnxTextEmbedder(File(staging, "model.onnx"), File(staging, "vocab.txt")).use {
+                        LiteTextEmbedder(File(staging, "model.tflite"), File(staging, "vocab.txt")).use {
                             require(it.embed("Mitra local semantic memory").isNotEmpty()) {
-                                "The selected ONNX model did not produce a valid embedding."
+                                "The selected TFLite model did not produce a valid embedding."
                             }
                         }
                     })
                     destination
                 }
-                val modelFile = File(target, "model.onnx")
+                val modelFile = File(target, "model.tflite")
                 val vocabFile = File(target, "vocab.txt")
                 val loaded = withContext(Dispatchers.IO) {
-                    OnnxTextEmbedder(modelFile, vocabFile).also {
+                    LiteTextEmbedder(modelFile, vocabFile).also {
                         it.embed("Mitra local semantic memory validation")
                     }
                 }
@@ -1398,7 +1398,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 
 • Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
 • The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
-• Conversation text is used to display chat history and perform local keyword-based memory search. If you import a multilingual ONNX embedding model, local vector embeddings are stored in the same private database for semantic recall.
+• Conversation text is used to display chat history and perform local keyword-based memory search. If you import a compatible multilingual TFLite embedding model, local vector embeddings are stored in the same private database for semantic recall.
 • An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
 • Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses the imported Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
@@ -1591,10 +1591,10 @@ No account is created, so account deletion is not applicable. This notice descri
                         localBrain.initialize(brainDirectory)
                     }
                     val semanticDirectory = File(filesDir, "semantic-model")
-                    val semanticModel = File(semanticDirectory, "model.onnx")
+                    val semanticModel = File(semanticDirectory, "model.tflite")
                     val semanticVocab = File(semanticDirectory, "vocab.txt")
                     if (semanticModel.isFile && semanticVocab.isFile) {
-                        val restored = OnnxTextEmbedder(semanticModel, semanticVocab)
+                        val restored = LiteTextEmbedder(semanticModel, semanticVocab)
                         restored.embed("Mitra semantic memory restore check")
                         semanticEmbedder?.close()
                         semanticEmbedder = restored
