@@ -168,7 +168,8 @@ class LiteRtLocalBrain : LocalBrain {
         goal: String,
         context: List<String>,
         tools: List<Pair<String, String>>,
-        results: List<String>
+        results: List<String>,
+        personaInstructions: String
     ): String? = withContext(Dispatchers.IO) {
         lock.withLock {
             val activeEngine = engine
@@ -178,7 +179,8 @@ class LiteRtLocalBrain : LocalBrain {
                 val activePlanner = activeEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
-                            "You are Mitra's offline tool planner. Return exactly one JSON object and no markdown. " +
+                            "You are the active assistant. " + personaInstructions.take(3000) + " " +
+                                "Act as a tool planner, not as a user-facing chatbot. Return exactly one JSON object and no markdown. " +
                                 """Choose either {"tool":"tool_name","arguments":{...}} for one available tool, """ +
                                 """or {"final":"user-facing answer"} when no more tools are needed. """ +
                                 "Never invent tool names or arguments. Use read-only tools only; if a tool is described as requiring approval, " +
