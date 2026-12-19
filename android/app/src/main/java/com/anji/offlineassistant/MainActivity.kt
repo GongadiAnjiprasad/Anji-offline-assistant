@@ -63,7 +63,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private lateinit var memory: ConversationMemory
-    @Volatile private var semanticEmbedder: LiteTextEmbedder? = null
+    @Volatile private var semanticEmbedder: SemanticTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
     private val localBrain = LiteRtLocalBrain()
     private var wakeWordDetector: SherpaWakeWordDetector? = null
@@ -394,7 +394,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (normalized in setOf("import semantic model", "semantic memory model", "import embeddings")) {
             chooseSemanticModelFolder()
-            return "Select a local TFLite embedding folder containing model.tflite and vocab.txt (int32 inputs, float32 output, 128 tokens). Nothing will be downloaded."
+            return "Select model.tflite + vocab.txt, or model.tflite + sentencepiece.bpe.model. For Telugu/English semantic recall use multilingual-e5-small (512 tokens, 384 dimensions). Mitra will not download files."
         }
         if (normalized.isEmpty()) return if (isTelugu()) "ఏదైనా టైప్ చేయండి లేదా మాట్లాడండి." else "Type or say something to begin."
         // Plan a complete ordered workflow in one request; every step remains approval-gated.
@@ -869,7 +869,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             activityScope.launch {
                 val matches = withContext(Dispatchers.IO) {
                     val semantic = try {
-                        if (query.isBlank()) emptyList() else memory.semanticSearch(embedder!!.embed(query), modelId, 12)
+                        if (query.isBlank()) emptyList() else memory.semanticSearch(embedder!!.embedQuery(query), modelId, 12)
                     } catch (_: Throwable) { emptyList() }
                     val lexical = memory.search(query, 12)
                     (semantic + lexical).distinctBy { it.id }.filter { it.text != clean }.take(12)
@@ -915,7 +915,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val embedder = semanticEmbedder
                     if (embedder == null || semanticModelId.isBlank()) emptyList()
                     else withContext(Dispatchers.IO) {
-                        memory.semanticSearch(embedder.embed(clean), semanticModelId, 12)
+                        memory.semanticSearch(embedder.embedQuery(clean), semanticModelId, 12)
                     }
                 } catch (_: Throwable) { emptyList() }
                 val relatedMemory = (semanticMemory + lexicalMemory)
@@ -933,7 +933,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                 val semantic = try {
                                     val embedder = semanticEmbedder
                                     if (embedder == null || semanticModelId.isBlank()) emptyList()
-                                    else memory.semanticSearch(embedder.embed(query), semanticModelId, 8)
+                                    else memory.semanticSearch(embedder.embedQuery(query), semanticModelId, 8)
                                 } catch (_: Throwable) { emptyList() }
                                 val lexical = memory.search(query, 8)
                                 (semantic + lexical).distinctBy { it.id }.take(8)
@@ -1023,6 +1023,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         startActivityForResult(intent, 48)
     }
 
+    private fun createSemanticEmbedder(directory: File): SemanticTextEmbedder {
+        val model = File(directory, "model.tflite")
+        val sentencePiece = File(directory, "sentencepiece.bpe.model")
+        return if (sentencePiece.isFile) SentencePieceLiteTextEmbedder(model, sentencePiece)
+        else LiteTextEmbedder(model, File(directory, "vocab.txt"))
+    }
+
     private fun importSemanticModel(folderUri: android.net.Uri) {
         status.text = "Importing local semantic embedding model…"
         activityScope.launch {
@@ -1033,8 +1040,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     val files = folder.listFiles().filter { it.isFile }
                     val model = files.firstOrNull { it.name.equals("model.tflite", true) }
                         ?: throw IllegalArgumentException("Folder must contain model.tflite.")
+                    val sentencePiece = files.firstOrNull { it.name.equals("sentencepiece.bpe.model", true) }
                     val vocab = files.firstOrNull { it.name.equals("vocab.txt", true) }
-                        ?: throw IllegalArgumentException("Folder must contain vocab.txt.")
+                    require(sentencePiece != null || vocab != null) {
+                        "Folder must contain sentencepiece.bpe.model (multilingual E5) or vocab.txt (WordPiece)."
+                    }
                     val destination = File(filesDir, "semantic-model")
                     ModelDirectoryInstaller.install(destination, populate = { staging ->
                         fun copy(source: DocumentFile) {
@@ -1045,30 +1055,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                             }
                         }
                         copy(model)
-                        copy(vocab)
+                        copy(sentencePiece ?: vocab!!)
                     }, validate = { staging ->
-                        LiteTextEmbedder(File(staging, "model.tflite"), File(staging, "vocab.txt")).use {
-                            require(it.embed("Mitra local semantic memory").isNotEmpty()) {
-                                "The selected TFLite model did not produce a valid embedding."
+                        createSemanticEmbedder(staging).use {
+                            val vector = it.embed("Mitra local semantic memory validation")
+                            require(vector.isNotEmpty() && vector.size <= 16384 &&
+                                vector.all { value -> value.isFinite() }) {
+                                "The selected embedding model did not return a valid finite vector."
                             }
                         }
                     })
                     destination
                 }
-                val modelFile = File(target, "model.tflite")
-                val vocabFile = File(target, "vocab.txt")
                 val loaded = withContext(Dispatchers.IO) {
-                    LiteTextEmbedder(modelFile, vocabFile).also {
-                        it.embed("Mitra local semantic memory validation")
-                    }
+                    createSemanticEmbedder(target).also { it.embed("Mitra local semantic memory validation") }
                 }
                 semanticEmbedder?.close()
                 semanticEmbedder = loaded
-                semanticModelId = "${modelFile.name}:${modelFile.length()}:${vocabFile.length()}:${modelFile.lastModified()}"
+                val tokenizerFile = File(target, "sentencepiece.bpe.model").takeIf { it.isFile }
+                    ?: File(target, "vocab.txt")
+                semanticModelId = "semantic-v2:" + File(target, "model.tflite").length() + ":" +
+                    tokenizerFile.length() + ":" + File(target, "model.tflite").lastModified()
                 status.text = "Local semantic memory model ready. Indexing existing conversations…"
                 backfillSemanticMemory()
             } catch (t: Throwable) {
-                status.text = "Semantic model import failed: ${t.message ?: t.javaClass.simpleName}"
+                status.text = "Semantic model import failed: " + (t.message ?: t.javaClass.simpleName)
             }
         }
     }
@@ -1714,13 +1725,17 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                     val semanticDirectory = File(filesDir, "semantic-model")
                     val semanticModel = File(semanticDirectory, "model.tflite")
-                    val semanticVocab = File(semanticDirectory, "vocab.txt")
-                    if (semanticModel.isFile && semanticVocab.isFile) {
-                        val restored = LiteTextEmbedder(semanticModel, semanticVocab)
+                    val semanticTokenizerPresent = File(semanticDirectory, "sentencepiece.bpe.model").isFile ||
+                        File(semanticDirectory, "vocab.txt").isFile
+                    if (semanticModel.isFile && semanticTokenizerPresent) {
+                        val restored = createSemanticEmbedder(semanticDirectory)
                         restored.embed("Mitra semantic memory restore check")
                         semanticEmbedder?.close()
                         semanticEmbedder = restored
-                        semanticModelId = "${semanticModel.name}:${semanticModel.length()}:${semanticVocab.length()}:${semanticModel.lastModified()}"
+                        val tokenizerFile = File(semanticDirectory, "sentencepiece.bpe.model").takeIf { it.isFile }
+                            ?: File(semanticDirectory, "vocab.txt")
+                        semanticModelId = "semantic-v2:" + semanticModel.length() + ":" +
+                            tokenizerFile.length() + ":" + semanticModel.lastModified()
                     }
                     val ttsDirectory = File(filesDir, "speech-models/tts-vits")
                     if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any {

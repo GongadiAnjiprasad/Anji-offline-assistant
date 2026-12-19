@@ -43,6 +43,12 @@ internal fun encodeEmbeddingInput(
     }
 }
 
+/** Shared on-device semantic embedding contract. Stored messages use embed(); retrieval uses embedQuery(). */
+internal interface SemanticTextEmbedder : AutoCloseable {
+    fun embed(text: String): FloatArray
+    fun embedQuery(text: String): FloatArray = embed(text)
+}
+
 /**
  * Local WordPiece embedding adapter for an explicitly exported TFLite model.
  * Contract: int32 or int64 inputs named input_ids, attention_mask and optionally token_type_ids,
@@ -53,7 +59,7 @@ internal class LiteTextEmbedder(
     modelFile: File,
     vocabularyFile: File,
     private val maxTokens: Int = 128
-) : AutoCloseable {
+) : SemanticTextEmbedder {
     private val interpreter: Interpreter
     private val vocabulary: Map<String, Long>
     private val unknownId: Long
@@ -103,7 +109,7 @@ internal class LiteTextEmbedder(
             .removePrefix("serving_default_")
 
     @Synchronized
-    fun embed(text: String): FloatArray {
+    override fun embed(text: String): FloatArray {
         require(text.isNotBlank()) { "Cannot embed an empty message." }
         val ids = longArrayOf(clsId) + tokenize(text.trim()).take(maxTokens - 2).toLongArray() + longArrayOf(sepId)
         val padId = vocabulary["[PAD]"] ?: 0L
