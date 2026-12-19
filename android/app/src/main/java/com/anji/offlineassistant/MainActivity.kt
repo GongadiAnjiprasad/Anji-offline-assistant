@@ -1958,6 +1958,9 @@ No account is created, so account deletion is not applicable. This notice descri
     }
 
     private fun openExactAlarmSettingsIfNeeded() {
+        // Clear the one-shot service request before launching Settings so a denied grant
+        // cannot cause the same screen to reopen on every Activity resume.
+        ReminderAccess.consumePendingExactAlarmSettings(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !ReminderAccess.hasExactAlarmAccess(this)) {
             try {
                 startActivity(ReminderAccess.exactAlarmSettingsIntent(this))
