@@ -89,8 +89,8 @@ class WakeWordForegroundService : Service() {
         if (active) {
             WakeWordSessionState.setActive(this, true)
             updateNotification(
-                if (callActive) "Cellular call active · Hey Mitra listening paused"
-                else "Hands-free active · waiting for wake word · local voice processing"
+                if (callActive) "Cellular call active · Mitra listening paused"
+                else "Hands-free active · waiting for Mitra · local voice processing"
             )
             return
         }
@@ -113,9 +113,15 @@ class WakeWordForegroundService : Service() {
         val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
         language = prefs.getString("language", "en-IN") ?: "en-IN"
         assistantMode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+        try {
+            BundledAsrModelInstaller.ensureInstalled(this)
+        } catch (failure: Throwable) {
+            failStartup("Built-in Telugu + English voice model setup failed: ${failure.message ?: failure.javaClass.simpleName}")
+            return
+        }
         asr = SherpaOfflineAsr(this)
         if (asr?.isModelInstalled != true) {
-            failStartup("Offline speech model missing. Open Mitra and import the Telugu/English ASR model.")
+            failStartup("The built-in Telugu + English voice model is incomplete. Reinstall Mitra.")
             return
         }
         tts = SherpaOfflineTts()
@@ -498,7 +504,7 @@ class WakeWordForegroundService : Service() {
         } else if (active && !stopped.get()) {
             speechGate.resume()
             try { tts?.resume() } catch (_: Exception) { }
-            updateNotification("Call ended · resuming Hey Mitra wake listening")
+            updateNotification("Call ended · resuming Mitra wake listening")
             try {
                 restartWakeDetector()
             } catch (t: Throwable) {
