@@ -82,10 +82,10 @@ class AssistantArchitectureManifestTest {
 
     @Test
     fun wakeWordKeywordMustUseTokensFromTheSelectedModel() {
-        val tokens = "h 1\ne 2\ny 3\nm 4\ni 5\nt 6\nr 7\na 8\n"
-        assertTrue(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", tokens))
-        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @HEY_MITRA", "h 1\ne 2\n"))
-        assertFalse(WakeWordKeywordSupport.containsValidHeyMitraKeyword("h e y m i t r a @OTHER", tokens))
+        val tokens = "m 1\ni 2\nt 3\nr 4\na 5\n"
+        assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", tokens))
+        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", "m 1\ni 2\n"))
+        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @OTHER", tokens))
     }
 
     @Test
