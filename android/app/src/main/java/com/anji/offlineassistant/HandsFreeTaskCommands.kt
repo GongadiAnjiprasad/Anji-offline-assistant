@@ -138,13 +138,18 @@ internal object HandsFreeTaskCommands {
         }
 
         val wallClock = WallClockRecurringReminder.parse(text)
+        if (wallClock != null && !ReminderAccess.canPostNotifications(context)) {
+            ReminderAccess.markNotificationSettingsPending(context)
+            return if (telugu) "Notifications permission off ఉంది. Reminder save చేయలేదు. Mitra open చేసినప్పుడు notifications enable చేయండి; తర్వాత command మళ్లీ చెప్పండి."
+            else "Notifications are disabled. I did not save the reminder. Open Mitra to enable notifications, then repeat the command."
+        }
         if (wallClock != null) {
             return try {
                 ReminderStore(context).use { store ->
                     val due = WallClockRecurringReminder.nextOccurrence(wallClock.minuteOfDay, System.currentTimeMillis())
                     val id = store.add(wallClock.task, due, wallClockMinute = wallClock.minuteOfDay)
                     val reminder = store.active().first { it.id == id }
-                    val exact = ReminderScheduler.schedule(context, reminder) == ReminderScheduler.Precision.EXACT
+                    val exact = ReminderAccess.schedule(context, reminder)
                     val message = "I'll remind you every day at ${wallClock.label}: ${wallClock.task}"
                     if (exact) message else "$message (approximate timing; Android exact-alarm access is unavailable)."
                 }
@@ -152,12 +157,17 @@ internal object HandsFreeTaskCommands {
         }
 
         val recurring = RecurringReminderCommand.parse(text)
+        if (recurring != null && !ReminderAccess.canPostNotifications(context)) {
+            ReminderAccess.markNotificationSettingsPending(context)
+            return if (telugu) "Notifications permission off ఉంది. Reminder save చేయలేదు. Mitra open చేసినప్పుడు notifications enable చేయండి; తర్వాత command మళ్లీ చెప్పండి."
+            else "Notifications are disabled. I did not save the reminder. Open Mitra to enable notifications, then repeat the command."
+        }
         if (recurring != null) {
             return try {
                 ReminderStore(context).use { store ->
                     val id = store.add(recurring.task, System.currentTimeMillis() + recurring.intervalMs, recurring.intervalMs)
                     val reminder = store.active().first { it.id == id }
-                    val exact = ReminderScheduler.schedule(context, reminder) == ReminderScheduler.Precision.EXACT
+                    val exact = ReminderAccess.schedule(context, reminder)
                     val base = "I'll remind you every ${recurring.label}: ${recurring.task}"
                     if (exact) base else "$base (approximate timing; Android exact-alarm access is unavailable)."
                 }
@@ -170,6 +180,11 @@ internal object HandsFreeTaskCommands {
         ).find(text)
             ?: Regex("^(\\d+)\\s*(నిమిషాల్లో|నిమిషాలకు|గంటల్లో|గంటలకు)\\s*(?:నాకు\\s*)?(.+)$").find(text)
             ?: Regex("^(\\d+)\\s*(nimishallo|nimishalaki|gantallo|gantalaki)\\s+(.+)$", RegexOption.IGNORE_CASE).find(text)
+        if (reminderMatch != null && !ReminderAccess.canPostNotifications(context)) {
+            ReminderAccess.markNotificationSettingsPending(context)
+            return if (telugu) "Notifications permission off ఉంది. Reminder save చేయలేదు. Mitra open చేసినప్పుడు notifications enable చేయండి; తర్వాత command మళ్లీ చెప్పండి."
+            else "Notifications are disabled. I did not save the reminder. Open Mitra to enable notifications, then repeat the command."
+        }
         if (reminderMatch != null) {
             val amount = reminderMatch.groupValues[1].toLongOrNull() ?: 0L
             val unit = reminderMatch.groupValues[2].lowercase(Locale.ROOT)
@@ -183,7 +198,7 @@ internal object HandsFreeTaskCommands {
                 ReminderStore(context).use { store ->
                     val id = store.add(task, triggerAt)
                     val reminder = store.active().first { it.id == id }
-                    val exact = ReminderScheduler.schedule(context, reminder) == ReminderScheduler.Precision.EXACT
+                    val exact = ReminderAccess.schedule(context, reminder)
                     val base = if (telugu || unit.startsWith("నిమిష") || unit.startsWith("గంట") || unit.startsWith("nimisha") || unit.startsWith("ganta"))
                         "$amount $unit తర్వాత గుర్తు చేస్తాను: $task"
                     else "I'll remind you in $amount $unit: $task"
