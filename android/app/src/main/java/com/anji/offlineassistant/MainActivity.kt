@@ -983,7 +983,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     )
                     val agentResult = LocalAgentLoop(
                         planner = { goal, agentContext, availableTools, previousResults ->
-                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults)
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                         },
                         tools = tools,
                         maxSteps = 8
