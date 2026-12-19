@@ -179,17 +179,5 @@ internal class LiteTextEmbedder(
         return FloatArray(vector.size) { vector[it] / norm }
     }
 
-    private fun normalize(vector: FloatArray): FloatArray {
-        require(vector.isNotEmpty() && vector.size <= 16384)
-        var squared = 0.0
-        vector.forEach {
-            require(it.isFinite()) { "The embedding model returned a non-finite value." }
-            squared += it.toDouble() * it
-        }
-        val norm = sqrt(squared).toFloat()
-        require(norm > 1e-8f) { "The embedding model returned a zero vector." }
-        return FloatArray(vector.size) { vector[it] / norm }
-    }
-
     override fun close() = interpreter.close()
 }
