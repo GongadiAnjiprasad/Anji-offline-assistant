@@ -2,6 +2,7 @@ package com.anji.offlineassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,4 +31,16 @@ class LiteTextEmbedderRuntimeTest {
         assertArrayEquals(intArrayOf(0, 0, 0, 0, 0), tokenTypes[0] as IntArray)
     }
 
+
+    @Test
+    fun wordPieceBoundaryNeverSplitsSupplementaryUnicodeCharacters() {
+        val text = "a😀b"
+        val afterEmoji = previousWordPieceBoundary(text, 3)
+        assertEquals(1, afterEmoji)
+        assertEquals("a", text.substring(0, afterEmoji))
+
+        val afterB = previousWordPieceBoundary(text, text.length)
+        assertEquals(3, afterB)
+        assertEquals("b", text.substring(afterB))
+    }
 }

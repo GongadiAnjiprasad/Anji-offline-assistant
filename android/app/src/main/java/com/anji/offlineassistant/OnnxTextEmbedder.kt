@@ -7,6 +7,11 @@ import java.nio.ByteOrder
 import java.util.Locale
 import kotlin.math.sqrt
 
+internal fun previousWordPieceBoundary(text: String, endIndex: Int): Int {
+    require(endIndex in 1..text.length)
+    return text.offsetByCodePoints(endIndex, -1)
+}
+
 /**
  * Builds fixed-shape tokenizer input for TFLite models exported with int32 or
  * int64 token tensors. Both are used by published LiteRT transformer exports.
@@ -40,7 +45,7 @@ internal fun encodeEmbeddingInput(
 
 /**
  * Local WordPiece embedding adapter for an explicitly exported TFLite model.
- * Contract: int32 inputs named input_ids, attention_mask and optionally token_type_ids,
+ * Contract: int32 or int64 inputs named input_ids, attention_mask and optionally token_type_ids,
  * fixed shape [1, maxTokens]; float32 output [1, dimensions] or [1, maxTokens, dimensions].
  * Vocabulary must match the model. ONNX files cannot be loaded by this adapter.
  */
@@ -152,6 +157,8 @@ internal class LiteTextEmbedder(
                 output += vocabulary.getValue(word)
                 continue
             }
+            // WordPiece boundaries must align to Unicode code points. Decrementing
+            // UTF-16 char offsets can split a supplementary character in half.
             var start = 0
             val subTokens = mutableListOf<Long>()
             var failed = false
@@ -165,7 +172,8 @@ internal class LiteTextEmbedder(
                         found = candidate
                         break
                     }
-                    end--
+                    if (end == 0) break
+                    end = previousWordPieceBoundary(word, end)
                 }
                 if (found == null) {
                     failed = true
