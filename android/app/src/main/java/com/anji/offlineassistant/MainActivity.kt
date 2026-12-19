@@ -1804,36 +1804,28 @@ No account is created, so account deletion is not applicable. This notice descri
             setBackgroundColor(Color.rgb(15, 17, 25))
             setPadding(dp(18), dp(24), dp(18), dp(14))
         }
-        val header = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4), dp(4), dp(4), dp(14)) }
-        header.addView(makeText("MITRA", 13f, Color.rgb(255, 196, 105), true))
-        header.addView(makeText("Offline Assistant", 27f, Color.WHITE, true))
-        header.addView(makeText("Your private conversations, remembered locally.", 13f, Color.rgb(167, 174, 190)))
-        root.addView(header)
+        status = makeText("", 12f, Color.rgb(180, 190, 207)).apply {
+            id = R.id.assistant_status
+            gravity = Gravity.CENTER
+        }
+        memoryCount = makeText("", 12f, Color.rgb(255, 196, 105), true).apply {
+            visibility = View.GONE
+        }
 
         voiceOrb = VoiceOrbView().apply {
             contentDescription = "Mitra golden voice orb. Animates while listening and speaking."
-            setMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE)
+            setMode(OrbMode.IDLE)
         }
-        root.addView(voiceOrb, LinearLayout.LayoutParams(-1, dp(220)).apply {
-            bottomMargin = dp(8)
+        root.addView(voiceOrb, LinearLayout.LayoutParams(-1, dp(340)))
+        root.addView(status, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(12)
         })
-
-        val statusCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; background = panel()
-            setPadding(dp(14), dp(11), dp(14), dp(11))
-        }
-        status = makeText("Starting local services…", 12f, Color.rgb(180, 190, 207)).apply { id = R.id.assistant_status }
-        memoryCount = makeText("0 saved messages · on this device", 12f, Color.rgb(255, 196, 105), true)
-        statusCard.addView(status); statusCard.addView(memoryCount)
-        root.addView(statusCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
-
         // Voice-first surface: no chat composer, language selector or manual model controls.
         // Keep the backing views initialized for existing local command/memory code, but never attach them.
         output = makeText("", 15f, Color.rgb(231, 235, 244)).apply { id = R.id.command_output }
         input = EditText(this).apply { id = R.id.command_input }
         conversationList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         conversationScroll = ScrollView(this).apply { isFillViewport = false; addView(conversationList) }
-        memoryCount = makeText("", 12f, Color.rgb(255, 196, 105), true)
         wakeButton = makeButton("Hands-free")
         modeButton = makeButton("Mode")
         status.text = if (isTelugu()) "Hands-free ప్రారంభమవుతోంది…" else "Starting hands-free voice…"
@@ -1844,8 +1836,7 @@ No account is created, so account deletion is not applicable. This notice descri
 
         root.gravity = Gravity.CENTER_HORIZONTAL
         root.setPadding(dp(20), dp(24), dp(20), dp(24))
-        voiceOrb?.layoutParams = LinearLayout.LayoutParams(-1, dp(320))
-        root.addView(makeText("SAY “HEY MITRA”", 12f, Color.rgb(255, 196, 105), true).apply {
+        root.addView(makeText("HEY MITRA", 11f, Color.rgb(255, 196, 105), true).apply {
             gravity = Gravity.CENTER
             letterSpacing = 0.18f
             setPadding(0, dp(8), 0, dp(18))
