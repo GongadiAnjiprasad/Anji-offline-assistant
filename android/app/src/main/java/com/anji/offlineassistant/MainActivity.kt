@@ -1438,25 +1438,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showHandsFreeDisclosure(button: Button) {
-        val preferences = getSharedPreferences("wake_word", MODE_PRIVATE)
-        if (wakeWordActive || preferences.getBoolean("active", false) ||
-            preferences.getBoolean("permissions_explained", false)) {
-            toggleWakeWord(button)
-            return
-        }
-        AlertDialog.Builder(this)
-            .setTitle("Set up Hey Mitra")
-            .setMessage(
-                "Hands-free mode needs microphone access to hear the wake phrase, notifications to show its ongoing listening status, and phone-state access to pause the microphone during cellular calls. " +
-                    "These permissions are requested by Android one at a time. Wake-word, speech and AI model files must also be imported separately. " +
-                    "Notification reading is a separate optional feature and can be enabled later in Android Settings."
-            )
-            .setNegativeButton("Not now", null)
-            .setPositiveButton("Continue") { _, _ ->
-                preferences.edit().putBoolean("permissions_explained", true).apply()
-                toggleWakeWord(button)
-            }
-            .show()
+        // Android's own runtime permission sheets are the consent surface.
+        // Do not add a second in-app Continue dialog.
+        toggleWakeWord(button)
     }
 
     private fun continuePendingHandsFreeStart() {
@@ -1874,18 +1858,16 @@ No account is created, so account deletion is not applicable. This notice descri
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
-        // Ask once for consent, then let Android present each required runtime permission.
-        // On later launches, automatically restore the hands-free session when it is not active.
+        // Start the hands-free setup automatically on every normal app launch.
+        // ACTION_START is idempotent in the foreground service: an already-running
+        // listener remains active, while a stale persisted UI flag is reconciled.
         if (intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
-            val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
-            if (!wakePrefs.getBoolean("active", false)) {
-                window.decorView.post {
-                    if (!isFinishing) wakeButton?.let { showHandsFreeDisclosure(it) }
+            window.decorView.post {
+                if (!isFinishing) {
+                    val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
+                    wakePrefs.edit().putBoolean("active", false).apply()
+                    wakeButton?.let { toggleWakeWord(it) }
                 }
-            } else {
-                wakeWordActive = true
-                voiceOrb?.setMode(OrbMode.LISTENING)
-                status.text = if (isTelugu()) "Hey Mitra వినడానికి సిద్ధంగా ఉంది." else "Hey Mitra is ready. I'm listening."
             }
         }
         when (intent?.action) {
