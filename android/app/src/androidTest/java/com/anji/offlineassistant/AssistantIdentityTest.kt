@@ -59,6 +59,12 @@ class AssistantIdentityTest {
         assertEquals("Alex", recreatedStore.assistantName())
         assertEquals("Mitra", recreatedStore.resetName())
         assertEquals("Mitra", AssistantProfileStore(preferences).assistantName())
+
+        val teluguChange = firstStore.adoptNameFrom("Inka nunchi nee peru Bujji")
+        assertEquals("Bujji", teluguChange?.newName)
+        firstStore.resetName()
+        assertEquals(null, firstStore.adoptNameFrom("Inka nunchi coffee tagudam"))
+        assertEquals("Mitra", firstStore.assistantName())
     }
 
 }
