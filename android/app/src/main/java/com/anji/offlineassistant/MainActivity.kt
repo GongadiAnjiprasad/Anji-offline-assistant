@@ -1721,10 +1721,16 @@ No account is created, so account deletion is not applicable. This notice descri
                 }
             }
             52 -> {
-                status.text = if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-                    "Notifications enabled. Repeat your reminder command; it has not been saved yet."
+                if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+                    if (ReminderAccess.canPostNotifications(this)) {
+                        restoreBlockedRemindersIfPossible()
+                        openPendingReminderSettings()
+                        status.text = "Notifications enabled. Any reminders blocked while notifications were off have been restored."
+                    } else {
+                        ensureReminderNotificationsAvailable()
+                    }
                 } else {
-                    "Notification permission denied. No reminder was saved. Enable Mitra notifications in Android Settings, then repeat the reminder command."
+                    status.text = "Notification permission denied. No reminder was saved. Enable Mitra notifications in Android Settings, then repeat the reminder command."
                 }
             }
         }
@@ -1970,11 +1976,23 @@ No account is created, so account deletion is not applicable. This notice descri
         }
     }
 
+    private fun restoreBlockedRemindersIfPossible() {
+        if (!ReminderAccess.canPostNotifications(this)) return
+        try {
+            ReminderStore(this).use { store ->
+                store.restoreBlocked().forEach { reminder -> ReminderAccess.schedule(this, reminder) }
+            }
+        } catch (error: Exception) {
+            status.text = "Could not restore blocked reminders: ${error.message ?: "storage error"}"
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
         modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
+        restoreBlockedRemindersIfPossible()
         openPendingReminderSettings()
     }
 

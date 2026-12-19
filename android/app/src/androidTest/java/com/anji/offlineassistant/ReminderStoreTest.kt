@@ -79,6 +79,54 @@ class ReminderStoreTest {
     }
 
     @Test
+    fun blockedOneTimeReminderIsRestoredWhenNotificationsReturn() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_restore_blocked_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val id = store.add("Retry after permission", System.currentTimeMillis() + 60_000L)
+            repeat(ReminderStore.MAX_DELIVERY_RETRIES + 1) {
+                store.defer(id, System.currentTimeMillis() + 900_000L)
+            }
+            assertTrue(store.blocked().any { it.id == id })
+
+            val restored = store.restoreBlocked()
+
+            assertTrue(restored.any { it.id == id })
+            val reminder = store.active().single()
+            assertTrue(reminder.enabled)
+            assertTrue(reminder.deliveryAttempts == 0)
+            assertTrue(reminder.deliveryState == ReminderStore.STATE_PENDING)
+            assertTrue(reminder.triggerAt > System.currentTimeMillis())
+            assertTrue(store.blocked().none { it.id == id })
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
+    fun blockedRecurringReminderResumesFromOriginalCadence() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dbName = "reminder_restore_recurring_${System.nanoTime()}.db"
+        ReminderStore(context, dbName).use { store ->
+            val interval = 60L * 60L * 1000L
+            val firstAt = System.currentTimeMillis() + 60_000L
+            val id = store.add("Hourly reminder", firstAt, interval)
+            repeat(ReminderStore.MAX_DELIVERY_RETRIES + 1) {
+                store.defer(id, System.currentTimeMillis() + 900_000L)
+            }
+            val restoreTime = firstAt + 2L * interval + 1_000L
+
+            val restored = store.restoreBlocked(restoreTime)
+
+            assertTrue(restored.any { it.id == id })
+            val reminder = store.active().single()
+            assertTrue(reminder.triggerAt == firstAt + 3L * interval)
+            assertTrue(reminder.scheduledAt == reminder.triggerAt)
+            assertTrue(reminder.deliveryAttempts == 0)
+        }
+        context.deleteDatabase(dbName)
+    }
+
+    @Test
     fun completedReminderCannotBeRevivedByAStaleAlarmDeferral() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dbName = "reminder_stale_${System.nanoTime()}.db"
