@@ -146,6 +146,7 @@ class OllamaToolAgent:
             {"role": "user", "content": goal},
         ]
         tool_calls_used = 0
+        executed_calls: set[str] = set()
         for _ in range(self.MAX_ROUNDS):
             payload = json.dumps({
                 "model": self.model,
@@ -183,6 +184,15 @@ class OllamaToolAgent:
                         arguments = json.loads(arguments)
                     except json.JSONDecodeError:
                         arguments = {}
+                if not isinstance(arguments, dict):
+                    return "I stopped because the local model supplied invalid tool arguments. No action was run."
+                signature = json.dumps(
+                    {"name": str(name), "arguments": arguments},
+                    ensure_ascii=False, sort_keys=True, separators=(",", ":")
+                )
+                if signature in executed_calls:
+                    return "I stopped because the local model repeated the same tool request. No duplicate action was run."
+                executed_calls.add(signature)
                 result = self._call_tool(str(name), arguments)
                 messages.append({
                     "role": "tool",
