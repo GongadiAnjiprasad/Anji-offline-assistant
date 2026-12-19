@@ -36,6 +36,7 @@ class MitraAssistant:
         self._previous_conversation_intent: str | None = None
         self.preferences_path = Path(preferences_path) if preferences_path else (Path(memory_path).parent / "preferences.json" if memory_path else default_path.parent / "preferences.json")
         self.mode = self._load_mode()
+        self.assistant_name = self._load_assistant_name()
 
     @property
     def speech_enabled(self) -> bool:
@@ -48,9 +49,43 @@ class MitraAssistant:
             saved = "normal"
         return saved if isinstance(saved, str) and saved in self.MODES else "normal"
 
-    def _save_mode(self) -> None:
+    def _load_assistant_name(self) -> str:
+        try:
+            saved = json.loads(self.preferences_path.read_text(encoding="utf-8")).get("assistant_name", "Mitra")
+        except (OSError, ValueError, AttributeError):
+            saved = "Mitra"
+        if not isinstance(saved, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]{0,23}", saved):
+            return "Mitra"
+        return saved
+
+    def _save_preferences(self) -> None:
+        try:
+            values = json.loads(self.preferences_path.read_text(encoding="utf-8"))
+            if not isinstance(values, dict):
+                values = {}
+        except (OSError, ValueError):
+            values = {}
+        values.update({"mode": self.mode, "assistant_name": self.assistant_name})
         self.preferences_path.parent.mkdir(parents=True, exist_ok=True)
-        self.preferences_path.write_text(json.dumps({"mode": self.mode}, ensure_ascii=False), encoding="utf-8")
+        self.preferences_path.write_text(json.dumps(values, ensure_ascii=False), encoding="utf-8")
+
+    def _save_mode(self) -> None:
+        self._save_preferences()
+
+    def _rename_assistant(self, value: str) -> AssistantReply | None:
+        patterns = (
+            r"^(?:from now on )?(?:your name is|call yourself|i(?:'m| am) calling you|i will call you)\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+            r"^inka nunchi nee peru\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+            r"^nee peru\\s+([A-Za-z][A-Za-z0-9_-]{0,23})$",
+        )
+        for pattern in patterns:
+            match = re.fullmatch(pattern, value, re.IGNORECASE)
+            if match:
+                self.assistant_name = match.group(1)
+                self._save_preferences()
+                self._previous_conversation_intent = None
+                return AssistantReply("assistant_renamed", f"Okay! From now on, call me {self.assistant_name}. The friendship stays the same! 😎")
+        return None
 
     def handle(self, text: str) -> AssistantReply:
         return self._apply_mode(self._handle(text))
@@ -70,6 +105,10 @@ class MitraAssistant:
         value = " ".join(text.strip().split())
         if not value:
             return AssistantReply("empty", "Cheppu Anji, em help kavali?")
+
+        renamed = self._rename_assistant(value)
+        if renamed is not None:
+            return renamed
 
         mode_match = re.fullmatch(r"(?:(?:mode|assistant mode)\s+|(?:switch to |set )?)(normal|fast|focus|driving|learning|silent)(?:\s+mode)?", value, re.I)
         if mode_match:
