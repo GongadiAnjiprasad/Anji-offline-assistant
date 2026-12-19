@@ -1059,8 +1059,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     }, validate = { staging ->
                         createSemanticEmbedder(staging).use {
                             val vector = it.embed("Mitra local semantic memory validation")
-                            require(vector.size == 384 && vector.all { value -> value.isFinite() }) {
-                                "The selected embedding model did not return a valid 384-dimensional vector."
+                            require(vector.isNotEmpty() && vector.size <= 16384 &&
+                                vector.all { value -> value.isFinite() }) {
+                                "The selected embedding model did not return a valid finite vector."
                             }
                         }
                     })
