@@ -16,15 +16,6 @@ android {
     }
     packaging {
         jniLibs {
-            // Sherpa and Microsoft both package libonnxruntime.so. pickFirst only avoids
-            // duplicate APK entries; it does not guarantee ABI compatibility. The emulator
-            // load test is the compatibility gate for this dependency combination.
-            pickFirsts += setOf(
-                "lib/arm64-v8a/libonnxruntime.so",
-                "lib/armeabi-v7a/libonnxruntime.so",
-                "lib/x86/libonnxruntime.so",
-                "lib/x86_64/libonnxruntime.so"
-            )
         }
     }
     buildTypes {
@@ -59,11 +50,8 @@ dependencies {
     // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    // Optional user-imported multilingual embedding model; inference is local only.
-    // sherpa-onnx v2.0.1 bundles its own ORT 1.17.1 core library.
-    // The Microsoft Java JNI bridge must match that exact runtime ABI.
-    // Keep this pinned until Sherpa is upgraded to a release with a newer bundled ORT.
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.17.1")
+    // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.
+    implementation("org.tensorflow:tensorflow-lite:2.16.1")
     implementation("com.github.k2-fsa.sherpa-onnx:sherpa-onnx:v2.0.1")
     // Storage Access Framework tree/document support for importing offline model files.
     implementation("androidx.documentfile:documentfile:1.0.1")
