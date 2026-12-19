@@ -294,6 +294,24 @@ class WakeWordForegroundService : Service() {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         assistantProfile.adoptNameFrom(text)?.let { return it.reply }
+        AssistantLanguageCommand.parse(text)?.let { selection ->
+            language = selection.localeTag
+            getSharedPreferences("local_assistant", MODE_PRIVATE).edit()
+                .putString("language", language).apply()
+            try {
+                tts?.close()
+                tts = SherpaOfflineTts()
+                val ttsDirectory = File(filesDir, "speech-models/tts-vits")
+                if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
+                    tts?.initialize(ttsDirectory, language)
+                }
+            } catch (_: Throwable) {
+                // Keep the selected language; speakReply will use a compatible offline platform voice if available.
+                try { tts?.close() } catch (_: Throwable) { }
+                tts = SherpaOfflineTts()
+            }
+            return selection.reply
+        }
         if (normalized in setOf("stop listening", "stop hands free", "wake off", "వినడం ఆపు", "ఆపు")) {
             active = false
             WakeWordSessionState.setActive(this, false)
