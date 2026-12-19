@@ -22,7 +22,7 @@ internal class AssistantProfileStore(private val preferences: SharedPreferences)
         )
         val match = patterns.firstNotNullOfOrNull { it.find(userText.trim()) } ?: return null
         val name = match.groupValues[1].trim().trim('-', '_')
-        if (name.length !in 2..24 || name.equals("Mitra", true) && userText.contains("your name", true).not()) return null
+        if (name.length !in 2..24) return null
         preferences.edit().putString(KEY_ASSISTANT_NAME, name).apply()
         return NameChange(name, "Okay! From now on, call me $name. The friendship stays the same! 😎")
     }
