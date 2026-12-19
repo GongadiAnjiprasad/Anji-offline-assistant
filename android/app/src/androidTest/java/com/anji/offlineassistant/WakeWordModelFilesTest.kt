@@ -8,9 +8,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WakeWordModelFilesTest {
+    private fun newTempDirectory(prefix: String): File {
+        val directory = File.createTempFile(prefix, "-test")
+        check(directory.delete())
+        check(directory.mkdirs())
+        return directory
+    }
+
     @Test
     fun acceptsMobileInt8EncoderAndJoinerWithFp32Decoder() {
-        val directory = createTempDir(prefix = "mitra-kws-int8-")
+        val directory = newTempDirectory("mitra-kws-int8-")
         try {
             listOf(
                 "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
@@ -34,7 +41,7 @@ class WakeWordModelFilesTest {
 
     @Test
     fun prefersInt8WhenBothVariantsAreAvailableAndFallsBackToFp32() {
-        val directory = createTempDir(prefix = "mitra-kws-both-")
+        val directory = newTempDirectory("mitra-kws-both-")
         try {
             val fp32 = File(directory, "encoder-epoch-12-avg-2-chunk-16-left-64.onnx").apply { writeText("fp32") }
             assertEquals(fp32, WakeWordModelFiles.resolve(directory, "encoder"))
@@ -47,7 +54,7 @@ class WakeWordModelFilesTest {
 
     @Test
     fun rejectsIncompleteModelDirectory() {
-        val directory = createTempDir(prefix = "mitra-kws-incomplete-")
+        val directory = newTempDirectory("mitra-kws-incomplete-")
         try {
             File(directory, "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx").writeText("encoder")
             assertFalse(WakeWordModelFiles.isComplete(directory))
