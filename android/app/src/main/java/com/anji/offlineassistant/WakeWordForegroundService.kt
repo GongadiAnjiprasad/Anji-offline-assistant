@@ -443,7 +443,13 @@ class WakeWordForegroundService : Service() {
             speechGate.resume()
             try { tts?.resume() } catch (_: Exception) { }
             updateNotification("Call ended · resuming Hey Mitra wake listening")
-            restartWakeDetector()
+            try {
+                restartWakeDetector()
+            } catch (t: Throwable) {
+                // A microphone/KWS restart can fail transiently after telephony releases audio focus.
+                // Route it through the same bounded backoff as every other listener failure.
+                scheduleWakeRestart(t.message ?: t.javaClass.simpleName)
+            }
         }
     }
 
