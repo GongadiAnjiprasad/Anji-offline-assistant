@@ -108,8 +108,12 @@ class LocalAgentLoopTest {
 
     @Test
     fun agentEnforcesStepLimit() {
+        var plannerCalls = 0
         val loop = LocalAgentLoop(
-            planner = { _, _, _, _ -> """{"tool":"read","arguments":{}}""" },
+            planner = { _, _, _, _ ->
+                plannerCalls++
+                """{"tool":"read","arguments":{"sequence":$plannerCalls}}"""
+            },
             tools = listOf(LocalAgentTool("read", "Read-only tool") { "ok" }),
             maxSteps = 2
         )
