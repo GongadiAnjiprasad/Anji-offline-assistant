@@ -69,7 +69,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             // Sherpa returns the original @tag from the keyword file. Do not accept
             // a stock "hello" model that would silently never trigger Mitra.
             return try {
-                WakeWordKeywordSupport.containsValidHeyMitraKeyword(
+                WakeWordKeywordSupport.containsValidMitraKeyword(
                     File(modelDirectory, "keywords.txt").readText(),
                     File(modelDirectory, "tokens.txt").readText()
                 )
