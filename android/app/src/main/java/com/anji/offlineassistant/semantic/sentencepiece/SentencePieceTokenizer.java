@@ -207,8 +207,8 @@ public final class SentencePieceTokenizer  {
           userDefinedMatcher);
     }
 
-    selfTestInputs = model.selfTestInputs.toArray(String[]::new);
-    selfTestExpected = model.selfTestExpected.toArray(String[]::new);
+    selfTestInputs = model.selfTestInputs.toArray(new String[0]);
+    selfTestExpected = model.selfTestExpected.toArray(new String[0]);
   }
 
   /**
