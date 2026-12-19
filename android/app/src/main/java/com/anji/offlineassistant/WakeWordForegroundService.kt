@@ -74,7 +74,7 @@ class WakeWordForegroundService : Service() {
     private fun failStartup(reason: String) {
         // Never leave a stale "active" preference when foreground service setup fails.
         active = false
-        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", false).apply()
+        WakeWordSessionState.setActive(this, false)
         updateNotification(reason)
         requestSessionStop()
         stopSelf()
@@ -132,7 +132,7 @@ class WakeWordForegroundService : Service() {
             return
         }
         active = true
-        getSharedPreferences("wake_word", MODE_PRIVATE).edit().putBoolean("active", true).apply()
+        WakeWordSessionState.setActive(this, true)
         if (callActive) {
             updateNotification("Cellular call active · Hey Mitra listening paused")
         } else {
