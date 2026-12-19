@@ -1,7 +1,6 @@
 package com.anji.offlineassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -13,7 +12,7 @@ class LocalAgentLoopTest {
     fun agentCanUseSeveralRegisteredReadOnlyToolsBeforeFinalAnswer() {
         var calls = 0
         val loop = LocalAgentLoop(
-            planner = { _, _, _, results ->
+            planner = { _, _, _, _ ->
                 calls++
                 when (calls) {
                     1 -> """{"tool":"get_time","arguments":{}}"""
@@ -68,7 +67,42 @@ class LocalAgentLoopTest {
             tools = emptyList()
         )
         kotlinx.coroutines.runBlocking {
-            assertEquals("", malformed.run("Do a task").answer)
+            assertTrue(malformed.run("Do a task").answer.contains("couldn't understand"))
+        }
+    }
+
+    @Test
+    fun agentStopsWhenTheModelRepeatsAnIdenticalToolCall() {
+        var executions = 0
+        val loop = LocalAgentLoop(
+            planner = { _, _, _, _ -> """{"tool":"read_note","arguments":{"id":7}}""" },
+            tools = listOf(LocalAgentTool("read_note", "Read one local note") {
+                executions++
+                "note"
+            })
+        )
+        kotlinx.coroutines.runBlocking {
+            val result = loop.run("Read my note")
+            assertEquals(2, result.steps)
+            assertEquals(1, executions)
+            assertTrue(result.answer.contains("repeated the same tool request"))
+        }
+    }
+
+    @Test
+    fun agentRejectsNonObjectToolArguments() {
+        var executed = false
+        val loop = LocalAgentLoop(
+            planner = { _, _, _, _ -> """{"tool":"read_note","arguments":["unexpected"]}""" },
+            tools = listOf(LocalAgentTool("read_note", "Read one note") {
+                executed = true
+                "note"
+            })
+        )
+        kotlinx.coroutines.runBlocking {
+            val result = loop.run("Read a note")
+            assertTrue(result.answer.contains("invalid arguments"))
+            assertTrue(!executed)
         }
     }
 
