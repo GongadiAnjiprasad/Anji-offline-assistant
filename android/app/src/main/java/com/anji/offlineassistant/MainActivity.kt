@@ -11,7 +11,12 @@ import android.media.MediaRecorder
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -21,6 +26,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import android.view.Gravity
 import android.view.View
@@ -64,6 +70,108 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var wakeWordActive = false
     private var wakeButton: Button? = null
     private var modeButton: Button? = null
+    private var voiceOrb: VoiceOrbView? = null
+
+    private enum class OrbMode { IDLE, LISTENING, PROCESSING, SPEAKING }
+
+    /** Organic gold orb; microphone RMS drives listening motion, TTS lifecycle drives reply motion. */
+    private inner class VoiceOrbView : View(this@MainActivity) {
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val edge = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(2.2).toFloat()
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val inner = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = dp(1.1).toFloat()
+            color = Color.rgb(255, 203, 120)
+            alpha = 115
+        }
+        @Volatile private var mode = OrbMode.IDLE
+        @Volatile private var inputLevel = 0f
+        private val startedAt = android.os.SystemClock.uptimeMillis()
+
+        fun setMode(next: OrbMode) {
+            mode = next
+            if (next != OrbMode.LISTENING) inputLevel = 0f
+            invalidate()
+        }
+
+        fun setInputLevel(level: Float) {
+            inputLevel = level.coerceIn(0f, 0.22f)
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) {
+            super.onDraw(canvas)
+            val cx = width / 2f
+            val cy = height / 2f
+            val base = minOf(width, height) * 0.355f
+            val seconds = (android.os.SystemClock.uptimeMillis() - startedAt) / 1000f
+            val listening = mode == OrbMode.LISTENING
+            val speaking = mode == OrbMode.SPEAKING
+            val processing = mode == OrbMode.PROCESSING
+            val activity = if (listening) inputLevel * 2.8f else if (speaking) (0.055f + 0.035f * kotlin.math.sin(seconds * 8f)) else if (processing) 0.045f else 0.012f
+            val pulse = 1f + activity + 0.012f * kotlin.math.sin(seconds * if (speaking) 5f else 1.7f)
+            val radius = base * pulse
+
+            // Deep, almost-black glass centre with a warm gold/copper luminous rim.
+            fill.style = Paint.Style.FILL
+            fill.shader = RadialGradient(cx - radius * .24f, cy - radius * .32f, radius * 1.45f,
+                intArrayOf(Color.rgb(56, 35, 18), Color.rgb(22, 18, 17), Color.rgb(5, 13, 25)),
+                floatArrayOf(0f, .58f, 1f), Shader.TileMode.CLAMP)
+            canvas.drawCircle(cx, cy, radius * .94f, fill)
+            fill.shader = null
+
+            val wave = Path()
+            val points = 180
+            for (i in 0..points) {
+                val angle = (i.toFloat() / points) * (Math.PI * 2.0).toFloat()
+                val voiceWave = kotlin.math.sin(angle * 3f + seconds * 2.2f) * activity * .42f
+                val fluid = kotlin.math.sin(angle * 2f - seconds * 1.15f) * .018f +
+                    kotlin.math.sin(angle * 5f + seconds * 1.65f) * .009f
+                val r = radius * (1f + fluid + voiceWave)
+                val x = cx + kotlin.math.cos(angle) * r
+                val y = cy + kotlin.math.sin(angle) * r
+                if (i == 0) wave.moveTo(x, y) else wave.lineTo(x, y)
+            }
+            wave.close()
+            edge.shader = null
+            edge.color = Color.rgb(255, 188, 91)
+            edge.alpha = 65
+            edge.strokeWidth = dp(10).toFloat()
+            edge.setShadowLayer(dp(18).toFloat(), 0f, 0f, Color.rgb(255, 160, 65))
+            canvas.drawPath(wave, edge)
+            edge.clearShadowLayer()
+            edge.strokeWidth = dp(2.1).toFloat()
+            edge.alpha = 235
+            edge.shader = android.graphics.LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius,
+                intArrayOf(Color.rgb(255, 224, 153), Color.rgb(255, 174, 82), Color.rgb(255, 112, 65)),
+                null, Shader.TileMode.CLAMP)
+            canvas.drawPath(wave, edge)
+            edge.shader = null
+
+            val ringRadius = radius * (0.72f + if (processing) .035f * kotlin.math.sin(seconds * 3f) else 0f)
+            inner.alpha = if (mode == OrbMode.IDLE) 65 else 135
+            canvas.drawCircle(cx, cy, ringRadius, inner)
+            if (mode != OrbMode.IDLE) {
+                val glint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.rgb(255, 211, 133)
+                    alpha = 155
+                    style = Paint.Style.STROKE
+                    strokeWidth = dp(1).toFloat()
+                }
+                canvas.drawArc(cx - radius * 1.08f, cy - radius * 1.08f, cx + radius * 1.08f, cy + radius * 1.08f,
+                    (seconds * 32f) % 360f, 78f, false, glint)
+            }
+            postInvalidateDelayed(32)
+        }
+    }
+
+    private fun setOrbMode(mode: OrbMode) {
+        runOnUiThread { voiceOrb?.setMode(mode) }
+    }
 
     private fun showAssistantModeDialog() {
         val modes = AssistantMode.entries
@@ -1006,11 +1114,14 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         if (sherpaTts.isReady) {
             activityScope.launch {
+                setOrbMode(OrbMode.SPEAKING)
                 try {
                     withContext(Dispatchers.IO) { sherpaTts.speak(text) }
                 } catch (t: Throwable) {
                     status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}. Trying installed Android offline voice."
                     speakWithAndroidOfflineVoice(text)
+                } finally {
+                    setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE)
                 }
             }
             return
@@ -1020,6 +1131,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun speakWithAndroidOfflineVoice(text: String) {
         val engine = tts ?: return
+        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) { setOrbMode(OrbMode.SPEAKING) }
+            override fun onDone(utteranceId: String?) { setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE) }
+            @Deprecated("Deprecated in Java")
+            override fun onError(utteranceId: String?) { setOrbMode(OrbMode.IDLE) }
+        })
         val wantedLanguage = if (isTelugu()) "te" else "en"
         engine.setLanguage(Locale.forLanguageTag(selectedLanguage))
         val voice: Voice? = engine.voices?.firstOrNull { it.locale.language == wantedLanguage && !it.isNetworkConnectionRequired }
@@ -1342,6 +1459,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         if (wakeWordActive || wakePrefs.getBoolean("active", false)) {
             stopService(Intent(this, WakeWordForegroundService::class.java).setAction(WakeWordForegroundService.ACTION_STOP))
             wakeWordActive = false
+            voiceOrb?.setMode(OrbMode.IDLE)
             wakePrefs.edit().putBoolean("active", false).apply()
             button.text = "Wake: Off"
             status.text = "Wake-word listening stopped."
@@ -1496,7 +1614,7 @@ No account is created, so account deletion is not applicable. This notice descri
                 var voiced = false
                 var silenceSamples = 0
                 var capturedSamples = 0
-                runOnUiThread { status.text = "Listening offline… speak now (max 15 seconds)." }
+                runOnUiThread { status.text = "Listening offline… speak now (max 15 seconds)."; voiceOrb?.setMode(OrbMode.LISTENING) }
                 recorder.startRecording()
                 while (capturedSamples < rate * 15 && sherpaRecording) {
                     val count = recorder.read(buffer, 0, buffer.size)
@@ -1509,6 +1627,7 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                     capturedSamples += count
                     val rms = kotlin.math.sqrt(energy / count).toFloat()
+                    runOnUiThread { voiceOrb?.setInputLevel(rms) }
                     if (rms > 0.012f) {
                         voiced = true
                         silenceSamples = 0
@@ -1523,7 +1642,7 @@ No account is created, so account deletion is not applicable. This notice descri
                     runOnUiThread { status.text = "No speech detected. Tap Voice and try again." }
                     return@Thread
                 }
-                runOnUiThread { status.text = "Transcribing on this phone…" }
+                runOnUiThread { status.text = "Transcribing on this phone…"; voiceOrb?.setMode(OrbMode.PROCESSING) }
                 val transcript = sherpaAsr.transcribe(audio.toFloatArray(), rate)
                 runOnUiThread {
                     if (transcript.isBlank()) status.text = "No words recognized. Try speaking clearly."
@@ -1537,6 +1656,7 @@ No account is created, so account deletion is not applicable. This notice descri
             } finally {
                 try { recorder?.release() } catch (_: Exception) {}
                 sherpaRecording = false
+                runOnUiThread { voiceOrb?.setMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE) }
             }
         }.start()
     }
@@ -1688,6 +1808,14 @@ No account is created, so account deletion is not applicable. This notice descri
         header.addView(makeText("Offline Assistant", 27f, Color.WHITE, true))
         header.addView(makeText("Your private conversations, remembered locally.", 13f, Color.rgb(167, 174, 190)))
         root.addView(header)
+
+        voiceOrb = VoiceOrbView().apply {
+            contentDescription = "Mitra golden voice orb. Animates while listening and speaking."
+            setMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE)
+        }
+        root.addView(voiceOrb, LinearLayout.LayoutParams(-1, dp(220)).apply {
+            bottomMargin = dp(8)
+        })
 
         val statusCard = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; background = panel()
