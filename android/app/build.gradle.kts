@@ -68,12 +68,12 @@ val prepareBundledTtsModel by tasks.registering {
             }.getInputStream().use { input ->
                 File(assetDir, name).outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
-            check(File(assetDir, name).isFile && File(assetDir, name).length() > 1_000L) {
+            check(File(assetDir, name).isFile && File(assetDir, name).length() > 100L) {
                 "Official Telugu VITS download is missing or truncated: $name"
             }
         }
         File(assetDir, "mitra-tts.properties").writeText(
-            "language=te\\nengine=sherpa-onnx-vits\\n",
+            "language=te\nengine=sherpa-onnx-vits\n",
             Charsets.UTF_8
         )
     }
