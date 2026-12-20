@@ -49,6 +49,10 @@ class AssistantArchitectureManifestTest {
             PackageManager.GET_META_DATA
         )
         assertFalse("Wake-word service must not be externally exported", wakeService.exported)
+        assertFalse(
+            "Swiping the launcher task away must not stop the active foreground listener",
+            wakeService.flags and ServiceInfo.FLAG_STOP_WITH_TASK != 0
+        )
         assertEquals(
             "Wake-word service must declare the microphone foreground-service type",
             ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE,
