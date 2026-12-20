@@ -36,14 +36,14 @@ Local-first personal assistant for Android and Windows, with Telugu, English and
 - Setup and privacy details: [Freefall Windows integration](docs/FREEFALL_WINDOWS_INTEGRATION.md).
 
 ## Offline and model setup
-The wake-word, Telugu/English Whisper ASR, and Telugu VITS TTS models are included in the APK and installed locally on first use. The optional local AI model and semantic-memory embedding weights are not yet bundled and may be supplied through in-app import controls:
+The wake-word, Telugu/English Whisper ASR, Telugu VITS TTS, English Piper VITS TTS, and Qwen3-0.6B INT4 local AI model are bundled in the APK and installed locally on first use. Semantic-memory embedding weights remain optional and may be supplied through in-app import controls:
 - **AI Model**: a supported `.litertlm` model.
 - **Voice**: a compatible Sherpa-ONNX multilingual ASR model directory.
 - **TTS Model (optional override)**: a compatible Sherpa-ONNX VITS model directory; the built-in Telugu and English voices work without importing one.
 - **Wake**: the English sherpa-onnx GigaSpeech KWS model is bundled in the APK and installed locally on first launch; no manual wake-model import is required. The model is English-only and wake-word accuracy needs physical-phone testing.
 - **Semantic memory (optional)**: a compatible TensorFlow Lite sentence-embedding model folder containing `model.tflite` and exactly one matching tokenizer: WordPiece `vocab.txt` or SentencePiece `sentencepiece.bpe.model`. Import it from Guided setup. The selected adapter validates the model's input/output tensor names, dtypes and shapes before activation. The app uses TensorFlow Lite; ONNX files are not accepted by these adapters. Model weights are not bundled.
 
-The English wake-word model is bundled under its upstream Apache-2.0 model-directory terms, and the Telugu VITS weights are MIT-licensed with CC-BY-4.0 training-corpus terms; see [third-party notices](THIRD_PARTY_NOTICES.md). Local AI and semantic-memory weights remain user-supplied. The app does not download model weights at runtime or silently use a network service as a fallback.
+The English wake-word model is bundled under its upstream Apache-2.0 model-directory terms; the Telugu VITS weights are MIT-licensed with CC-BY-4.0 training-corpus terms; the English Piper voice and Qwen3-0.6B model have their respective upstream notices. See [third-party notices](THIRD_PARTY_NOTICES.md). Semantic-memory weights remain user-supplied. The app does not download model weights at runtime or silently use a network service as a fallback.
 
 ## Known limitations
 - Telugu and code-switched Tenglish ASR accuracy, latency and memory use are not yet verified on the user's physical phone; CI validates the bundled multilingual model files and native recognizer initialization. The IndicConformer Android project is a possible separate integration route, but its model preparation/weights and pipeline are not drop-in replacements for the current Sherpa Whisper adapter; no gated model weights are copied or bundled here.
