@@ -186,7 +186,9 @@ val prepareBundledAsrModel by tasks.registering {
 // opens wake-word/... and speech-model/... directly through AssetManager.
 android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
 android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)\nandroid.sourceSets.getByName("main").assets.srcDir(bundledEnglishTtsAssets)\nandroid.sourceSets.getByName("main").assets.srcDir(bundledLocalBrainAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledEnglishTtsAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledLocalBrainAssets)
 tasks.named("preBuild").configure {
     dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
 }
