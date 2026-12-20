@@ -12,16 +12,12 @@ import java.io.File
 @RunWith(AndroidJUnit4::class)
 class LiteRtModelSelectionTest {
     @Test
-    fun createsWritableLiteRtCacheDirectoryBeforeEngineInitialization() {
-        val root = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, "litert-cache-test-${System.nanoTime()}")
-        val modelDirectory = File(root, "model")
-        assertTrue(root.mkdirs())
-        try {
-            val cache = LiteRtModelSelection.ensureCacheDirectory(modelDirectory)
-            assertTrue(cache.isDirectory)
-            assertTrue(cache.canWrite())
-            assertEquals(File(root, "litert-cache").canonicalFile, cache)
-        } finally { root.deleteRecursively() }
+    fun usesAndroidCacheDirectoryAndVerifiesActualWriteAccess() {
+        val androidCache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+        val cache = LiteRtModelSelection.ensureCacheDirectory(androidCache)
+        assertEquals(androidCache.canonicalFile, cache)
+        assertTrue(cache.isDirectory)
+        assertTrue(cache.listFiles()?.none { it.name.startsWith(".mitra-litert-write-test-") } == true)
     }
 
     @Test
@@ -31,7 +27,7 @@ class LiteRtModelSelectionTest {
         root.writeText("not a directory")
         try {
             try {
-                LiteRtModelSelection.ensureCacheDirectory(File(root, "model"))
+                LiteRtModelSelection.ensureCacheDirectory(File(root, "cache"))
                 fail("Cache creation under a regular file must fail clearly")
             } catch (expected: IllegalStateException) {
                 assertTrue(expected.message!!.contains("cache directory"))

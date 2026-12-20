@@ -66,7 +66,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private lateinit var memory: ConversationMemory
     @Volatile private var semanticEmbedder: SemanticTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
-    private val localBrain = LiteRtLocalBrain()
+    private val localBrain by lazy { LiteRtLocalBrain { cacheDir } }
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
     private var wakeButton: Button? = null

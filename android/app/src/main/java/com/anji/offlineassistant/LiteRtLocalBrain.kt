@@ -18,20 +18,27 @@ import java.io.File
 /** Deterministic validation for user-imported LiteRT-LM model paths. */
 internal object LiteRtModelSelection {
     /**
-     * LiteRT-LM expects its cache directory to exist before Engine.initialize().
-     * Keep it beside the selected model under the app-private files directory.
+     * LiteRT-LM's Android runtime expects a writable app cache directory.
+     * Probe the directory with a real file write; File.canWrite() alone is not
+     * sufficient to prove that native code can create cache files there.
      */
-    fun ensureCacheDirectory(modelDirectory: File): File {
-        val parent = modelDirectory.absoluteFile.parentFile
-            ?: throw IllegalStateException("Cannot resolve the local model cache parent directory.")
-        val cache = File(parent, "litert-cache")
-        if (!cache.isDirectory && !cache.mkdirs()) {
+    fun ensureCacheDirectory(cacheDirectory: File): File {
+        if (!cacheDirectory.isDirectory && !cacheDirectory.mkdirs()) {
             throw IllegalStateException("Could not create the local LiteRT cache directory.")
         }
-        if (!cache.isDirectory || !cache.canWrite()) {
-            throw IllegalStateException("The local LiteRT cache directory is not writable.")
+        if (!cacheDirectory.isDirectory) {
+            throw IllegalStateException("The local LiteRT cache path is not a directory.")
         }
-        return cache.canonicalFile
+
+        val probe = File(cacheDirectory, ".mitra-litert-write-test-${System.nanoTime()}")
+        try {
+            java.io.FileOutputStream(probe).use { it.write(byteArrayOf(0x4D, 0x49, 0x54, 0x52, 0x41)) }
+        } catch (failure: Exception) {
+            throw IllegalStateException("The Android app cache directory is not writable by LiteRT.", failure)
+        } finally {
+            if (probe.exists()) probe.delete()
+        }
+        return cacheDirectory.canonicalFile
     }
 
     fun resolve(selection: File): File {
@@ -59,7 +66,7 @@ internal object LiteRtModelSelection {
  * The user supplies a .litertlm model file; this class never downloads models
  * and never falls back to a network service.
  */
-class LiteRtLocalBrain : LocalBrain {
+class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBrain {
     private val lock = Mutex()
     @Volatile private var currentState = LocalBrain.State.NOT_CONFIGURED
     @Volatile private var error: String? = null
@@ -88,7 +95,7 @@ class LiteRtLocalBrain : LocalBrain {
                     EngineConfig(
                         modelPath = model.absolutePath,
                         backend = Backend.CPU(),
-                        cacheDir = LiteRtModelSelection.ensureCacheDirectory(modelDirectory).absolutePath
+                        cacheDir = LiteRtModelSelection.ensureCacheDirectory(cacheDirectoryProvider()).absolutePath
                     )
                 )
                 modelEngine.initialize()
