@@ -195,6 +195,12 @@ tasks.named("preBuild").configure {
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
+val mitraKeystorePath = providers.environmentVariable("MITRA_KEYSTORE_PATH").orNull
+val mitraStorePassword = providers.environmentVariable("MITRA_STORE_PASSWORD").orNull
+val mitraKeyAlias = providers.environmentVariable("MITRA_KEY_ALIAS").orNull
+val mitraKeyPassword = providers.environmentVariable("MITRA_KEY_PASSWORD").orNull
+val hasMitraReleaseSigning = listOf(mitraKeystorePath, mitraStorePassword, mitraKeyAlias, mitraKeyPassword).all { !it.isNullOrBlank() }
+
 android {
     namespace = "com.anji.offlineassistant"
     compileSdk = 36
@@ -213,12 +219,25 @@ android {
         jniLibs {
         }
     }
+    signingConfigs {
+        if (hasMitraReleaseSigning) {
+            create("mitraRelease") {
+                storeFile = File(requireNotNull(mitraKeystorePath))
+                storePassword = mitraStorePassword
+                keyAlias = mitraKeyAlias
+                keyPassword = mitraKeyPassword
+            }
+        }
+    }
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
         }
         getByName("release") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+            if (hasMitraReleaseSigning) {
+                signingConfig = signingConfigs.getByName("mitraRelease")
+            }
         }
         create("sideload") {
             initWith(getByName("debug"))
