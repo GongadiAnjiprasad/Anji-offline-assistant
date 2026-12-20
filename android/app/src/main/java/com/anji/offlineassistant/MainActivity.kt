@@ -2111,6 +2111,11 @@ No account is created, so account deletion is not applicable. This notice descri
 
     override fun onResume() {
         super.onResume()
+        val setupPrefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
+        if (setupPrefs.getBoolean("pending_first_launch_hands_free", false)) {
+            setupPrefs.edit().putBoolean("pending_first_launch_hands_free", false).apply()
+            startHandsFreeAfterFirstRunSetup()
+        }
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
         modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
