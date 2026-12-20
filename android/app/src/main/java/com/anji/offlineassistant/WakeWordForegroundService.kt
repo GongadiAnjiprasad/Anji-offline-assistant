@@ -125,9 +125,13 @@ class WakeWordForegroundService : Service() {
             return
         }
         tts = SherpaOfflineTts()
-        val ttsDirectory = File(filesDir, "speech-models/tts-vits")
-        if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
-            try { tts?.initialize(ttsDirectory, language) } catch (t: Exception) { updateNotification("Offline TTS unavailable: ${t.message ?: "model compatibility error"}") }
+        try {
+            val ttsDirectory = BundledTtsModelInstaller.ensureInstalled(this)
+            // The bundled VITS voice is Telugu. English speech can use an installed
+            // Android offline English voice until a separately validated English model is bundled.
+            if (language.startsWith("te")) tts?.initialize(ttsDirectory, language)
+        } catch (t: Throwable) {
+            updateNotification("Bundled Telugu offline speech setup failed: ${t.message ?: t.javaClass.simpleName}")
         }
         brain = LiteRtLocalBrain()
         val brainDirectory = File(filesDir, "local-brain")
