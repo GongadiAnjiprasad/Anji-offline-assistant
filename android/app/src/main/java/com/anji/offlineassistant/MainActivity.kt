@@ -1827,12 +1827,9 @@ No account is created, so account deletion is not applicable. This notice descri
                         semanticModelId = "semantic-v2:" + semanticModel.length() + ":" +
                             tokenizerFile.length() + ":" + semanticModel.lastModified()
                     }
-                    val ttsDirectory = File(filesDir, "speech-models/tts-vits")
-                    if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any {
-                            it.isFile && it.extension.equals("onnx", true)
-                        } == true
-                    ) {
-                        sherpaTts.initialize(ttsDirectory, if (isTelugu()) "te-IN" else "en-IN")
+                    val ttsDirectory = BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                    if (isTelugu()) {
+                        sherpaTts.initialize(ttsDirectory, "te-IN")
                     }
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
