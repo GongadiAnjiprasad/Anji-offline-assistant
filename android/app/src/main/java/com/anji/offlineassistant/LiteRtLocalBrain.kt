@@ -36,9 +36,7 @@ internal object LiteRtModelSelection {
         } catch (failure: Exception) {
             throw IllegalStateException("The Android app cache directory is not writable by LiteRT.", failure)
         } finally {
-            if (probe.exists() && !probe.delete()) {
-                probe.deleteOnExit()
-            }
+            if (probe.exists()) probe.delete()
         }
         return cacheDirectory.canonicalFile
     }
