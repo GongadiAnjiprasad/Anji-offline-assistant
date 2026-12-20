@@ -25,7 +25,8 @@ class SherpaOfflineTts : AutoCloseable {
                 vits = OfflineTtsVitsModelConfig(
                     model = files.model.absolutePath,
                     tokens = files.tokens.absolutePath,
-                    lexicon = files.lexicon?.absolutePath.orEmpty()
+                    lexicon = files.lexicon?.absolutePath.orEmpty(),
+                    dataDir = files.dataDir?.absolutePath.orEmpty()
                 ),
                 numThreads = 2, provider = "cpu"
             )))
