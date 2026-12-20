@@ -26,3 +26,13 @@
 - Subsequent launches reuse the validated private copy. No runtime network connection, external storage permission, SAF folder selection, or manual wake-model download is needed.
 - The English KWS model does not establish Telugu/Tenglish wake-word accuracy. Real-device detection accuracy, false activations, battery impact and OEM background behaviour still require physical-phone testing.
 - The GigaSpeech model directory is Apache-2.0 according to its upstream README and the sherpa-onnx maintainer's clarification; see [third-party notices](../THIRD_PARTY_NOTICES.md).
+
+
+## Bundled Telugu offline speech
+
+The Android APK includes the Telugu VITS voice `syspin-te-male` from
+`codebucketsolutions/bolo-syspin-telugu-male` at revision `6650e4c`.
+Gradle fetches the pinned model and token files during the build; the APK
+contains them, and the app installs and validates them in private storage on
+first use. No runtime model download or folder picker is required for Telugu
+speech. English neural TTS is not bundled in this build.
