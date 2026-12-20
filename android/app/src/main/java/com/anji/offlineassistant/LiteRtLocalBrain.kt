@@ -17,6 +17,23 @@ import java.io.File
 
 /** Deterministic validation for user-imported LiteRT-LM model paths. */
 internal object LiteRtModelSelection {
+    /**
+     * LiteRT-LM expects its cache directory to exist before Engine.initialize().
+     * Keep it beside the selected model under the app-private files directory.
+     */
+    fun ensureCacheDirectory(modelDirectory: File): File {
+        val parent = modelDirectory.absoluteFile.parentFile
+            ?: throw IllegalStateException("Cannot resolve the local model cache parent directory.")
+        val cache = File(parent, "litert-cache")
+        if (!cache.isDirectory && !cache.mkdirs()) {
+            throw IllegalStateException("Could not create the local LiteRT cache directory.")
+        }
+        if (!cache.isDirectory || !cache.canWrite()) {
+            throw IllegalStateException("The local LiteRT cache directory is not writable.")
+        }
+        return cache.canonicalFile
+    }
+
     fun resolve(selection: File): File {
         val candidates = when {
             selection.isFile && selection.extension.equals("litertlm", true) -> listOf(selection)
@@ -71,7 +88,7 @@ class LiteRtLocalBrain : LocalBrain {
                     EngineConfig(
                         modelPath = model.absolutePath,
                         backend = Backend.CPU(),
-                        cacheDir = modelDirectory.parentFile?.resolve("litert-cache")?.absolutePath
+                        cacheDir = LiteRtModelSelection.ensureCacheDirectory(modelDirectory).absolutePath
                     )
                 )
                 modelEngine.initialize()
