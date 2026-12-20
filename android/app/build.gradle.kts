@@ -86,14 +86,14 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         val root = layout.buildDirectory.dir("english-tts-model-download").get().asFile
         delete(root)
         check(root.mkdirs()) { "Could not create English TTS model download directory." }
-        val archive = File(root, "vits-piper-en_US-lessac-medium.tar.bz2")
-        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2")
+        val archive = File(root, "vits-piper-en_US-libritts_r-medium.tar.bz2")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2")
             .openConnection().apply { connectTimeout = 30_000; readTimeout = 300_000 }
             .getInputStream().use { input -> archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
         check(archive.length() > 10_000_000L) { "English Piper TTS archive is missing or truncated." }
         val extracted = File(root, "extract").apply { mkdirs() }
         project.exec { workingDir = root; commandLine("tar", "-xjf", archive.absolutePath, "-C", extracted.absolutePath) }
-        val source = File(extracted, "vits-piper-en_US-lessac-medium")
+        val source = File(extracted, "vits-piper-en_US-libritts_r-medium")
         val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
             ?: error("English Piper archive does not contain its ONNX voice.")
         val tokens = File(source, "tokens.txt")
