@@ -50,6 +50,35 @@ val prepareBundledWakeWordModel by tasks.registering {
 }
 
 
+val bundledTtsAssets = layout.buildDirectory.dir("generated/bundledTtsAssets")
+val prepareBundledTtsModel by tasks.registering {
+    outputs.dir(bundledTtsAssets)
+    doLast {
+        val assetDir = File(bundledTtsAssets.get().asFile, "speech-model/tts-vits")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated Telugu TTS asset directory." }
+        val files = mapOf(
+            "model.onnx" to "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true",
+            "tokens.txt" to "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true"
+        )
+        files.forEach { (name, sourceUrl) ->
+            URL(sourceUrl).openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 300_000
+            }.getInputStream().use { input ->
+                File(assetDir, name).outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            check(File(assetDir, name).isFile && File(assetDir, name).length() > 1_000L) {
+                "Official Telugu VITS download is missing or truncated: $name"
+            }
+        }
+        File(assetDir, "mitra-tts.properties").writeText(
+            "language=te\\nengine=sherpa-onnx-vits\\n",
+            Charsets.UTF_8
+        )
+    }
+}
+
 val bundledAsrAssets = layout.buildDirectory.dir("generated/bundledAsrAssets")
 val prepareBundledAsrModel by tasks.registering {
     outputs.dir(bundledAsrAssets)
@@ -108,8 +137,9 @@ val prepareBundledAsrModel by tasks.registering {
 // opens wake-word/... and speech-model/... directly through AssetManager.
 android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
 android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
 tasks.named("preBuild").configure {
-    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel)
+    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel)
 }
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
