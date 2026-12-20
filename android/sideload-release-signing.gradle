@@ -1,0 +1,13 @@
+// Apply the owner-controlled release signing config to the reduced sideload build.
+gradle.projectsEvaluated {
+    def app = rootProject.findProject(":app")
+    if (app == null) {
+        throw new GradleException("Android app project :app was not found.")
+    }
+    def android = app.extensions.findByName("android")
+    def signing = android.signingConfigs.findByName("mitraRelease")
+    if (signing == null) {
+        throw new GradleException("Mitra release signing is not configured; refusing to publish a debug-signed sideload APK.")
+    }
+    android.buildTypes.getByName("sideload").signingConfig = signing
+}
