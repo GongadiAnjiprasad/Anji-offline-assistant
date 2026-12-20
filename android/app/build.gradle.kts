@@ -104,6 +104,9 @@ val prepareBundledAsrModel by tasks.registering {
     }
 }
 
+// Both generated model roots must be registered as Android assets. The installer
+// opens wake-word/... and speech-model/... directly through AssetManager.
+android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
 android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
 tasks.named("preBuild").configure {
     dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel)
