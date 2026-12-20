@@ -164,7 +164,7 @@ class WakeWordForegroundService : Service() {
             failStartup("Bundled offline ${if (language.startsWith("te")) "Telugu" else "English"} speech setup failed: ${t.message ?: t.javaClass.simpleName}")
             return
         }
-        brain = LiteRtLocalBrain()
+        brain = LiteRtLocalBrain { cacheDir }
         try {
             val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this)
             runBlocking { brain?.initialize(brainDirectory) }
