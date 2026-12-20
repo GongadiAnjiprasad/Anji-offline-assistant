@@ -107,7 +107,7 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         onnx.copyTo(File(target, "model.onnx"), overwrite = true)
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
         phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
-        File(target, "mitra-tts.properties").writeText("language=en\\nengine=sherpa-onnx-vits\\n", Charsets.UTF_8)
+        File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
     }
 }
 
