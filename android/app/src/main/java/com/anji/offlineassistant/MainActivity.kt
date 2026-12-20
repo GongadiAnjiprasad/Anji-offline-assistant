@@ -1895,6 +1895,80 @@ No account is created, so account deletion is not applicable. This notice descri
             .show()
     }
 
+    /**
+     * Notification reading is an optional, user-controlled special access.
+     * Explain it on first launch, then send the user to Android's own settings
+     * screen only after they explicitly choose Enable.
+     */
+    private fun hasNotificationListenerAccess(): Boolean {
+        val enabled = android.provider.Settings.Secure.getString(
+            contentResolver,
+            "enabled_notification_listeners"
+        ).orEmpty()
+        val component = android.content.ComponentName(this, NotificationInboxService::class.java)
+            .flattenToString()
+        return enabled.split(':').any { it.equals(component, ignoreCase = true) }
+    }
+
+    private fun startHandsFreeAfterFirstRunSetup() {
+        window.decorView.post {
+            if (!isFinishing) {
+                val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
+                wakePrefs.edit().putBoolean("active", false).apply()
+                wakeButton?.let { toggleWakeWord(it) }
+            }
+        }
+    }
+
+    private fun showFirstRunNotificationAccessPrompt() {
+        if (!BuildConfig.NOTIFICATION_ACCESS_ENABLED) {
+            startHandsFreeAfterFirstRunSetup()
+            return
+        }
+        val setupPrefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
+        if (hasNotificationListenerAccess()) {
+            setupPrefs.edit().putBoolean("notification_access_prompt_shown", true).apply()
+            startHandsFreeAfterFirstRunSetup()
+            return
+        }
+        if (setupPrefs.getBoolean("notification_access_prompt_shown", false)) {
+            startHandsFreeAfterFirstRunSetup()
+            return
+        }
+
+        AlertDialog.Builder(this)
+            .setTitle("Mitra · Notification access")
+            .setMessage(
+                "Mitra can read notifications and offer quick replies only if you enable Notification Access. " +
+                    "This is optional. Android will show its system settings screen, where you can enable or leave it off. " +
+                    "Mitra's other features remain available if you skip."
+            )
+            .setPositiveButton("Enable") { dialog, _ ->
+                dialog.dismiss()
+                setupPrefs.edit()
+                    .putBoolean("notification_access_prompt_shown", true)
+                    .putBoolean("pending_first_launch_hands_free", true)
+                    .apply()
+                try {
+                    startActivity(Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                } catch (_: Exception) {
+                    setupPrefs.edit().putBoolean("pending_first_launch_hands_free", false).apply()
+                    status.text = "Android notification access settings are unavailable. You can enable it later from Guided setup."
+                    startHandsFreeAfterFirstRunSetup()
+                }
+            }
+            .setNegativeButton("Skip for now") { dialog, _ ->
+                dialog.dismiss()
+                setupPrefs.edit().putBoolean("notification_access_prompt_shown", true).apply()
+                startHandsFreeAfterFirstRunSetup()
+            }
+            .setOnCancelListener {
+                setupPrefs.edit().putBoolean("notification_access_prompt_shown", true).apply()
+                startHandsFreeAfterFirstRunSetup()
+            }
+            .show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         selectedLanguage = prefs.getString("language", "en-IN") ?: "en-IN"
@@ -1952,16 +2026,11 @@ No account is created, so account deletion is not applicable. This notice descri
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
-        // Start the hands-free setup automatically on every normal app launch.
-        // ACTION_START is idempotent in the foreground service: an already-running
-        // listener remains active, while a stale persisted UI flag is reconciled.
+        // On first launch, ask about optional notification reading before starting
+        // hands-free permissions. The user makes the choice in Android's own Settings UI.
         if (intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
             window.decorView.post {
-                if (!isFinishing) {
-                    val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
-                    wakePrefs.edit().putBoolean("active", false).apply()
-                    wakeButton?.let { toggleWakeWord(it) }
-                }
+                if (!isFinishing) showFirstRunNotificationAccessPrompt()
             }
         }
         when (intent?.action) {
