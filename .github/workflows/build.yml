@@ -117,16 +117,27 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -E "^package: name='com.anji.offlineassistant'|^sdkVersion:"
-      - name: Prepare verified QA APK bundle
+      - name: Prepare single-install Mitra APK bundle and report exact sizes
         run: |
+          set -euo pipefail
           mkdir -p qa-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk qa-apk/mitra-full-debug.apk
-          cp android/app/build/outputs/apk/sideload/app-sideload.apk qa-apk/mitra-sideload-safe.apk
+          FULL_APK=android/app/build/outputs/apk/debug/app-debug.apk
+          SIDELOAD_APK=android/app/build/outputs/apk/sideload/app-sideload.apk
+          test -s "$FULL_APK"
+          test -s "$SIDELOAD_APK"
+          {
+            echo "Mitra APK size audit"
+            echo "Full-feature APK (the only user download): $(stat -c%s "$FULL_APK") bytes"
+            echo "Sideload-safe APK (CI validation only, not distributed): $(stat -c%s "$SIDELOAD_APK") bytes"
+            echo "Full-feature APK SHA-256:"
+            sha256sum "$FULL_APK"
+          } | tee qa-apk/APK-SIZE-REPORT.txt
+          cp "$FULL_APK" qa-apk/mitra.apk
           cd qa-apk
-          sha256sum mitra-full-debug.apk mitra-sideload-safe.apk > SHA256SUMS.txt
+          sha256sum mitra.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: anji-offline-assistant-verified-debug-apk
+          name: mitra-single-apk
           path: qa-apk/
           if-no-files-found: error
