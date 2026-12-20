@@ -65,11 +65,38 @@ class WakeWordForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { requestSessionStop(); stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> {
+                requestSessionStop()
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_START -> startHandsFreeSession()
-            else -> stopSelf()
+            null -> {
+                // Android may recreate a sticky foreground service with a null intent
+                // after reclaiming its process. Resume only if the user had left
+                // hands-free enabled; an explicit Stop clears this persisted flag.
+                if (WakeWordSessionState.isActive(this)) startHandsFreeSession()
+                else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        return if (active && !stopped.get()) START_STICKY else START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // stopWithTask=false keeps this foreground service alive when the launcher
+        // task is swiped away. Re-post the ongoing notification as the visible
+        // indicator; do not stop the microphone session with the Activity.
+        if (active && !stopped.get()) {
+            updateNotification("Mitra is still listening in the background · say Mitra to wake")
+        }
     }
 
     private fun failStartup(reason: String) {
