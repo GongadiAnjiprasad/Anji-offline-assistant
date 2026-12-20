@@ -168,6 +168,7 @@ jobs:
           sha256sum mitra.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
         with:
           name: mitra-signed-release-apk
           path: qa-apk/
