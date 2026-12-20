@@ -58,12 +58,12 @@ jobs:
           set -euo pipefail
           cd qa-apk
           test -s mitra.apk
-          sha256sum --check SHA256SUMS-SIDELOAD.txt
-          test -s APK-SIZE-REPORT-SIDELOAD.txt
-          cd ../qa-sideload
-          test -s mitra-sideload-safe.apk
           sha256sum --check SHA256SUMS.txt
           test -s APK-SIZE-REPORT.txt
+          cd ../qa-sideload
+          test -s mitra-sideload-safe.apk
+          sha256sum --check SHA256SUMS-SIDELOAD.txt
+          test -s APK-SIZE-REPORT-SIDELOAD.txt
           cd ..
 
       - name: Publish immutable per-commit APK release
@@ -78,8 +78,8 @@ jobs:
 
             - `mitra.apk`: full-feature signed Android APK with notification-listener capability.
             - `mitra-sideload-safe.apk`: reduced sideload build; notification-listener service is removed from its merged manifest. Notification reading and inline replies are unavailable in this variant.
-            - `SHA256SUMS.txt` in each APK folder: SHA-256 checksum.
-            - `APK-SIZE-REPORT.txt` in each APK folder: build size and checksum audit.
+            - `SHA256SUMS.txt` and `APK-SIZE-REPORT.txt`: full-feature APK checksum and audit.
+            - `SHA256SUMS-SIDELOAD.txt` and `APK-SIZE-REPORT-SIDELOAD.txt`: reduced sideload APK checksum and audit.
 
             The reduced variant may avoid a Play Protect rule associated with notification-listener access, but Google may still block it for other reasons. This is not Google approval or a Play Protect clearance. Never disable Play Protect to install it.
 
