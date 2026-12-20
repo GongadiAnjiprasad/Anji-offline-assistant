@@ -84,7 +84,7 @@ jobs:
         run: gradle -p android --no-daemon assembleRelease
       - name: Build release-signed reduced sideload APK
         if: env.MITRA_RELEASE_SIGNING_READY == 'true'
-        run: gradle -p android --no-daemon -I android/sideload-release-signing.gradle assembleSideload
+        run: gradle -p android --no-daemon -I sideload-release-signing.gradle assembleSideload
       - name: Verify and package reduced sideload APK
         if: env.MITRA_RELEASE_SIGNING_READY == 'true'
         run: |
