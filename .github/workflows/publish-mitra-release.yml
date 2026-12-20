@@ -1,10 +1,10 @@
-name: Publish Mitra APK release
+name: Publish Mitra signed APK release
 
 on:
-  push:
+  workflow_run:
+    workflows: ["Build and test"]
+    types: [completed]
     branches: [main]
-    paths:
-      - ".github/workflows/publish-mitra-release.yml"
 
 permissions:
   contents: write
@@ -12,41 +12,64 @@ permissions:
 
 jobs:
   publish:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Download the verified APK artifact from the successful main CI run
+      - name: Check whether this CI run produced a signed release APK
+        id: artifact
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          count="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "mitra-signed-release-apk" and .expired == false)] | length')"
+          if [ "$count" -gt 0 ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "No signed release artifact exists for CI run ${RUN_ID}; publication is safely skipped."
+          fi
+
+      - name: Download the signed APK from the exact successful CI run
+        if: steps.artifact.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: anji-offline-assistant-verified-debug-apk
+          name: mitra-signed-release-apk
           path: qa-apk
-          repository: GongadiAnjiprasad/Anji-offline-assistant
-          run-id: 50511593560
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify checksums and package the APKs
-        shell: bash
+      - name: Verify checksum and package contents
+        if: steps.artifact.outputs.available == 'true'
         run: |
           set -euo pipefail
           cd qa-apk
+          test -s mitra.apk
           sha256sum --check SHA256SUMS.txt
+          test -s APK-SIZE-REPORT.txt
           cd ..
-          zip -9 -r mitra-apks-v0.1.0.zip qa-apk/
 
-      - name: Publish public GitHub release
+      - name: Publish immutable per-commit APK release
+        if: steps.artifact.outputs.available == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          target_commitish: ${{ github.sha }}
-          name: Mitra v0.1.0 — Verified Android APKs
+          tag_name: mitra-${{ github.event.workflow_run.head_sha }}
+          target_commitish: ${{ github.event.workflow_run.head_sha }}
+          name: Mitra signed APK — ${{ github.event.workflow_run.head_sha }}
           body: |
-            Verified Android APK bundle built from the successful main-branch CI run.
+            Signed Mitra release APK produced by the successful main-branch Build and test workflow.
 
-            - mitra-full-debug.apk: full-feature QA build (notification listener capability included; requires user-granted notification access).
-            - mitra-sideload-safe.apk: sideload-safe build without notification-listener capability.
-            - SHA256SUMS.txt: SHA-256 checksums.
+            - `mitra.apk`: full-feature signed Android APK with bundled offline models.
+            - `SHA256SUMS.txt`: SHA-256 checksum.
+            - `APK-SIZE-REPORT.txt`: build size and checksum audit.
 
-            Note: model weights are not bundled in these APKs. Import the required local models and grant Android permissions before testing. Physical-device wake-word/background reliability has not yet been validated.
-          files: mitra-apks-v0.1.0.zip
+            Physical-device wake-word reliability, battery impact, and Telugu/Tenglish recognition still require testing on the target phone.
+          files: |
+            qa-apk/mitra.apk
+            qa-apk/SHA256SUMS.txt
+            qa-apk/APK-SIZE-REPORT.txt
           fail_on_unmatched_files: true
           make_latest: true
         env:
