@@ -28,3 +28,15 @@ model; its `MITRA` keyword file is generated locally from the bundled BPE model.
 - Model directory license: Apache License 2.0
 - Model maintainer clarification: https://github.com/k2-fsa/sherpa-onnx/issues/3802
 - Archive SHA-256 is pinned and verified by the Android Gradle build before extraction.
+
+
+The APK also bundles the Telugu VITS voice `syspin-te-male` from
+`codebucketsolutions/bolo-syspin-telugu-male` (revision `6650e4c`).
+The model card identifies the weights as MIT-licensed and the SYSPIN training
+corpus as CC-BY-4.0. The voice is a Sherpa-ONNX-compatible ONNX conversion
+of the SYSPIN Telugu Male model from IISc Bengaluru.
+
+- Model: https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/tree/6650e4c
+- Upstream model card and attribution: https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male
+- Weights license: MIT (see upstream LICENSE)
+- Training corpus license: CC-BY-4.0
