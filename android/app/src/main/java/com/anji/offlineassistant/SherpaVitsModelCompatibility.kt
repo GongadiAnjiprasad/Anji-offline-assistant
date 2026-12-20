@@ -6,7 +6,7 @@ import java.util.Properties
 
 /** File-layout and declared-language gate for user-imported Sherpa VITS models. */
 internal object SherpaVitsModelCompatibility {
-    data class Files(val model: File, val tokens: File, val lexicon: File?)
+    data class Files(val model: File, val tokens: File, val lexicon: File?, val dataDir: File?)
 
     fun resolve(modelDirectory: File, requiredLanguage: String? = null): Files {
         require(modelDirectory.isDirectory) { "Select a TTS model folder." }
