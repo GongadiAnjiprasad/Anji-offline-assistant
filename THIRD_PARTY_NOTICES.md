@@ -40,3 +40,26 @@ of the SYSPIN Telugu Male model from IISc Bengaluru.
 - Upstream model card and attribution: https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male
 - Weights license: MIT (see upstream LICENSE)
 - Training corpus license: CC-BY-4.0
+
+
+The Android APK also bundles the English Piper VITS voice converted for
+sherpa-onnx as `vits-piper-en_US-libritts_r-medium`. The upstream model card
+identifies the LibriTTS-R training dataset as CC BY 4.0; the sherpa-onnx
+conversion and Piper runtime source are documented by the upstream projects.
+The accompanying eSpeak NG phonemizer data is distributed under GPL-3.0.
+
+- Sherpa-ONNX model archive: https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2
+- Model card: https://huggingface.co/csukuangfj/vits-piper-en_US-libritts_r-medium
+- Training dataset and license: http://www.openslr.org/141/ (CC BY 4.0)
+- eSpeak NG: https://github.com/espeak-ng/espeak-ng (GPL-3.0)
+
+The Android APK also bundles the LiteRT-LM Qwen3-0.6B INT4 model from
+`litert-community/Qwen3-0.6B`, pinned to revision
+`e6bb3e4a1eb3f663153f0c1c12b735d64be657a7`. The model is based on Qwen3-0.6B
+and is distributed under Apache License 2.0. The build pins the model revision
+and checks that the downloaded artifact is larger than the expected minimum
+before adding it to Android assets.
+
+- Model: https://huggingface.co/litert-community/Qwen3-0.6B/tree/e6bb3e4a1eb3f663153f0c1c12b735d64be657a7
+- License: https://www.apache.org/licenses/LICENSE-2.0
+- Runtime: https://ai.google.dev/edge/litert-lm

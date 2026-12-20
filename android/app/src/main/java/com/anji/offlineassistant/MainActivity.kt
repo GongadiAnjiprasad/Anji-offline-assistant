@@ -1806,12 +1806,10 @@ No account is created, so account deletion is not applicable. This notice descri
             val messages = mutableListOf<String>()
             try {
                 withContext(Dispatchers.IO) {
-                    val brainDirectory = File(filesDir, "local-brain")
-                    if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any {
-                            it.isFile && it.extension.equals("litertlm", true)
-                        } == true
-                    ) {
-                        localBrain.initialize(brainDirectory)
+                    val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this@MainActivity)
+                    localBrain.initialize(brainDirectory)
+                    check(localBrain.state == LocalBrain.State.READY) {
+                        "Bundled offline AI model could not be loaded: ${localBrain.lastError ?: "unknown model error"}"
                     }
                     val semanticDirectory = File(filesDir, "semantic-model")
                     val semanticModel = File(semanticDirectory, "model.tflite")
@@ -1827,10 +1825,12 @@ No account is created, so account deletion is not applicable. This notice descri
                         semanticModelId = "semantic-v2:" + semanticModel.length() + ":" +
                             tokenizerFile.length() + ":" + semanticModel.lastModified()
                     }
-                    val ttsDirectory = BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
-                    if (isTelugu()) {
-                        sherpaTts.initialize(ttsDirectory, "te-IN")
+                    val ttsDirectory = if (isTelugu()) {
+                        BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                    } else {
+                        BundledEnglishTtsModelInstaller.ensureInstalled(this@MainActivity)
                     }
+                    sherpaTts.initialize(ttsDirectory, selectedLanguage)
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
                 if (semanticEmbedder != null) {

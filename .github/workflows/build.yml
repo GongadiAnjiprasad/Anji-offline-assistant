@@ -54,7 +54,33 @@ jobs:
             exit 1
           fi
           echo "PASS: sideload APK has no notification-listener service declaration."
-      - name: Verify Android release variant compiles (unsigned)
+      - name: Configure Mitra release signing (when repository secrets are present)
+        env:
+          MITRA_KEYSTORE_BASE64: ${{ secrets.MITRA_KEYSTORE_BASE64 }}
+          MITRA_STORE_PASSWORD: ${{ secrets.MITRA_STORE_PASSWORD }}
+          MITRA_KEY_ALIAS: ${{ secrets.MITRA_KEY_ALIAS }}
+          MITRA_KEY_PASSWORD: ${{ secrets.MITRA_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$MITRA_KEYSTORE_BASE64" ] && [ -n "$MITRA_STORE_PASSWORD" ] && [ -n "$MITRA_KEY_ALIAS" ] && [ -n "$MITRA_KEY_PASSWORD" ]; then
+            mkdir -p "$RUNNER_TEMP/mitra-signing"
+            printf '%s' "$MITRA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mitra-signing/mitra-release.jks"
+            test -s "$RUNNER_TEMP/mitra-signing/mitra-release.jks"
+            echo "MITRA_RELEASE_SIGNING_READY=true" >> "$GITHUB_ENV"
+            echo "MITRA_KEYSTORE_PATH=$RUNNER_TEMP/mitra-signing/mitra-release.jks" >> "$GITHUB_ENV"
+            echo "MITRA_STORE_PASSWORD=$MITRA_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "MITRA_KEY_ALIAS=$MITRA_KEY_ALIAS" >> "$GITHUB_ENV"
+            echo "MITRA_KEY_PASSWORD=$MITRA_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Release signing secrets found; release APK will be signed."
+          else
+            echo "MITRA_RELEASE_SIGNING_READY=false" >> "$GITHUB_ENV"
+            echo "Release signing secrets are not configured; no user-installable artifact will be published."
+          fi
+      - name: Build signed release APK when signing is configured
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        run: gradle -p android --no-daemon assembleRelease
+      - name: Compile unsigned release variant when signing is not configured
+        if: env.MITRA_RELEASE_SIGNING_READY != 'true'
         run: gradle -p android --no-daemon assembleRelease
       - name: Enable KVM
         run: |
@@ -117,16 +143,33 @@ jobs:
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -E "^package: name='com.anji.offlineassistant'|^sdkVersion:"
-      - name: Prepare verified QA APK bundle
+      - name: Prepare single-install Mitra APK bundle and report exact sizes
         run: |
+          set -euo pipefail
           mkdir -p qa-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk qa-apk/mitra-full-debug.apk
-          cp android/app/build/outputs/apk/sideload/app-sideload.apk qa-apk/mitra-sideload-safe.apk
+          SIDELOAD_APK=android/app/build/outputs/apk/sideload/app-sideload.apk
+          test -s "$SIDELOAD_APK"
+          if [ "$MITRA_RELEASE_SIGNING_READY" != "true" ]; then
+            echo "No APK artifact uploaded: configure the four MITRA release-signing repository secrets first."
+            exit 0
+          fi
+          RELEASE_APK=android/app/build/outputs/apk/release/app-release.apk
+          test -s "$RELEASE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$RELEASE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$RELEASE_APK" | grep -F "name='com.anji.offlineassistant'"
+          {
+            echo "Mitra signed release APK audit"
+            echo "Full-feature release APK: $(stat -c%s "$RELEASE_APK") bytes"
+            echo "SHA-256:"
+            sha256sum "$RELEASE_APK"
+          } | tee qa-apk/APK-SIZE-REPORT.txt
+          cp "$RELEASE_APK" qa-apk/mitra.apk
           cd qa-apk
-          sha256sum mitra-full-debug.apk mitra-sideload-safe.apk > SHA256SUMS.txt
+          sha256sum mitra.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
         with:
-          name: anji-offline-assistant-verified-debug-apk
+          name: mitra-signed-release-apk
           path: qa-apk/
           if-no-files-found: error

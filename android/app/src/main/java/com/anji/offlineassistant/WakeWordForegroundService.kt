@@ -153,17 +153,27 @@ class WakeWordForegroundService : Service() {
         }
         tts = SherpaOfflineTts()
         try {
-            val ttsDirectory = BundledTtsModelInstaller.ensureInstalled(this)
-            // The bundled VITS voice is Telugu. English speech can use an installed
-            // Android offline English voice until a separately validated English model is bundled.
-            if (language.startsWith("te")) tts?.initialize(ttsDirectory, language)
+            val ttsDirectory = if (language.startsWith("te")) {
+                BundledTtsModelInstaller.ensureInstalled(this)
+            } else {
+                BundledEnglishTtsModelInstaller.ensureInstalled(this)
+            }
+            tts?.initialize(ttsDirectory, language)
+            check(tts?.isReady == true) { "The bundled offline voice did not become ready." }
         } catch (t: Throwable) {
-            updateNotification("Bundled Telugu offline speech setup failed: ${t.message ?: t.javaClass.simpleName}")
+            failStartup("Bundled offline ${if (language.startsWith("te")) "Telugu" else "English"} speech setup failed: ${t.message ?: t.javaClass.simpleName}")
+            return
         }
         brain = LiteRtLocalBrain()
-        val brainDirectory = File(filesDir, "local-brain")
-        if (brainDirectory.isDirectory && brainDirectory.listFiles()?.any { it.extension.equals("litertlm", true) } == true) {
-            try { runBlocking { brain?.initialize(brainDirectory) } } catch (_: Exception) { }
+        try {
+            val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this)
+            runBlocking { brain?.initialize(brainDirectory) }
+            check(brain?.state == LocalBrain.State.READY) {
+                "The bundled local AI model did not become ready: ${brain?.lastError ?: "unknown model error"}"
+            }
+        } catch (t: Throwable) {
+            failStartup("Bundled offline AI setup failed: ${t.message ?: t.javaClass.simpleName}")
+            return
         }
         memory = ConversationMemory(this)
         previousConversationIntent = null
@@ -338,10 +348,12 @@ class WakeWordForegroundService : Service() {
             try {
                 tts?.close()
                 tts = SherpaOfflineTts()
-                val ttsDirectory = File(filesDir, "speech-models/tts-vits")
-                if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
-                    tts?.initialize(ttsDirectory, language)
+                val ttsDirectory = if (language.startsWith("te")) {
+                    BundledTtsModelInstaller.ensureInstalled(this)
+                } else {
+                    BundledEnglishTtsModelInstaller.ensureInstalled(this)
                 }
+                tts?.initialize(ttsDirectory, language)
             } catch (_: Throwable) {
                 // Keep the selected language; speakReply will use a compatible offline platform voice if available.
                 try { tts?.close() } catch (_: Throwable) { }
