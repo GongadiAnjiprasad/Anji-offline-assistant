@@ -82,6 +82,42 @@ jobs:
       - name: Compile unsigned release variant when signing is not configured
         if: env.MITRA_RELEASE_SIGNING_READY != 'true'
         run: gradle -p android --no-daemon assembleRelease
+      - name: Build release-signed reduced sideload APK
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        run: gradle -p android --no-daemon -I sideload-release-signing.gradle assembleSideload
+      - name: Verify and package reduced sideload APK
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/sideload/app-sideload.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "name='com.anji.offlineassistant.sideload'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/mitra-sideload-final-manifest.txt
+          if grep -E "NotificationInboxService|android.service.notification.NotificationListenerService" /tmp/mitra-sideload-final-manifest.txt; then
+            echo "ERROR: reduced sideload APK still declares notification-listener access."
+            exit 1
+          fi
+          mkdir -p qa-sideload
+          cp "$APK" qa-sideload/mitra-sideload-safe.apk
+          {
+            echo "Mitra reduced sideload APK audit"
+            echo "Package: com.anji.offlineassistant.sideload"
+            echo "Notification listener: absent from merged APK manifest"
+            echo "APK size: $(stat -c%s "$APK") bytes"
+            echo "SHA-256:"
+            sha256sum "$APK"
+          } | tee qa-sideload/APK-SIZE-REPORT-SIDELOAD.txt
+          cd qa-sideload
+          sha256sum mitra-sideload-safe.apk > SHA256SUMS-SIDELOAD.txt
+          sha256sum --check SHA256SUMS-SIDELOAD.txt
+      - name: Upload reduced sideload APK artifact
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-sideload-safe-apk
+          path: qa-sideload/
+          if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules

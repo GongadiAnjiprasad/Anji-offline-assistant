@@ -15,7 +15,7 @@ jobs:
     if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
-      - name: Check whether this CI run produced a signed release APK
+      - name: Check for both signed APK artifacts from the exact successful CI run
         id: artifact
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -23,15 +23,16 @@ jobs:
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          count="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "mitra-signed-release-apk" and .expired == false)] | length')"
-          if [ "$count" -gt 0 ]; then
+          release_count="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "mitra-signed-release-apk" and .expired == false)] | length')"
+          sideload_count="$(gh api "repos/${REPOSITORY}/actions/runs/${RUN_ID}/artifacts" --jq '[.artifacts[] | select(.name == "mitra-sideload-safe-apk" and .expired == false)] | length')"
+          if [ "$release_count" -gt 0 ] && [ "$sideload_count" -gt 0 ]; then
             echo "available=true" >> "$GITHUB_OUTPUT"
           else
             echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "No signed release artifact exists for CI run ${RUN_ID}; publication is safely skipped."
+            echo "Publication skipped: both full-feature and reduced sideload signed artifacts are required."
           fi
 
-      - name: Download the signed APK from the exact successful CI run
+      - name: Download full-feature signed APK from the exact successful CI run
         if: steps.artifact.outputs.available == 'true'
         uses: actions/download-artifact@v4
         with:
@@ -41,7 +42,17 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Verify checksum and package contents
+      - name: Download reduced sideload signed APK from the exact successful CI run
+        if: steps.artifact.outputs.available == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: mitra-sideload-safe-apk
+          path: qa-sideload
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify both APK checksums and release reports
         if: steps.artifact.outputs.available == 'true'
         run: |
           set -euo pipefail
@@ -49,6 +60,10 @@ jobs:
           test -s mitra.apk
           sha256sum --check SHA256SUMS.txt
           test -s APK-SIZE-REPORT.txt
+          cd ../qa-sideload
+          test -s mitra-sideload-safe.apk
+          sha256sum --check SHA256SUMS-SIDELOAD.txt
+          test -s APK-SIZE-REPORT-SIDELOAD.txt
           cd ..
 
       - name: Publish immutable per-commit APK release
@@ -57,19 +72,25 @@ jobs:
         with:
           tag_name: mitra-${{ github.event.workflow_run.head_sha }}
           target_commitish: ${{ github.event.workflow_run.head_sha }}
-          name: Mitra signed APK — ${{ github.event.workflow_run.head_sha }}
+          name: Mitra signed APKs — ${{ github.event.workflow_run.head_sha }}
           body: |
-            Signed Mitra release APK produced by the successful main-branch Build and test workflow.
+            Signed Mitra APKs produced by the successful main-branch Build and test workflow.
 
-            - `mitra.apk`: full-feature signed Android APK with bundled offline models.
-            - `SHA256SUMS.txt`: SHA-256 checksum.
-            - `APK-SIZE-REPORT.txt`: build size and checksum audit.
+            - `mitra.apk`: full-feature signed Android APK with notification-listener capability.
+            - `mitra-sideload-safe.apk`: reduced sideload build; notification-listener service is removed from its merged manifest. Notification reading and inline replies are unavailable in this variant.
+            - `SHA256SUMS.txt` and `APK-SIZE-REPORT.txt`: full-feature APK checksum and audit.
+            - `SHA256SUMS-SIDELOAD.txt` and `APK-SIZE-REPORT-SIDELOAD.txt`: reduced sideload APK checksum and audit.
 
-            Physical-device wake-word reliability, battery impact, and Telugu/Tenglish recognition still require testing on the target phone.
+            The reduced variant may avoid a Play Protect rule associated with notification-listener access, but Google may still block it for other reasons. This is not Google approval or a Play Protect clearance. Never disable Play Protect to install it.
+
+            Physical-device installation, wake-word reliability, battery impact, and Telugu/Tenglish recognition still require testing on the target phone.
           files: |
             qa-apk/mitra.apk
             qa-apk/SHA256SUMS.txt
             qa-apk/APK-SIZE-REPORT.txt
+            qa-sideload/mitra-sideload-safe.apk
+            qa-sideload/SHA256SUMS-SIDELOAD.txt
+            qa-sideload/APK-SIZE-REPORT-SIDELOAD.txt
           fail_on_unmatched_files: true
           make_latest: true
         env:
