@@ -58,8 +58,8 @@ jobs:
           set -euo pipefail
           cd qa-apk
           test -s mitra.apk
-          sha256sum --check SHA256SUMS.txt
-          test -s APK-SIZE-REPORT.txt
+          sha256sum --check SHA256SUMS-SIDELOAD.txt
+          test -s APK-SIZE-REPORT-SIDELOAD.txt
           cd ../qa-sideload
           test -s mitra-sideload-safe.apk
           sha256sum --check SHA256SUMS.txt
@@ -89,8 +89,8 @@ jobs:
             qa-apk/SHA256SUMS.txt
             qa-apk/APK-SIZE-REPORT.txt
             qa-sideload/mitra-sideload-safe.apk
-            qa-sideload/SHA256SUMS.txt
-            qa-sideload/APK-SIZE-REPORT.txt
+            qa-sideload/SHA256SUMS-SIDELOAD.txt
+            qa-sideload/APK-SIZE-REPORT-SIDELOAD.txt
           fail_on_unmatched_files: true
           make_latest: true
         env:
