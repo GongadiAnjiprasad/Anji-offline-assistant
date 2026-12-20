@@ -41,6 +41,7 @@ internal object SherpaVitsModelCompatibility {
         val tokens = File(modelDirectory, "tokens.txt")
         require(tokens.isFile && tokens.length() > 0L) { "TTS folder must contain tokens.txt." }
         val lexicon = File(modelDirectory, "lexicon.txt").takeIf { it.isFile && it.length() > 0L }
-        return Files(models.single(), tokens, lexicon)
+        val dataDir = File(modelDirectory, "espeak-ng-data").takeIf { it.isDirectory }
+        return Files(models.single(), tokens, lexicon, dataDir)
     }
 }
