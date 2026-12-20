@@ -8,11 +8,28 @@ import com.k2fsa.sherpa.onnx.OfflineWhisperModelConfig
 import java.io.File
 
 internal object WhisperLanguageSupport {
-    fun supportsTeluguEnglish(tokensText: String): Boolean {
-        val symbols = tokensText.lineSequence()
-            .mapNotNull { line -> line.trim().split(Regex("\\s+")).firstOrNull() }
-            .toSet()
-        return "<|en|>" in symbols && "<|te|>" in symbols
+    /**
+     * sherpa-onnx's official Whisper token file stores byte-BPE symbols as
+     * Base64 plus an integer ID. Language control tokens such as <|en|> and
+     * <|te|> are built into Whisper's multilingual tokenizer, not listed as
+     * literal rows in this vocabulary file.
+     *
+     * The pinned upstream sherpa-onnx-whisper-tiny release is the multilingual
+     * model (not tiny.en). Validate its complete 50,257-row vocabulary shape.
+     */
+    fun isOfficialMultilingualWhisperTinyVocabulary(tokensText: String): Boolean {
+        val rows = tokensText.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.split(Regex("\\s+")) }
+            .toList()
+        if (rows.size != 50_257) return false
+        if (rows.first().size != 2 || rows.first()[0] != "IQ==" || rows.first()[1] != "0") return false
+        return rows.withIndex().all { (index, columns) ->
+            columns.size == 2 &&
+                columns[0].matches(Regex("[A-Za-z0-9+/=]+")) &&
+                columns[1].toIntOrNull() == index
+        }
     }
 }
 
@@ -34,7 +51,7 @@ class SherpaOfflineAsr(
             if (!listOf("encoder.onnx", "decoder.onnx", "tokens.txt")
                     .all { File(modelDir, it).isFile && File(modelDir, it).length() > 0L }) return false
             return try {
-                WhisperLanguageSupport.supportsTeluguEnglish(File(modelDir, "tokens.txt").readText())
+                WhisperLanguageSupport.isOfficialMultilingualWhisperTinyVocabulary(File(modelDir, "tokens.txt").readText())
             } catch (_: Exception) {
                 false
             }

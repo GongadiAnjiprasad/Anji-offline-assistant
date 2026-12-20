@@ -1,3 +1,147 @@
+
+import java.io.File
+import java.net.URL
+import java.security.MessageDigest
+
+val bundledWakeWordAssets = layout.buildDirectory.dir("generated/wakeWordAssets")
+val prepareBundledWakeWordModel by tasks.registering {
+    outputs.dir(bundledWakeWordAssets)
+    doLast {
+        val root = layout.buildDirectory.dir("wake-word-model-download").get().asFile
+        delete(root)
+        val extractDir = File(root, "extract").apply { mkdirs() }
+        val archive = File(root, "sherpa-onnx-kws-gigaspeech.tar.bz2")
+        val modelUrl = URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01.tar.bz2")
+        modelUrl.openConnection().apply {
+            connectTimeout = 30_000
+            readTimeout = 180_000
+        }.getInputStream().use { input ->
+            archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+        }
+
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(archive.readBytes())
+            .joinToString("") { "%02x".format(it) }
+        check(digest == "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a") {
+            "The downloaded sherpa-onnx wake-word archive failed SHA-256 verification."
+        }
+
+        project.exec {
+            workingDir = root
+            commandLine("tar", "-xjf", archive.absolutePath, "-C", extractDir.absolutePath)
+        }
+        val modelDir = File(extractDir, "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01")
+        val files = listOf(
+            "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
+            "joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
+            "tokens.txt",
+            "bpe.model"
+        )
+        val assetDir = File(bundledWakeWordAssets.get().asFile, "wake-word")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated wake-word asset directory." }
+        files.forEach { name ->
+            val source = File(modelDir, name)
+            check(source.isFile && source.length() > 0L) { "The upstream archive is missing required file: $name" }
+            source.copyTo(File(assetDir, name), overwrite = true)
+        }
+    }
+}
+
+
+val bundledTtsAssets = layout.buildDirectory.dir("generated/bundledTtsAssets")
+val prepareBundledTtsModel by tasks.registering {
+    outputs.dir(bundledTtsAssets)
+    doLast {
+        val assetDir = File(bundledTtsAssets.get().asFile, "speech-model/tts-vits")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated Telugu TTS asset directory." }
+        val files = mapOf(
+            "model.onnx" to "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true",
+            "tokens.txt" to "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true"
+        )
+        files.forEach { (name, sourceUrl) ->
+            URL(sourceUrl).openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 300_000
+            }.getInputStream().use { input ->
+                File(assetDir, name).outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            check(File(assetDir, name).isFile && File(assetDir, name).length() > 100L) {
+                "Official Telugu VITS download is missing or truncated: $name"
+            }
+        }
+        File(assetDir, "mitra-tts.properties").writeText(
+            "language=te\nengine=sherpa-onnx-vits\n",
+            Charsets.UTF_8
+        )
+    }
+}
+
+val bundledAsrAssets = layout.buildDirectory.dir("generated/bundledAsrAssets")
+val prepareBundledAsrModel by tasks.registering {
+    outputs.dir(bundledAsrAssets)
+    doLast {
+        val root = layout.buildDirectory.dir("asr-model-download").get().asFile
+        delete(root)
+        val extractDir = File(root, "extract").apply { mkdirs() }
+        val archive = File(root, "sherpa-onnx-whisper-tiny.tar.bz2")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-tiny.tar.bz2")
+            .openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 300_000
+            }.getInputStream().use { input ->
+                archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+        project.exec {
+            workingDir = root
+            commandLine("tar", "-xjf", archive.absolutePath, "-C", extractDir.absolutePath)
+        }
+        val modelDir = File(extractDir, "sherpa-onnx-whisper-tiny")
+        val assetDir = File(bundledAsrAssets.get().asFile, "speech-model/whisper-multilingual")
+        delete(assetDir)
+        check(assetDir.mkdirs()) { "Could not create generated Whisper ASR asset directory." }
+        val files = mapOf(
+            "tiny-encoder.int8.onnx" to "encoder.onnx",
+            "tiny-decoder.int8.onnx" to "decoder.onnx",
+            "tiny-tokens.txt" to "tokens.txt"
+        )
+        files.forEach { (sourceName, targetName) ->
+            val source = File(modelDir, sourceName)
+            check(source.isFile && source.length() > 0L) {
+                "Official multilingual Whisper archive is missing $sourceName"
+            }
+            source.copyTo(File(assetDir, targetName), overwrite = true)
+        }
+        // sherpa-onnx Whisper stores byte-BPE token symbols as Base64 + ID.
+        // Language IDs (including en and te) are built into Whisper's multilingual
+        // tokenizer, so they are not literal rows in tiny-tokens.txt.
+        val tokenRows = File(assetDir, "tokens.txt").readLines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .map { it.split(Regex("\\s+")) }
+        check(tokenRows.size == 50_257 &&
+            tokenRows.firstOrNull()?.let { it.size == 2 && it[0] == "IQ==" && it[1] == "0" } == true &&
+            tokenRows.withIndex().all { (index, row) ->
+                row.size == 2 &&
+                    row[0].matches(Regex("[A-Za-z0-9+/=]+")) &&
+                    row[1].toIntOrNull() == index
+            }) {
+            "Bundled Whisper token vocabulary is not the expected official multilingual tiny format."
+        }
+    }
+}
+
+// Both generated model roots must be registered as Android assets. The installer
+// opens wake-word/... and speech-model/... directly through AssetManager.
+android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
+tasks.named("preBuild").configure {
+    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel)
+}
+
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
 android {

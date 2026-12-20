@@ -10,7 +10,7 @@ class AssistantIdentityTest {
     @Test
     fun assistantUsesAgreedNameAndWakePhrase() {
         assertEquals("Mitra", AssistantIdentity.NAME)
-        assertEquals("hey mitra", AssistantIdentity.WAKE_PHRASE)
+        assertEquals("mitra", AssistantIdentity.WAKE_PHRASE)
         assertEquals("Anji", AssistantIdentity.USER_NAME)
     }
 
@@ -21,12 +21,13 @@ class AssistantIdentityTest {
     }
 
     @Test
-    fun sherpaWakeWordLabelsMatchPhraseWithoutFalsePositive() {
-        assertTrue(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
-        assertTrue(AssistantIdentity.matchesWakeWordLabel("@HEY_MITRA"))
-        assertTrue(AssistantIdentity.matchesWakeWordLabel("hey mitra"))
+    fun sherpaWakeWordLabelsMatchSingleWordMitraWithoutFalsePositive() {
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("MITRA"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("@MITRA"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("mitra"))
         assertFalse(AssistantIdentity.matchesWakeWordLabel("hello"))
-        assertFalse(AssistantIdentity.matchesWakeWordLabel("mitra"))
+        assertFalse(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
+        assertFalse(AssistantIdentity.matchesWakeWordLabel("hey mitra"))
     }
 
     @Test
@@ -43,6 +44,7 @@ class AssistantIdentityTest {
         assertTrue(prompt.contains("saved memories"))
         assertTrue(prompt.contains("driving mode"))
     }
+
     @Test
     fun assistantDisplayNameCanBeChangedAndPersistsAcrossStoreInstances() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -66,5 +68,4 @@ class AssistantIdentityTest {
         assertEquals(null, firstStore.adoptNameFrom("Inka nunchi coffee tagudam"))
         assertEquals("Mitra", firstStore.assistantName())
     }
-
 }

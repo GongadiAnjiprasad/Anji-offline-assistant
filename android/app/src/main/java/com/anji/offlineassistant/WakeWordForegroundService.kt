@@ -65,11 +65,38 @@ class WakeWordForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            ACTION_STOP -> { requestSessionStop(); stopSelf(); return START_NOT_STICKY }
+            ACTION_STOP -> {
+                requestSessionStop()
+                stopSelf()
+                return START_NOT_STICKY
+            }
             ACTION_START -> startHandsFreeSession()
-            else -> stopSelf()
+            null -> {
+                // Android may recreate a sticky foreground service with a null intent
+                // after reclaiming its process. Resume only if the user had left
+                // hands-free enabled; an explicit Stop clears this persisted flag.
+                if (WakeWordSessionState.isActive(this)) startHandsFreeSession()
+                else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+            }
+            else -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
         }
-        return START_NOT_STICKY
+        return if (active && !stopped.get()) START_STICKY else START_NOT_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        // stopWithTask=false keeps this foreground service alive when the launcher
+        // task is swiped away. Re-post the ongoing notification as the visible
+        // indicator; do not stop the microphone session with the Activity.
+        if (active && !stopped.get()) {
+            updateNotification("Mitra is still listening in the background · say Mitra to wake")
+        }
     }
 
     private fun failStartup(reason: String) {
@@ -89,8 +116,8 @@ class WakeWordForegroundService : Service() {
         if (active) {
             WakeWordSessionState.setActive(this, true)
             updateNotification(
-                if (callActive) "Cellular call active · Hey Mitra listening paused"
-                else "Hands-free active · waiting for wake word · local voice processing"
+                if (callActive) "Cellular call active · Mitra listening paused"
+                else "Hands-free active · waiting for Mitra · local voice processing"
             )
             return
         }
@@ -113,15 +140,25 @@ class WakeWordForegroundService : Service() {
         val prefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
         language = prefs.getString("language", "en-IN") ?: "en-IN"
         assistantMode = AssistantMode.fromStored(prefs.getString("assistant_mode", null))
+        try {
+            BundledAsrModelInstaller.ensureInstalled(this)
+        } catch (failure: Throwable) {
+            failStartup("Built-in Telugu + English voice model setup failed: ${failure.message ?: failure.javaClass.simpleName}")
+            return
+        }
         asr = SherpaOfflineAsr(this)
         if (asr?.isModelInstalled != true) {
-            failStartup("Offline speech model missing. Open Mitra and import the Telugu/English ASR model.")
+            failStartup("The built-in Telugu + English voice model is incomplete. Reinstall Mitra.")
             return
         }
         tts = SherpaOfflineTts()
-        val ttsDirectory = File(filesDir, "speech-models/tts-vits")
-        if (ttsDirectory.isDirectory && ttsDirectory.listFiles()?.any { it.extension.equals("onnx", true) } == true) {
-            try { tts?.initialize(ttsDirectory, language) } catch (t: Exception) { updateNotification("Offline TTS unavailable: ${t.message ?: "model compatibility error"}") }
+        try {
+            val ttsDirectory = BundledTtsModelInstaller.ensureInstalled(this)
+            // The bundled VITS voice is Telugu. English speech can use an installed
+            // Android offline English voice until a separately validated English model is bundled.
+            if (language.startsWith("te")) tts?.initialize(ttsDirectory, language)
+        } catch (t: Throwable) {
+            updateNotification("Bundled Telugu offline speech setup failed: ${t.message ?: t.javaClass.simpleName}")
         }
         brain = LiteRtLocalBrain()
         val brainDirectory = File(filesDir, "local-brain")
@@ -498,7 +535,7 @@ class WakeWordForegroundService : Service() {
         } else if (active && !stopped.get()) {
             speechGate.resume()
             try { tts?.resume() } catch (_: Exception) { }
-            updateNotification("Call ended · resuming Hey Mitra wake listening")
+            updateNotification("Call ended · resuming Mitra wake listening")
             try {
                 restartWakeDetector()
             } catch (t: Throwable) {
