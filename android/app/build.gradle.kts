@@ -79,6 +79,55 @@ val prepareBundledTtsModel by tasks.registering {
     }
 }
 
+val bundledEnglishTtsAssets = layout.buildDirectory.dir("generated/bundledEnglishTtsAssets")
+val prepareBundledEnglishTtsModel by tasks.registering {
+    outputs.dir(bundledEnglishTtsAssets)
+    doLast {
+        val root = layout.buildDirectory.dir("english-tts-model-download").get().asFile
+        delete(root)
+        check(root.mkdirs()) { "Could not create English TTS model download directory." }
+        val archive = File(root, "vits-piper-en_US-lessac-medium.tar.bz2")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-lessac-medium.tar.bz2")
+            .openConnection().apply { connectTimeout = 30_000; readTimeout = 300_000 }
+            .getInputStream().use { input -> archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+        check(archive.length() > 10_000_000L) { "English Piper TTS archive is missing or truncated." }
+        val extracted = File(root, "extract").apply { mkdirs() }
+        project.exec { workingDir = root; commandLine("tar", "-xjf", archive.absolutePath, "-C", extracted.absolutePath) }
+        val source = File(extracted, "vits-piper-en_US-lessac-medium")
+        val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
+            ?: error("English Piper archive does not contain its ONNX voice.")
+        val tokens = File(source, "tokens.txt")
+        val phonemes = File(source, "espeak-ng-data")
+        check(tokens.isFile && tokens.length() > 100L && phonemes.isDirectory) {
+            "English Piper archive is missing tokens.txt or espeak-ng-data."
+        }
+        val target = File(bundledEnglishTtsAssets.get().asFile, "speech-model/tts-vits-en")
+        delete(target)
+        check(target.mkdirs()) { "Could not create English TTS asset directory." }
+        onnx.copyTo(File(target, "model.onnx"), overwrite = true)
+        tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
+        phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
+        File(target, "mitra-tts.properties").writeText("language=en\\nengine=sherpa-onnx-vits\\n", Charsets.UTF_8)
+    }
+}
+
+val bundledLocalBrainAssets = layout.buildDirectory.dir("generated/bundledLocalBrainAssets")
+val prepareBundledLocalBrainModel by tasks.registering {
+    outputs.dir(bundledLocalBrainAssets)
+    doLast {
+        val target = File(bundledLocalBrainAssets.get().asFile, "local-brain")
+        delete(target)
+        check(target.mkdirs()) { "Could not create local AI model asset directory." }
+        val model = File(target, "Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm")
+        val url = "https://huggingface.co/litert-community/Qwen3-0.6B/resolve/e6bb3e4a1eb3f663153f0c1c12b735d64be657a7/Qwen3-0.6B_dynamic_wi4b32_afp32.litertlm?download=true"
+        URL(url).openConnection().apply { connectTimeout = 30_000; readTimeout = 600_000 }
+            .getInputStream().use { input -> model.outputStream().use { output -> input.copyTo(output, 1024 * 1024) } }
+        check(model.isFile && model.length() > 250L * 1024L * 1024L) {
+            "Bundled LiteRT-LM Qwen3 model is missing or truncated."
+        }
+    }
+}
+
 val bundledAsrAssets = layout.buildDirectory.dir("generated/bundledAsrAssets")
 val prepareBundledAsrModel by tasks.registering {
     outputs.dir(bundledAsrAssets)
@@ -137,9 +186,9 @@ val prepareBundledAsrModel by tasks.registering {
 // opens wake-word/... and speech-model/... directly through AssetManager.
 android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
 android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
+android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)\nandroid.sourceSets.getByName("main").assets.srcDir(bundledEnglishTtsAssets)\nandroid.sourceSets.getByName("main").assets.srcDir(bundledLocalBrainAssets)
 tasks.named("preBuild").configure {
-    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel)
+    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
 }
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
