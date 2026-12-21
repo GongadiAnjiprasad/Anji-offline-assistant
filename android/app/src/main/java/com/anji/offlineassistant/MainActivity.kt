@@ -1923,7 +1923,12 @@ No account is created, so account deletion is not applicable. This notice descri
                     }
                     sherpaTts.initialize(ttsDirectory, selectedLanguage)
                     // Do a real local synthesis before reporting READY; loading the native model alone is insufficient.
-                    sherpaTts.generateSamplesForTest(if (isTelugu()) "నమస్కారం" else "Welcome")
+                    val readinessSpeech = if (prefs.getBoolean("first_run_welcome_complete", false)) {
+                        if (isTelugu()) "నమస్కారం" else "Welcome"
+                    } else {
+                        FirstRunWelcome.greeting(selectedLanguage)
+                    }
+                    sherpaTts.generateSamplesForTest(readinessSpeech)
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
                 if (semanticEmbedder != null) {
