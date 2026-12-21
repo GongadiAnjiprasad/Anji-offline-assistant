@@ -8,7 +8,7 @@ import org.junit.Test
 class FirstRunWelcomeTest {
     @Test fun greetingMakesTheUserTheBossAndIsLanguageAware() {
         assertTrue(FirstRunWelcome.greeting("en-IN").contains("you're the Boss"))
-        assertTrue(FirstRunWelcome.greeting("te-IN").contains("Boss నువ్వే"))
+        assertTrue(FirstRunWelcome.greeting("te-IN").contains("బాస్ నువ్వే"))
     }
 
     @Test fun extractsExplicitEnglishAndTenglishNames() {
