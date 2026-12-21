@@ -71,6 +71,9 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private val localBrain by lazy { LiteRtLocalBrain { cacheDir } }
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
+    @Volatile private var localModelsReady = false
+    private var pendingFirstRunWelcome = false
+    private var awaitingFirstRunName = false
     private var wakeButton: Button? = null
     private var modeButton: Button? = null
     private var voiceOrb: VoiceOrbView? = null
@@ -789,7 +792,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
 
         if (normalized in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")) {
-            prefs.edit().remove("notes").apply()
+            prefs.edit().remove("notes").remove("user_display_name").apply()
             memory.clear()
             return if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
         }
@@ -860,6 +863,23 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun handle(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        if (awaitingFirstRunName) {
+            val chosenName = FirstRunWelcome.extractName(clean)
+            if (chosenName == null) {
+                status.text = "I didn't catch your name. Please say your name, or say it slowly."
+                speakOffline("Sorry, I didn't catch that. What name should I call you?", onComplete = { startListening() }, requireSherpa = true)
+                return
+            }
+            awaitingFirstRunName = false
+            prefs.edit().putString("user_display_name", chosenName)
+                .putBoolean("first_run_welcome_complete", true).apply()
+            saveMessage("user", "My name is $chosenName")
+            val welcomeBack = FirstRunWelcome.confirmation(chosenName, selectedLanguage)
+            saveMessage("assistant", welcomeBack)
+            renderConversation()
+            speakOffline(welcomeBack, onComplete = { startHandsFreeSessionNow() }, requireSherpa = true)
+            return
+        }
         val nameChange = assistantProfile.adoptNameFrom(clean)
         if (nameChange != null) {
             saveMessage("user", clean)
@@ -925,7 +945,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             return
         }
         val policyContext = memory.recent(14).dropLast(1).map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-        val conversation = ConversationPolicy.reply(clean, previousConversationIntent, recentContext = policyContext)
+        val savedUserName = prefs.getString("user_display_name", "friend") ?: "friend"
+        val conversation = ConversationPolicy.reply(clean, previousConversationIntent, userName = savedUserName, recentContext = policyContext)
         if (conversation != null) {
             previousConversationIntent = conversation.intent
             saveMessage("assistant", conversation.text)
@@ -1157,9 +1178,13 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun speakOffline(text: String) {
+    private fun speakOffline(text: String, onComplete: (() -> Unit)? = null, requireSherpa: Boolean = false) {
         if (selectedAssistantMode() == AssistantMode.SILENT) {
             status.text = "Silent mode · text reply only"
+            return
+        }
+        if (requireSherpa && !sherpaTts.isReady) {
+            status.text = "Offline neural TTS is not ready. Welcome speech was not played."
             return
         }
         if (sherpaTts.isReady) {
@@ -1167,23 +1192,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 setOrbMode(OrbMode.SPEAKING)
                 try {
                     withContext(Dispatchers.IO) { sherpaTts.speak(text) { level -> runOnUiThread { voiceOrb?.setInputLevel(level) } } }
+                    onComplete?.invoke()
                 } catch (t: Throwable) {
-                    status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}. Trying installed Android offline voice."
-                    speakWithAndroidOfflineVoice(text)
+                    status.text = "Sherpa TTS failed: ${t.message ?: "unknown error"}."
+                    if (onComplete == null) speakWithAndroidOfflineVoice(text)
                 } finally {
                     setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE)
                 }
             }
             return
         }
-        speakWithAndroidOfflineVoice(text)
+        speakWithAndroidOfflineVoice(text, onComplete)
     }
 
-    private fun speakWithAndroidOfflineVoice(text: String) {
+    private fun speakWithAndroidOfflineVoice(text: String, onComplete: (() -> Unit)? = null) {
         val engine = tts ?: return
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { setOrbMode(OrbMode.SPEAKING) }
-            override fun onDone(utteranceId: String?) { setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE) }
+            override fun onDone(utteranceId: String?) { setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE); onComplete?.let { runOnUiThread(it) } }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { setOrbMode(OrbMode.IDLE) }
         })
@@ -1602,6 +1628,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }, "MitraBundledAsrInstall").start()
             return
         }
+        if (!prefs.getBoolean("first_run_welcome_complete", false)) {
+            pendingFirstRunWelcome = true
+            maybeStartFirstRunWelcome()
+            return
+        }
         try {
             val serviceIntent = Intent(this, WakeWordForegroundService::class.java)
                 .setAction(WakeWordForegroundService.ACTION_START)
@@ -1617,6 +1648,31 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             button.text = "Hands-free: Off"
             status.text = "Could not start hands-free service: ${error.message ?: error.javaClass.simpleName}"
         }
+    }
+
+    private fun maybeStartFirstRunWelcome() {
+        if (!pendingFirstRunWelcome || isFinishing || prefs.getBoolean("first_run_welcome_complete", false)) return
+        if (!localModelsReady || localBrain.state != LocalBrain.State.READY || !sherpaTts.isReady) {
+            status.text = "Mitra is preparing the offline AI and neural voice. Welcome starts only when both are ready."
+            return
+        }
+        if (!sherpaAsr.isModelInstalled) {
+            status.text = "Preparing offline speech recognition before the welcome conversation…"
+            return
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 43)
+            status.text = "Allow microphone access to start Mitra's welcome conversation."
+            return
+        }
+        if (selectedAssistantMode() == AssistantMode.SILENT) {
+            status.text = "Silent mode is enabled. Switch to a speaking mode to hear Mitra's first welcome."
+            return
+        }
+        pendingFirstRunWelcome = false
+        awaitingFirstRunName = true
+        status.text = "Mitra is ready. Starting your first conversation…"
+        speakOffline(FirstRunWelcome.greeting(selectedLanguage), onComplete = { startListening() }, requireSherpa = true)
     }
 
     private fun showPrivacyDialog() {
@@ -1853,11 +1909,14 @@ No account is created, so account deletion is not applicable. This notice descri
                 }
                 if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
             } catch (t: Throwable) {
+                localModelsReady = false
                 messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
             }
+            localModelsReady = localBrain.state == LocalBrain.State.READY && sherpaTts.isReady
             if (messages.isNotEmpty() && ::status.isInitialized) {
                 status.text = messages.joinToString(" · ")
             }
+            maybeStartFirstRunWelcome()
         }
     }
 
