@@ -1209,7 +1209,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val engine = tts ?: return
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) { setOrbMode(OrbMode.SPEAKING) }
-            override fun onDone(utteranceId: String?) { setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE); onComplete?.let { runOnUiThread(it) } }
+            override fun onDone(utteranceId: String?) { setOrbMode(if (wakeWordActive) OrbMode.LISTENING else OrbMode.IDLE); onComplete?.let { callback -> runOnUiThread { callback() } } }
             @Deprecated("Deprecated in Java")
             override fun onError(utteranceId: String?) { setOrbMode(OrbMode.IDLE) }
         })
