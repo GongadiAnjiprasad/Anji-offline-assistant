@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.Sync
+
 plugins {
     id("com.android.asset-pack")
 }
@@ -9,22 +11,30 @@ assetPack {
     }
 }
 
-android {
-    sourceSets.getByName("main").assets.srcDirs(
-        project(":app").layout.buildDirectory.dir("generated/wakeWordAssets"),
-        project(":app").layout.buildDirectory.dir("generated/bundledAsrAssets"),
-        project(":app").layout.buildDirectory.dir("generated/bundledTtsAssets"),
-        project(":app").layout.buildDirectory.dir("generated/bundledEnglishTtsAssets"),
-        project(":app").layout.buildDirectory.dir("generated/bundledLocalBrainAssets")
-    )
+val generatedModelAssetRoots = listOf(
+    "generated/wakeWordAssets",
+    "generated/bundledAsrAssets",
+    "generated/bundledTtsAssets",
+    "generated/bundledEnglishTtsAssets",
+    "generated/bundledLocalBrainAssets"
+)
+
+val modelPreparationTasks = listOf(
+    ":app:prepareBundledWakeWordModel",
+    ":app:prepareBundledAsrModel",
+    ":app:prepareBundledTtsModel",
+    ":app:prepareBundledEnglishTtsModel",
+    ":app:prepareBundledLocalBrainModel"
+)
+
+val syncGeneratedModelAssets by tasks.registering(Sync::class) {
+    dependsOn(modelPreparationTasks)
+    generatedModelAssetRoots.forEach { root ->
+        from(project(":app").layout.buildDirectory.dir(root))
+    }
+    into(layout.projectDirectory.dir("src/main/assets"))
 }
 
 tasks.named("preBuild").configure {
-    dependsOn(
-        ":app:prepareBundledWakeWordModel",
-        ":app:prepareBundledAsrModel",
-        ":app:prepareBundledTtsModel",
-        ":app:prepareBundledEnglishTtsModel",
-        ":app:prepareBundledLocalBrainModel"
-    )
+    dependsOn(syncGeneratedModelAssets)
 }
