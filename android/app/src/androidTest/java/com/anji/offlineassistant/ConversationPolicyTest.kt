@@ -38,6 +38,22 @@ class ConversationPolicyTest {
         assertEquals("playful", ConversationPolicy.reply("aatapattinchu", null)!!.intent)
     }
 
+    @Test fun friendlyCheckInsMirrorTeluguAndTenglishNaturally() {
+        val tenglish = ConversationPolicy.reply("Mitra, ela unnav?", null)!!
+        assertEquals("friendly_check_in", tenglish.intent)
+        assertTrue(tenglish.text.startsWith("Nenu super ga unna mawa"))
+
+        val telugu = ConversationPolicy.reply("మిత్రా, ఎలా ఉన్నావు?", null)!!
+        assertEquals("friendly_check_in", telugu.intent)
+        assertTrue(telugu.text.contains("నువ్వెలా ఉన్నావు"))
+    }
+
+    @Test fun asksWhatMitraIsDoingGetsCasualMirroredReply() {
+        val reply = ConversationPolicy.reply("Mitra, em chesthunav?", null)!!
+        assertEquals("friendly_check_in", reply.intent)
+        assertTrue(reply.text.startsWith("Neetho matladuthunna mawa"))
+    }
+
     @Test fun unrelatedMessageFallsThroughToLocalBrain() {
         assertNull(ConversationPolicy.reply("Explain photosynthesis", null))
     }
