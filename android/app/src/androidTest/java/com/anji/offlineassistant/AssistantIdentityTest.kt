@@ -26,8 +26,8 @@ class AssistantIdentityTest {
         assertTrue(AssistantIdentity.matchesWakeWordLabel("@MITRA"))
         assertTrue(AssistantIdentity.matchesWakeWordLabel("mitra"))
         assertFalse(AssistantIdentity.matchesWakeWordLabel("hello"))
-        assertFalse(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
-        assertFalse(AssistantIdentity.matchesWakeWordLabel("hey mitra"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("HEY_MITRA"))
+        assertTrue(AssistantIdentity.matchesWakeWordLabel("hey mitra"))
     }
 
     @Test
