@@ -98,7 +98,9 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 provider = "cpu",
                 modelType = "zipformer2"
             ),
-            keywordsFile = File(modelDirectory, "keywords.txt").absolutePath
+            keywordsFile = File(modelDirectory, "keywords.txt").absolutePath,
+            keywordsScore = 2.0f,
+            keywordsThreshold = 0.15f
         )
         return KeywordSpotter(config = config)
     }
@@ -125,7 +127,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
      * Runs the production KeywordSpotter against supplied PCM. Used by emulator QA
      * to feed locally synthesized speech without depending on emulator microphone routing.
      */
-    internal fun detectsWakeWord(samples: FloatArray, sampleRate: Int): Boolean {
+    internal fun detectsWakeWord(samples: FloatArray, sampleRate: Int, onKeyword: (String) -> Unit = {}): Boolean {
         require(samples.isNotEmpty()) { "No synthetic speech samples supplied." }
         require(sampleRate in 8_000..192_000) { "Unsupported synthetic speech sample rate." }
         check(isModelInstalled) { "Mitra wake-word model is not installed." }
@@ -153,6 +155,7 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                     candidate.decode(candidateStream)
                     val keyword = candidate.getResult(candidateStream).keyword
                     if (keyword.isNotBlank()) {
+                        onKeyword(keyword)
                         candidate.reset(candidateStream)
                         if (AssistantIdentity.matchesWakeWordLabel(keyword)) return true
                     }
