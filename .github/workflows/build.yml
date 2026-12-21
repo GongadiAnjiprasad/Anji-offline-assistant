@@ -146,13 +146,7 @@ jobs:
             adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx
             adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
             adb logcat -c
-            set +e
-            gradle -p android --no-daemon connectedDebugAndroidTest
-            TEST_EXIT=$?
-            set -e
-            mkdir -p android/app/build/reports
-            adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true
-            exit "$TEST_EXIT"
+            set +e; gradle -p android --no-daemon connectedDebugAndroidTest; TEST_EXIT=$?; set -e; mkdir -p android/app/build/reports; adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true; exit "$TEST_EXIT"
       - name: Upload Android emulator diagnostics
         if: always()
         uses: actions/upload-artifact@v4
