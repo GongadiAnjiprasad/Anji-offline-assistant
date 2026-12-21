@@ -49,7 +49,6 @@ object ConversationPolicy {
                 ConversationReply("supportive", "I'm here with you, $userName. Tell me what happened; we can take it one step at a time.")
             }
         }
-        val normalized = value.lowercase()
         val asksHowMitraIs = Regex("""\\b(how are you|how r u|ela unnav|ela unnava|em sangathulu)\\b|ఎలా ఉన్నావు|ఎలా ఉన్నావ్|ఏం సంగతులు""", RegexOption.IGNORE_CASE).containsMatchIn(value)
         if (asksHowMitraIs) {
             val reply = when {
