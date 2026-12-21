@@ -1,9 +1,10 @@
 package com.anji.offlineassistant
 
-/** Bounded retry schedule for recoverable wake-word/audio listener failures. */
+/** Exponential recovery that keeps retrying without a tight loop; delay caps at 30 seconds. */
 internal object WakeWordRecoveryPolicy {
-    const val MAX_ATTEMPTS = 5
-
-    fun delayMs(attempt: Int): Long? =
-        if (attempt in 1..MAX_ATTEMPTS) (500L shl (attempt - 1)).coerceAtMost(8_000L) else null
+    fun delayMs(attempt: Int): Long? {
+        if (attempt <= 0) return null
+        val shift = (attempt - 1).coerceAtMost(6)
+        return (500L shl shift).coerceAtMost(30_000L)
+    }
 }
