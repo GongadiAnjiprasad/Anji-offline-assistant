@@ -30,11 +30,11 @@ import kotlinx.coroutines.runBlocking
  */
 class WakeWordForegroundService : Service() {
     companion object {
-        private const val MAX_WAKE_RESTARTS = WakeWordRecoveryPolicy.MAX_ATTEMPTS
         const val ACTION_START = "com.anji.offlineassistant.action.START_WAKE_WORD"
         const val ACTION_STOP = "com.anji.offlineassistant.action.STOP_WAKE_WORD"
         const val ACTION_WAKE_DETECTED = "com.anji.offlineassistant.action.WAKE_DETECTED"
         const val ACTION_OPEN_UI = "com.anji.offlineassistant.action.OPEN_UI"
+        const val ACTION_NOTIFICATION_DISMISSED = "com.anji.offlineassistant.action.NOTIFICATION_DISMISSED"
         private const val CHANNEL_ID = "wake_word_listener"
         private const val LISTENING_NOTIFICATION_ID = 4101
     }
@@ -59,6 +59,7 @@ class WakeWordForegroundService : Service() {
     @Volatile private var pendingNotificationTarget: NotificationReplyBridge.Target? = null
     private var worker: Thread? = null
     @Volatile private var wakeRestartAttempts = 0
+    @Volatile private var lastMicDiagnosticLevel = ""
     @Volatile private var restartWorker: Thread? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -66,9 +67,23 @@ class WakeWordForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
+                // Only an explicit user Stop clears the persisted hands-free intent.
+                WakeWordSessionState.setActive(this, false)
                 requestSessionStop()
                 stopSelf()
                 return START_NOT_STICKY
+            }
+            ACTION_NOTIFICATION_DISMISSED -> {
+                // Some OEM notification shades allow dismissing an ongoing FGS card.
+                // Re-post the visible microphone indicator without ending the session.
+                if (active && !stopped.get()) {
+                    updateNotification("Mitra is still listening in the background · say Mitra to wake")
+                } else if (WakeWordSessionState.isActive(this)) {
+                    startHandsFreeSession()
+                } else {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
             }
             ACTION_START -> startHandsFreeSession()
             null -> {
@@ -218,7 +233,24 @@ class WakeWordForegroundService : Service() {
                 updateNotification("Wake word detected · listening for your command")
                 worker = Thread({ processOneCommand() }, "AnjiHandsFreeCommand").also { it.start() }
             },
-            onError = { message -> scheduleWakeRestart(message) }
+            onError = { message -> scheduleWakeRestart(message) },
+            onAudioDiagnostics = { rms, peak, sampleCount ->
+                val level = WakeWordAudioDiagnostics.levelLabel(rms)
+                android.util.Log.i(
+                    "MitraWakeWord",
+                    "mic samples=$sampleCount rms=$rms peak=$peak level=$level"
+                )
+                if (level != lastMicDiagnosticLevel) {
+                    lastMicDiagnosticLevel = level
+                    updateNotification(
+                        if (level == "signal") {
+                            "Microphone active · audio detected · waiting for Mitra"
+                        } else {
+                            "Microphone active · very low audio input · check microphone access"
+                        }
+                    )
+                }
+            }
         )
     }
 
@@ -226,15 +258,8 @@ class WakeWordForegroundService : Service() {
     private fun scheduleWakeRestart(message: String) {
         if (!active || stopped.get() || callActive) return
         val attempt = ++wakeRestartAttempts
-        if (attempt > MAX_WAKE_RESTARTS) {
-            active = false
-            WakeWordSessionState.setActive(this, false)
-            updateNotification("Wake-word listener stopped after $MAX_WAKE_RESTARTS recovery attempts: $message. Reopen Mitra to start again.")
-            stopSelf()
-            return
-        }
         val delayMs = WakeWordRecoveryPolicy.delayMs(attempt) ?: return
-        updateNotification("Wake-word error: $message · retry $attempt/$MAX_WAKE_RESTARTS in ${delayMs / 1000}s")
+        updateNotification("Wake-word error: $message · retry $attempt in ${delayMs / 1000}s")
         restartWorker?.interrupt()
         restartWorker = Thread({
             try {
@@ -578,6 +603,11 @@ class WakeWordForegroundService : Service() {
             this, 4103, Intent(this, WakeWordForegroundService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val notificationDismissedIntent = PendingIntent.getService(
+            this, 4104,
+            Intent(this, WakeWordForegroundService::class.java).setAction(ACTION_NOTIFICATION_DISMISSED),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val openUiIntent = PendingIntent.getActivity(
             this, 4102,
             Intent(this, MainActivity::class.java).setAction(ACTION_OPEN_UI)
@@ -589,6 +619,7 @@ class WakeWordForegroundService : Service() {
             .setContentTitle("Mitra · Hands-free")
             .setContentText(message)
             .setContentIntent(openUiIntent)
+            .setDeleteIntent(notificationDismissedIntent)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .addAction(android.R.drawable.ic_media_pause, "Stop listening", stopIntent)
@@ -608,7 +639,9 @@ class WakeWordForegroundService : Service() {
         active = false
         stopped.set(true)
         speechGate.pause()
-        WakeWordSessionState.setActive(this, false)
+        // Preserve the saved user intent on unexpected service destruction so
+        // Android can recreate this sticky foreground service. Explicit Stop and
+        // startup failures clear it before reaching this method.
         restartWorker?.interrupt()
         restartWorker = null
         try { detector?.close() } catch (_: Exception) { }
