@@ -11,13 +11,12 @@ class AssistantIdentityTest {
     fun assistantUsesAgreedNameAndWakePhrase() {
         assertEquals("Mitra", AssistantIdentity.NAME)
         assertEquals("mitra", AssistantIdentity.WAKE_PHRASE)
-        assertEquals("Anji", AssistantIdentity.USER_NAME)
     }
 
     @Test
     fun wakeResponseUsesAgreedPhraseInBothLanguageModes() {
-        assertEquals("Cheppu Anji, em kavali?", AssistantIdentity.wakeResponse("en-IN"))
-        assertEquals("చెప్పు Anji, ఏం కావాలి?", AssistantIdentity.wakeResponse("te-IN"))
+        assertEquals("Cheppu, em kavali?", AssistantIdentity.wakeResponse("en-IN"))
+        assertEquals("చెప్పు, ఏం కావాలి?", AssistantIdentity.wakeResponse("te-IN"))
     }
 
     @Test
@@ -34,7 +33,8 @@ class AssistantIdentityTest {
     fun personaRequiresNaturalContextAwareTeluguEnglishConversation() {
         val prompt = AssistantIdentity.personaInstructions("te-IN")
         assertTrue(prompt.contains("Mitra"))
-        assertTrue(prompt.contains("Anji"))
+        assertTrue(prompt.contains("user"))
+        assertFalse(prompt.contains("Anji"))
         assertTrue(prompt.contains("Tenglish"))
         assertTrue(prompt.contains("situation"))
         assertTrue(prompt.contains("canned"))

@@ -22,7 +22,7 @@ object ConversationPolicy {
     private val continueCue = Regex("""^(inka cheppu|ఇంకా చెప్పు|continue|go on|tell me more)[!. ]*$""", RegexOption.IGNORE_CASE)
     private val greeting = Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)[!. ]*$""", RegexOption.IGNORE_CASE)
 
-    fun reply(raw: String, previousIntent: String?, userName: String = "Anji", recentContext: List<String> = emptyList()): ConversationReply? {
+    fun reply(raw: String, previousIntent: String?, userName: String = "friend", recentContext: List<String> = emptyList()): ConversationReply? {
         val value = raw.trim().replace(Regex("\\s+"), " ")
         if (value.isEmpty()) return null
 
@@ -65,7 +65,7 @@ object ConversationPolicy {
                     "నేను బాగున్నాను మావా! నువ్వెలా ఉన్నావు?"
                 Regex("""\b(ela unnav|ela unnava|em sangathulu)\b""", RegexOption.IGNORE_CASE).containsMatchIn(value) ->
                     "Nenu super ga unna mawa 😄 Nuvvu cheppu, em sangathulu?"
-                else -> "Doing good, Anji! What's happening with you?"
+                else -> "Doing good! What's happening with you?"
             }
             return ConversationReply("friendly_check_in", reply)
         }
@@ -73,7 +73,7 @@ object ConversationPolicy {
             val reply = when {
                 listOf("ఏం చేస్తున్నావు", "ఏం చేస్తున్నావ్").any(value::contains) -> "నీతోనే మాట్లాడుతున్నాను మావా 😄 చెప్పు, ఏం ప్లాన్?"
                 Regex("""\b(em chesthunav|em chestunnav)\b""", RegexOption.IGNORE_CASE).containsMatchIn(value) -> "Neetho matladuthunna mawa 😄 Cheppu, em plan?"
-                else -> "Just here chatting with you, Anji. What's up?"
+                else -> "Just here chatting with you. What's up?"
             }
             return ConversationReply("friendly_check_in", reply)
         }

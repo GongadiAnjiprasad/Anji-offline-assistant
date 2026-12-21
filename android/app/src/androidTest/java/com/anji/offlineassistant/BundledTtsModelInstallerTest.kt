@@ -24,6 +24,21 @@ class BundledTtsModelInstallerTest {
     }
 
     @Test
+    fun installsBundledEnglishVoiceAndSynthesizesTheExactFirstRunGreeting() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val installed = BundledEnglishTtsModelInstaller.ensureInstalled(context)
+        assertTrue(File(installed, "model.onnx").length() > 1_000_000L)
+        assertTrue(File(installed, "tokens.txt").length() > 0L)
+        SherpaOfflineTts().use { tts ->
+            tts.initialize(installed, "en-IN")
+            val (samples, sampleRate) = tts.generateSamplesForTest(FirstRunWelcome.greeting("en-IN"))
+            assertTrue("English first-run greeting returned no samples", samples.isNotEmpty())
+            assertTrue("English first-run greeting returned an invalid sample rate", sampleRate in 8_000..192_000)
+            assertTrue("English first-run greeting generated silent audio", samples.any { kotlin.math.abs(it) > 1.0e-5f })
+        }
+    }
+
+    @Test
     fun repeatedInstallReusesTheValidatedVoiceDirectory() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val first = BundledTtsModelInstaller.ensureInstalled(context)
