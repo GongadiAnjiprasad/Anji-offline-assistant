@@ -277,8 +277,9 @@ android {
 // Register model assets only after all APK build types exist. The Play AAB's
 // playRelease source set intentionally receives no model assets in its base module.
 listOf("debug", "release", "sideload").forEach { variant ->
+    val sourceSet = android.sourceSets.findByName(variant) ?: android.sourceSets.create(variant)
     generatedModelAssetDirectories.forEach { directory ->
-        android.sourceSets.getByName(variant).assets.srcDir(directory)
+        sourceSet.assets.srcDir(directory)
     }
 }
 
