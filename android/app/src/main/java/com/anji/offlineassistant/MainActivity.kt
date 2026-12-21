@@ -860,6 +860,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         conversationScroll.post { conversationScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
+    private fun completeFirstRunName(chosenName: String) {
+        awaitingFirstRunName = false
+        prefs.edit().putString("user_display_name", chosenName)
+            .putBoolean("first_run_welcome_complete", true).apply()
+        saveMessage("user", "My name is $chosenName")
+        val welcomeBack = FirstRunWelcome.confirmation(chosenName, selectedLanguage)
+        saveMessage("assistant", welcomeBack)
+        renderConversation()
+        speakOffline(welcomeBack, onComplete = { startHandsFreeSessionNow() }, requireSherpa = true)
+    }
+
     private fun handle(text: String) {
         val clean = text.trim()
         if (clean.isEmpty()) return
@@ -867,17 +878,27 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val chosenName = FirstRunWelcome.extractName(clean)
             if (chosenName == null) {
                 status.text = "I didn't catch your name. Please say your name, or say it slowly."
-                speakOffline("Sorry, I didn't catch that. What name should I call you?", onComplete = { startListening() }, requireSherpa = true)
+                speakOffline("Sorry, I didn't catch that. What name should I call you?", onComplete = { startListening(autoDetect = true) }, requireSherpa = true)
                 return
             }
-            awaitingFirstRunName = false
-            prefs.edit().putString("user_display_name", chosenName)
-                .putBoolean("first_run_welcome_complete", true).apply()
-            saveMessage("user", "My name is $chosenName")
-            val welcomeBack = FirstRunWelcome.confirmation(chosenName, selectedLanguage)
-            saveMessage("assistant", welcomeBack)
-            renderConversation()
-            speakOffline(welcomeBack, onComplete = { startHandsFreeSessionNow() }, requireSherpa = true)
+            if (clean.any { it.code in 0x0C00..0x0C7F } && !isTelugu()) {
+                selectedLanguage = "te-IN"
+                prefs.edit().putString("language", selectedLanguage).apply()
+                status.text = "Telugu detected. Preparing the matching offline neural voice…"
+                activityScope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val teluguVoice = BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                            sherpaTts.initialize(teluguVoice, selectedLanguage)
+                        }
+                        completeFirstRunName(chosenName)
+                    } catch (failure: Throwable) {
+                        status.text = "Telugu offline voice could not be prepared: ${failure.message ?: failure.javaClass.simpleName}"
+                    }
+                }
+            } else {
+                completeFirstRunName(chosenName)
+            }
             return
         }
         val nameChange = assistantProfile.adoptNameFrom(clean)
@@ -890,7 +911,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         }
         val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
         if (clearRequest) {
-            prefs.edit().remove("notes").apply()
+            prefs.edit().remove("notes").remove("user_display_name").apply()
             memory.clear()
             val reply = if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
             renderConversation()
@@ -1672,7 +1693,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pendingFirstRunWelcome = false
         awaitingFirstRunName = true
         status.text = "Mitra is ready. Starting your first conversation…"
-        speakOffline(FirstRunWelcome.greeting(selectedLanguage), onComplete = { startListening() }, requireSherpa = true)
+        speakOffline(FirstRunWelcome.greeting(selectedLanguage), onComplete = { startListening(autoDetect = true) }, requireSherpa = true)
     }
 
     private fun showPrivacyDialog() {
@@ -1700,14 +1721,14 @@ No account is created, so account deletion is not applicable. This notice descri
             .show()
     }
 
-    private fun startListening() {
+    private fun startListening(autoDetect: Boolean = false) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 41); return
         }
         // Prefer the bundled-in-app Sherpa runtime when the user has imported its model.
         // Otherwise retain Android's offline recognizer as a zero-download fallback.
         if (sherpaAsr.isModelInstalled) {
-            startSherpaListening()
+            startSherpaListening(autoDetect)
             return
         }
         if (Build.VERSION.SDK_INT < 33) {
@@ -1750,14 +1771,14 @@ No account is created, so account deletion is not applicable. This notice descri
      * Captures microphone PCM locally and transcribes it with the imported Sherpa model.
      * Recording is user-triggered, bounded to 15 seconds, and stops after a short silence.
      */
-    private fun startSherpaListening() {
+    private fun startSherpaListening(autoDetect: Boolean = false) {
         if (sherpaRecording) return
         sherpaRecording = true
         status.text = "Preparing offline Telugu/English model…"
         Thread {
             var recorder: AudioRecord? = null
             try {
-                if (!sherpaAsr.initialize(selectedLanguage)) {
+                if (!sherpaAsr.initialize(selectedLanguage, autoDetect = autoDetect)) {
                     runOnUiThread { status.text = "Sherpa model files are incomplete; use Android offline voice or import a valid model." }
                     return@Thread
                 }
