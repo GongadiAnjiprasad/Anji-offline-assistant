@@ -8,10 +8,19 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class WakeWordRecoveryPolicyTest {
-    @Test fun retriesUseBoundedExponentialBackoff() {
-        assertEquals(listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L),
-            (1..5).mapNotNull(WakeWordRecoveryPolicy::delayMs))
+    @Test fun retriesContinueWithCappedExponentialBackoff() {
+        assertEquals(
+            listOf(500L, 1_000L, 2_000L, 4_000L, 8_000L, 16_000L, 30_000L, 30_000L),
+            (1..8).mapNotNull(WakeWordRecoveryPolicy::delayMs)
+        )
         assertNull(WakeWordRecoveryPolicy.delayMs(0))
-        assertNull(WakeWordRecoveryPolicy.delayMs(6))
+        assertNull(WakeWordRecoveryPolicy.delayMs(-1))
+    }
+
+    @Test fun microphoneDiagnosticsDistinguishSilenceFromUsableSignal() {
+        assertEquals("low", WakeWordAudioDiagnostics.levelLabel(0f))
+        assertEquals("low", WakeWordAudioDiagnostics.levelLabel(0.002f))
+        assertEquals("signal", WakeWordAudioDiagnostics.levelLabel(0.01f))
+        assertEquals("low", WakeWordAudioDiagnostics.levelLabel(Float.NaN))
     }
 }

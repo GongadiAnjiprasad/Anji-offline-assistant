@@ -97,16 +97,25 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
             ?: error("English Piper archive does not contain its ONNX voice.")
         val tokens = File(source, "tokens.txt")
-        val phonemes = File(source, "espeak-ng-data")
-        check(tokens.isFile && tokens.length() > 100L && phonemes.isDirectory) {
-            "English Piper archive is missing tokens.txt or espeak-ng-data."
+        check(tokens.isFile && tokens.length() > 100L) {
+            "English Piper archive is missing tokens.txt."
         }
+        // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
+        // English lexicon so ordinary text is converted into model tokens.
+        val lexicon = File(root, "lexicon-en-us.txt")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt")
+            .openConnection().apply { connectTimeout = 30_000; readTimeout = 180_000 }
+            .getInputStream().use { input -> lexicon.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+        check(lexicon.isFile && lexicon.length() > 1_000_000L) { "Official English TTS lexicon is missing or truncated." }
+        val lexiconText = lexicon.readText(Charsets.UTF_8)
+        val hasMitraPronunciation = Regex("(?im)^mitra\\s").containsMatchIn(lexiconText)
         val target = File(bundledEnglishTtsAssets.get().asFile, "speech-model/tts-vits-en")
         delete(target)
         check(target.mkdirs()) { "Could not create English TTS asset directory." }
         onnx.copyTo(File(target, "model.onnx"), overwrite = true)
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
-        phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
+        lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
+        if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
         File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
     }
 }
@@ -260,8 +269,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
-    // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
+    // Official sherpa-onnx Kotlin/JNI runtime. Wake, Whisper ASR and English/Telugu
+    // speech model assets are generated and packaged into the APK at build time.
+    // The LiteRT-LM Qwen model is also packaged as a local APK asset; no runtime download.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.

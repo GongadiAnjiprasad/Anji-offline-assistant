@@ -11,6 +11,8 @@ import java.io.FileOutputStream
  */
 internal object BundledWakeWordModelInstaller {
     private const val ASSET_ROOT = "wake-word"
+    private const val KEYWORD_SCORE = ":3.5"
+    private const val KEYWORD_THRESHOLD = "#0.05"
     private val requiredAssets = listOf(
         "encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx",
         "decoder-epoch-12-avg-2-chunk-16-left-64.onnx",
@@ -20,7 +22,7 @@ internal object BundledWakeWordModelInstaller {
 
     fun ensureInstalled(context: Context): File {
         val target = File(context.filesDir, "wake-word/english-kws")
-        if (SherpaWakeWordDetector(target).isModelInstalled) return target
+        if (isCurrentModel(target)) return target
 
         ModelDirectoryInstaller.install(
             target,
@@ -32,14 +34,16 @@ internal object BundledWakeWordModelInstaller {
                         }
                     }
                 }
-                val keywordPieces = context.assets.open("$ASSET_ROOT/bpe.model").use { model ->
-                    SentencePieceTokenizer.load(model).encode("MITRA").map { it.piece() }
-                }
-                require(keywordPieces.isNotEmpty() && keywordPieces.none { it.isBlank() }) {
-                    "The bundled tokenizer could not encode the Mitra wake phrase."
+                val tokenizer = context.assets.open("$ASSET_ROOT/bpe.model").use(SentencePieceTokenizer::load)
+                val keywordLines = listOf("MITRA", "HEY MITRA", "MEETRA", "MEET RA", "HEY MEETRA", "HEY MEET RA").map { phrase ->
+                    val pieces = tokenizer.encode(phrase).map { it.piece() }
+                    require(pieces.isNotEmpty() && pieces.none { it.isBlank() }) {
+                        "The bundled tokenizer could not encode wake phrase: $phrase"
+                    }
+                    pieces.joinToString(" ") + " $KEYWORD_SCORE $KEYWORD_THRESHOLD @MITRA"
                 }
                 File(staging, "keywords.txt").writeText(
-                    keywordPieces.joinToString(" ") + " @MITRA\n",
+                    keywordLines.joinToString("\n", postfix = "\n"),
                     Charsets.UTF_8
                 )
             },
@@ -55,5 +59,17 @@ internal object BundledWakeWordModelInstaller {
             }
         )
         return target
+    }
+
+    private fun isCurrentModel(directory: File): Boolean {
+        if (!SherpaWakeWordDetector(directory).isModelInstalled) return false
+        val keywords = try {
+            File(directory, "keywords.txt").readText(Charsets.UTF_8)
+        } catch (_: Exception) {
+            return false
+        }
+        return keywords.lineSequence().all { line ->
+            line.isBlank() || (line.contains(KEYWORD_SCORE) && line.contains(KEYWORD_THRESHOLD))
+        }
     }
 }

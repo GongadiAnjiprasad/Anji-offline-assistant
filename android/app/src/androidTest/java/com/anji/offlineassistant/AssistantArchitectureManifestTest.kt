@@ -104,8 +104,11 @@ class AssistantArchitectureManifestTest {
             a 5
         """.trimIndent()
         assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", tokens))
+        assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a :2.0 #0.15 @MITRA", tokens))
+        assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a :2.0 #0.15 @MITRA", "m 1\ni 2\nt 3\nr 4\na 5"))
         assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", "m 1"))
         assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @OTHER", tokens))
+        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m :2.0 #0.15 @MITRA", tokens))
     }
 
     @Test
