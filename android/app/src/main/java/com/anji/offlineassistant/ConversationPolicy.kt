@@ -2,8 +2,8 @@ package com.anji.offlineassistant
 
 /**
  * Small deterministic conversation fallback shared in intent with the desktop policy.
- * It handles clear emotional/playful cues only; open-ended conversation remains the
- * responsibility of an imported local language model.
+ * It handles common social, emotional and playful turns deterministically so the
+ * small local language model is reserved for genuinely open-ended conversation.
  */
 data class ConversationReply(val intent: String, val text: String)
 
@@ -48,6 +48,26 @@ object ConversationPolicy {
             } else {
                 ConversationReply("supportive", "I'm here with you, $userName. Tell me what happened; we can take it one step at a time.")
             }
+        }
+        val normalized = value.lowercase()
+        val asksHowMitraIs = Regex("""\\b(how are you|how r u|ela unnav|ela unnava|em sangathulu)\\b|ఎలా ఉన్నావు|ఎలా ఉన్నావ్|ఏం సంగతులు""", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        if (asksHowMitraIs) {
+            val reply = when {
+                listOf("ఎలా", "ఏం సంగతులు").any(value::contains) ->
+                    "నేను బాగున్నాను మావా! నువ్వెలా ఉన్నావు?"
+                Regex("""\\b(ela unnav|ela unnava|em sangathulu)\\b""", RegexOption.IGNORE_CASE).containsMatchIn(value) ->
+                    "Nenu super ga unna mawa 😄 Nuvvu cheppu, em sangathulu?"
+                else -> "Doing good, Anji! What's happening with you?"
+            }
+            return ConversationReply("friendly_check_in", reply)
+        }
+        if (Regex("""\\b(what are you doing|what're you doing|em chesthunav|em chestunnav)\\b|ఏం చేస్తున్నావు|ఏం చేస్తున్నావ్""", RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+            val reply = when {
+                listOf("ఏం చేస్తున్నావు", "ఏం చేస్తున్నావ్").any(value::contains) -> "నీతోనే మాట్లాడుతున్నాను మావా 😄 చెప్పు, ఏం ప్లాన్?"
+                Regex("""\\b(em chesthunav|em chestunnav)\\b""", RegexOption.IGNORE_CASE).containsMatchIn(value) -> "Neetho matladuthunna mawa 😄 Cheppu, em plan?"
+                else -> "Just here chatting with you, Anji. What's up?"
+            }
+            return ConversationReply("friendly_check_in", reply)
         }
         if (playfulRequest.containsMatchIn(value)) {
             return ConversationReply("playful", "అయ్యో $userName, సరదా mode ON అంటావా! సరే, కానీ overactionకి extra charge ఉంటుంది 😄")
