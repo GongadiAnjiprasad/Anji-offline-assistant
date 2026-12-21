@@ -12,12 +12,12 @@ class MitraVoiceInteractionSessionService : VoiceInteractionSessionService() {
 }
 
 private class MitraVoiceInteractionSession(
-    context: android.content.Context
-) : VoiceInteractionSession(context) {
+    private val hostContext: android.content.Context
+) : VoiceInteractionSession(hostContext) {
     override fun onShow(args: Bundle?, showFlags: Int) {
         super.onShow(args, showFlags)
         startAssistantActivity(
-            Intent(context, MainActivity::class.java).addFlags(
+            Intent(hostContext, MainActivity::class.java).addFlags(
                 Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
             )
         )
