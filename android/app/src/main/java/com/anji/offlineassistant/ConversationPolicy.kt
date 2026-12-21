@@ -50,6 +50,14 @@ object ConversationPolicy {
                 ConversationReply("supportive", "I'm here with you, $userName. Tell me what happened; we can take it one step at a time.")
             }
         }
+        // Greetings take precedence over check-ins, including Telugu-script greetings.
+        if (Regex("""^(hi|hello|hey|hii+|namaste)\b.*$|^(నమస్తే|హాయ్|హలో).*${"$"}""", RegexOption.IGNORE_CASE).matches(value)) {
+            val introducedName = Regex("""(?i)(?:i am|i'm|my name is)\s+([A-Za-z][A-Za-z'-]{1,30})""").find(value)?.groupValues?.get(1)
+            val greetingName = introducedName ?: userName
+            val teluguGreeting = listOf("హాయ్", "హలో", "నమస్తే").any(value::contains)
+            val greetingText = if (teluguGreeting) "హాయ్ $greetingName! చెప్పు, ఎలా ఉన్నావు?" else "Hey $greetingName! Cheppu, em sangathulu?"
+            return ConversationReply("friendly_greeting", greetingText)
+        }
         val asksHowMitraIs = Regex("""\b(how are you|how r u|ela unnav|ela unnava|em sangathulu)\b|ఎలా ఉన్నావు|ఎలా ఉన్నావ్|ఏం సంగతులు""", RegexOption.IGNORE_CASE).containsMatchIn(value)
         if (asksHowMitraIs) {
             val reply = when {
@@ -92,13 +100,6 @@ object ConversationPolicy {
         }
         if (playfulCue.containsMatchIn(value)) {
             return ConversationReply("friendly", "హా హా, బాగుంది $userName! ఇలాగే సరదాగా మాట్లాడుకుందాం 😄")
-        }
-        if (Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)\b.*$""", RegexOption.IGNORE_CASE).matches(value)) {
-            val introducedName = Regex("""(?i)(?:i am|i'm|my name is)\s+([A-Za-z][A-Za-z'-]{1,30})""").find(value)?.groupValues?.get(1)
-            val greetingName = introducedName ?: userName
-            val teluguGreeting = listOf("హాయ్", "హలో", "నమస్తే").any(value::contains)
-            val greetingText = if (teluguGreeting) "హాయ్ $greetingName! చెప్పు, ఎలా ఉన్నావు?" else "Hey $greetingName! Cheppu, em sangathulu?"
-            return ConversationReply("friendly_greeting", greetingText)
         }
         return null
     }
