@@ -25,6 +25,16 @@ object ConversationPolicy {
         val value = raw.trim().replace(Regex("\\s+"), " ")
         if (value.isEmpty()) return null
 
+        if (Regex("""rey\\s+mawa|రేయ్\\s*మావా""", RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+            return ConversationReply("friendly_banter", "రేయ్ మావా, చెప్పు! ఏం సంగతులు?")
+        }
+        val identityQuestion = Regex("""(what name did i tell you|what is my name|what's my name|do you remember my name|నా పేరు ఏంటి|నేను ఏ పేరు చెప్పాను)""", RegexOption.IGNORE_CASE).containsMatchIn(value)
+        if (identityQuestion) {
+            val namePattern = Regex("""(?i)(?:i am|i'm|my name is)\\s+([A-Za-z][A-Za-z'-]{1,30})""")
+            val rememberedName = recentContext.asReversed().firstNotNullOfOrNull { line -> namePattern.find(line)?.groupValues?.get(1) } ?: userName
+            return ConversationReply("memory_recall", "You told me your name is $rememberedName. We're chatting with Mitra, mawa.")
+        }
+
         // Emotional distress always wins over laughter or a playful cue in the same message.
         if (distress.containsMatchIn(value)) {
             return if (tired.containsMatchIn(value)) {
