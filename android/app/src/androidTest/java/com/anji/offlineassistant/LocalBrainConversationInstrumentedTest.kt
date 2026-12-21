@@ -31,6 +31,17 @@ class LocalBrainConversationInstrumentedTest {
             println("MITRA_CONVERSATION_QA MITRA: $firstReply")
             Log.i("MitraConversationQA", "MITRA: $firstReply")
 
+            val streamedPartials = mutableListOf<String>()
+            val streamedReply = brain.replyStream(
+                "Reply in one short friendly sentence: say hello to me.",
+                emptyList(),
+                persona
+            ) { partial -> streamedPartials.add(partial) }
+            assertFalse("The streaming local model returned an empty reply.", streamedReply.isBlank())
+            assertFalse("LiteRT-LM did not emit any partial response chunks.", streamedPartials.isEmpty())
+            assertEquals("The final streamed text must match the accumulated final response.", streamedReply, streamedPartials.last())
+            Log.i("MitraConversationQA", "STREAM_CHUNKS: ${streamedPartials.size}")
+
             val secondUserTurn = "What name did I tell you, and what are we talking about?"
             val contextTurns = listOf("USER: $firstUserTurn", "ASSISTANT: $firstReply")
             val secondReply = brain.reply(secondUserTurn, contextTurns, persona)

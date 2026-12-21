@@ -1050,7 +1050,15 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                         maxSteps = 8
                     ).run(clean, context)
                     val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
-                        localBrain.reply(clean, context, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                        localBrain.replyStream(
+                            clean,
+                            context,
+                            assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode())
+                        ) { partial ->
+                            runOnUiThread {
+                                status.text = if (isTelugu()) "మిత్రా సమాధానం తయారు చేస్తోంది… $partial" else "Mitra is responding… $partial"
+                            }
+                        }
                     saveMessage("assistant", reply)
                     status.text = "Offline AI ready · conversation saved locally"
                     renderConversation()

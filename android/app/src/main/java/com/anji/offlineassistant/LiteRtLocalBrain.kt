@@ -7,6 +7,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,6 +15,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Deterministic validation for user-imported LiteRT-LM model paths. */
 internal object LiteRtModelSelection {
@@ -121,6 +125,14 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
         userMessage: String,
         recentContext: List<String>,
         personaInstructions: String
+    ): String = replyStream(userMessage, recentContext, personaInstructions) { }
+
+    /** Callback-based LiteRT-LM streaming with cumulative partial text for the UI. */
+    override suspend fun replyStream(
+        userMessage: String,
+        recentContext: List<String>,
+        personaInstructions: String,
+        onPartial: (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         lock.withLock {
             val active = conversation
@@ -143,9 +155,50 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     }
                     append(userMessage)
                 }
-                val answer = active.sendMessage(Message.user(prompt)).toString().trim()
-                if (answer.isBlank()) throw IllegalStateException("The local model returned an empty response.")
-                answer
+                val complete = suspendCancellableCoroutine { continuation ->
+                    val answer = StringBuilder()
+                    continuation.invokeOnCancellation {
+                        try { active.cancelProcess() } catch (_: Exception) { }
+                    }
+                    try {
+                        active.sendMessageAsync(prompt, object : MessageCallback {
+                            override fun onMessage(message: Message) {
+                                // LiteRT-LM 0.19.1 Message has no finishReason property.
+                                // This callback emits content chunks; onDone() is the
+                                // authoritative end-of-generation signal in this API.
+                                val chunk = message.toString()
+                                if (chunk.isNotEmpty()) {
+                                    answer.append(chunk)
+                                    onPartial(answer.toString())
+                                }
+                            }
+
+                            override fun onDone() {
+                                val response = answer.toString().trim()
+                                if (continuation.isActive) {
+                                    if (response.isBlank()) {
+                                        continuation.resumeWithException(
+                                            IllegalStateException("The local model returned an empty response.")
+                                        )
+                                    } else {
+                                        // onMessage may include trailing whitespace/newlines.
+                                        // Publish the exact normalized final value so the UI's
+                                        // final streamed partial and persisted transcript agree.
+                                        onPartial(response)
+                                        continuation.resume(response)
+                                    }
+                                }
+                            }
+
+                            override fun onError(throwable: Throwable) {
+                                if (continuation.isActive) continuation.resumeWithException(throwable)
+                            }
+                        })
+                    } catch (failure: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(failure)
+                    }
+                }
+                complete
             } finally {
                 currentState = LocalBrain.State.READY
             }

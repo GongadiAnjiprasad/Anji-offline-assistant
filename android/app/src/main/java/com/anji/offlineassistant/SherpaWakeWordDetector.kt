@@ -153,7 +153,11 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 samples[left] * (1f - fraction) + samples[right] * fraction
             }
         }
-        val padded = input + FloatArray(SAMPLE_RATE)
+        // A live microphone stream has already accumulated acoustic context before
+        // the user says the wake word. Give synthetic QA the same 500 ms of leading
+        // silence, then retain one second of trailing silence so the final keyword
+        // frames and trailing blanks can be decoded.
+        val padded = FloatArray(SAMPLE_RATE / 2) + input + FloatArray(SAMPLE_RATE)
         val candidate = createSpotter()
         val candidateStream = candidate.createStream()
         try {
