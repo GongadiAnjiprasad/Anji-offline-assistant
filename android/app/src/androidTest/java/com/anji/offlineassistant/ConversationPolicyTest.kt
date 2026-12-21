@@ -6,6 +6,18 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationPolicyTest {
+    @Test fun punchlineRequestGetsAPlayfulTeluguMassLine() {
+        val reply = ConversationPolicy.reply("Mitra, oka punch vey mawa", null)!!
+        assertEquals("punchline", reply.intent)
+        assertTrue(reply.text.contains("మావా"))
+    }
+
+    @Test fun punchlineCanUseTheConversationTopic() {
+        val reply = ConversationPolicy.reply("Love meedha punch dialogue cheppu", null)!!
+        assertEquals("punchline", reply.intent)
+        assertTrue(reply.text.contains("ప్రేమ"))
+    }
+
     @Test fun explicitPlayRequestEnablesLightTeasing() {
         assertEquals("playful", ConversationPolicy.reply("tease me", null)!!.intent)
     }
