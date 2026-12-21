@@ -305,3 +305,10 @@ dependencies {
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }
+
+// Ensure generated models exist before AGP validates the install-time asset pack source directory.
+tasks.configureEach {
+    if (name.startsWith("assetPack") && name.endsWith("PreBundleTask")) {
+        dependsOn(":modelassets:syncGeneratedModelAssets")
+    }
+}
