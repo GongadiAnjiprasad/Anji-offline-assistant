@@ -65,7 +65,9 @@ object ConversationPolicy {
         if (Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)\b.*$""", RegexOption.IGNORE_CASE).matches(value)) {
             val introducedName = Regex("""(?i)(?:i am|i'm|my name is)\s+([A-Za-z][A-Za-z'-]{1,30})""").find(value)?.groupValues?.get(1)
             val greetingName = introducedName ?: userName
-            return ConversationReply("friendly_greeting", "Hey $greetingName! Cheppu, em sangathulu?")
+            val teluguGreeting = listOf("హాయ్", "హలో", "నమస్తే").any(value::contains)
+            val greetingText = if (teluguGreeting) "హాయ్ $greetingName! చెప్పు, ఎలా ఉన్నావు?" else "Hey $greetingName! Cheppu, em sangathulu?"
+            return ConversationReply("friendly_greeting", greetingText)
         }
         return null
     }
