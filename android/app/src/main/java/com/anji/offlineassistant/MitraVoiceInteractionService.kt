@@ -38,6 +38,18 @@ class MitraVoiceInteractionService : VoiceInteractionService() {
         }
     }
 
+    override fun onShutdown() {
+        try {
+            stopService(
+                Intent(this, WakeWordForegroundService::class.java)
+                    .setAction(WakeWordForegroundService.ACTION_STOP)
+            )
+        } catch (failure: Throwable) {
+            Log.w(TAG, "Could not stop wake listening after assistant role was removed.", failure)
+        }
+        super.onShutdown()
+    }
+
     companion object {
         private const val TAG = "MitraVoiceInteraction"
     }
