@@ -181,6 +181,10 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                                             IllegalStateException("The local model returned an empty response.")
                                         )
                                     } else {
+                                        // onMessage may include trailing whitespace/newlines.
+                                        // Publish the exact normalized final value so the UI's
+                                        // final streamed partial and persisted transcript agree.
+                                        onPartial(response)
                                         continuation.resume(response)
                                     }
                                 }
