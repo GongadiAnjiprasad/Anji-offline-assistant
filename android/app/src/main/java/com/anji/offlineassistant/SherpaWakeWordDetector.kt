@@ -107,7 +107,11 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
             ),
             keywordsFile = File(modelDirectory, "keywords.txt").absolutePath,
             keywordsScore = 3.5f,
-            keywordsThreshold = 0.05f
+            keywordsThreshold = 0.05f,
+            // The configured list contains overlapping suffixes (MITRA and HEY MITRA,
+            // plus pronunciation aliases). Sherpa recommends more trailing blanks
+            // when keyword token sequences overlap, so let the longer phrase finish.
+            numTrailingBlanks = 8
         )
         return KeywordSpotter(config = config)
     }
