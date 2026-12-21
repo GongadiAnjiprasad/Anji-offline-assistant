@@ -127,7 +127,7 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
         personaInstructions: String
     ): String = replyStream(userMessage, recentContext, personaInstructions) { }
 
-    /** Native LiteRT-LM Flow streaming with cumulative partial text for the UI. */
+    /** Callback-based LiteRT-LM streaming with cumulative partial text for the UI. */
     override suspend fun replyStream(
         userMessage: String,
         recentContext: List<String>,
@@ -163,12 +163,13 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     try {
                         active.sendMessageAsync(prompt, object : MessageCallback {
                             override fun onMessage(message: Message) {
-                                if (message.finishReason == null) {
-                                    val chunk = message.toString()
-                                    if (chunk.isNotEmpty()) {
-                                        answer.append(chunk)
-                                        onPartial(answer.toString())
-                                    }
+                                // LiteRT-LM 0.19.1 Message has no finishReason property.
+                                // This callback emits content chunks; onDone() is the
+                                // authoritative end-of-generation signal in this API.
+                                val chunk = message.toString()
+                                if (chunk.isNotEmpty()) {
+                                    answer.append(chunk)
+                                    onPartial(answer.toString())
                                 }
                             }
 
