@@ -39,6 +39,17 @@ class SherpaOfflineTts : AutoCloseable {
         }
     }
 
+    /** Generate local PCM without playback so instrumentation can feed speech to the real wake-word model. */
+    internal fun generateSamplesForTest(text: String): Pair<FloatArray, Int> {
+        val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
+        val clean = text.trim()
+        require(clean.isNotEmpty()) { "Speech text is empty." }
+        val generated = active.generate(clean)
+        require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
+        require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
+        return generated.samples to generated.sampleRate
+    }
+
     /** Generates and plays speech locally. Call from a worker thread. */
     fun speak(text: String, onAudioLevel: ((Float) -> Unit)? = null) {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
