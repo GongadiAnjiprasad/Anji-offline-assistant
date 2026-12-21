@@ -121,6 +121,51 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
         }
     }
 
+    /**
+     * Runs the production KeywordSpotter against supplied PCM. Used by emulator QA
+     * to feed locally synthesized speech without depending on emulator microphone routing.
+     */
+    internal fun detectsWakeWord(samples: FloatArray, sampleRate: Int): Boolean {
+        require(samples.isNotEmpty()) { "No synthetic speech samples supplied." }
+        require(sampleRate in 8_000..192_000) { "Unsupported synthetic speech sample rate." }
+        check(isModelInstalled) { "Mitra wake-word model is not installed." }
+
+        val input = if (sampleRate == SAMPLE_RATE) samples else {
+            val outputSize = (samples.size.toLong() * SAMPLE_RATE / sampleRate).toInt().coerceAtLeast(1)
+            FloatArray(outputSize) { index ->
+                val sourcePosition = index.toDouble() * sampleRate / SAMPLE_RATE
+                val left = sourcePosition.toInt().coerceIn(0, samples.lastIndex)
+                val right = (left + 1).coerceAtMost(samples.lastIndex)
+                val fraction = (sourcePosition - left).toFloat()
+                samples[left] * (1f - fraction) + samples[right] * fraction
+            }
+        }
+        val padded = input + FloatArray(SAMPLE_RATE)
+        val candidate = createSpotter()
+        val candidateStream = candidate.createStream()
+        try {
+            var offset = 0
+            val chunkSize = SAMPLE_RATE / 10
+            while (offset < padded.size) {
+                val end = minOf(offset + chunkSize, padded.size)
+                candidateStream.acceptWaveform(padded.copyOfRange(offset, end), SAMPLE_RATE)
+                while (candidate.isReady(candidateStream)) {
+                    candidate.decode(candidateStream)
+                    val keyword = candidate.getResult(candidateStream).keyword
+                    if (keyword.isNotBlank()) {
+                        candidate.reset(candidateStream)
+                        if (AssistantIdentity.matchesWakeWordLabel(keyword)) return true
+                    }
+                }
+                offset = end
+            }
+            return false
+        } finally {
+            candidateStream.release()
+            candidate.release()
+        }
+    }
+
     @Synchronized
     fun start(
         onWakeWord: () -> Unit,
