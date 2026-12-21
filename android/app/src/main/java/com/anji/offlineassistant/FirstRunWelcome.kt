@@ -23,7 +23,7 @@ internal object FirstRunWelcome {
         val value = raw.trim().trim('.', '!', '?', ',')
         if (value.isBlank()) return null
         val rawNormalized = value.lowercase(Locale.ROOT)
-        if (rawNormalized in setOf("i don't know", "don't know", "i do not know", "not sure", "no idea", "skip", "unknown", "not now", "later")) return null
+        if (rawNormalized in setOf("i don't know", "don't know", "i do not know", "not sure", "no idea", "yes", "yeah", "yep", "okay", "ok", "sure", "fine", "good", "ready", "boss", "skip", "unknown", "not now", "later")) return null
         val explicitPatterns = listOf(
             Regex("""(?i)^(?:my name is|i am|i'm|call me)\s+(.+)$"""),
             Regex("""(?i)^(?:naa peru|na peru|naperu|nenu)\s+(.+)$"""),
