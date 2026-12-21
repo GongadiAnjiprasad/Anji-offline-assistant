@@ -1922,6 +1922,8 @@ No account is created, so account deletion is not applicable. This notice descri
                         BundledEnglishTtsModelInstaller.ensureInstalled(this@MainActivity)
                     }
                     sherpaTts.initialize(ttsDirectory, selectedLanguage)
+                    // Do a real local synthesis before reporting READY; loading the native model alone is insufficient.
+                    sherpaTts.generateSamplesForTest(if (isTelugu()) "నమస్కారం" else "Welcome")
                 }
                 if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
                 if (semanticEmbedder != null) {
