@@ -12,7 +12,7 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class LocalBrainConversationInstrumentedTest {
     @Test
-    fun bundledOfflineModelGeneratesRepliesAcrossAContextualConversation() = runBlocking {
+    fun bundledOfflineModelGeneratesRepliesAcrossAContextualConversation() {\n        runBlocking<Unit> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val modelDirectory = BundledLocalBrainModelInstaller.ensureInstalled(context)
         val brain = LiteRtLocalBrain { context.cacheDir }
@@ -62,6 +62,7 @@ class LocalBrainConversationInstrumentedTest {
             Log.i("MitraConversationQA", "MITRA_TENGLISH: $tenglishReply")
         } finally {
             brain.close()
+        }
         }
     }
 }
