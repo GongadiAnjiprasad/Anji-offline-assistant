@@ -2,6 +2,7 @@ package com.anji.offlineassistant
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConversationPolicyTest {
@@ -39,5 +40,35 @@ class ConversationPolicyTest {
 
     @Test fun unrelatedMessageFallsThroughToLocalBrain() {
         assertNull(ConversationPolicy.reply("Explain photosynthesis", null))
+    }
+    @Test fun greetingSentenceRecognizesTheUsersSelfIntroduction() {
+        val reply = ConversationPolicy.reply("Hi Mitra. I\'m Anji. Say hello in one short sentence.", null)!!
+        assertEquals("friendly_greeting", reply.intent)
+        assertTrue(reply.text.contains("Anji"))
+    }
+
+    @Test fun nameRecallUsesTheRecentTranscriptInsteadOfAskingAgain() {
+        val context = listOf("USER: Hi Mitra. I\'m Anji.")
+        val reply = ConversationPolicy.reply("What name did I tell you?", null, recentContext = context)!!
+        assertEquals("memory_recall", reply.intent)
+        assertTrue(reply.text.contains("Anji"))
+    }
+
+    @Test fun userInitiatedMawaAddressIsMirroredNaturally() {
+        val reply = ConversationPolicy.reply("రేయ్ మావా", null)!!
+        assertEquals("friendly_banter", reply.intent)
+        assertTrue(reply.text.startsWith("రేయ్ మావా"))
+    }
+
+    @Test fun tiredTenglishGetsSupportiveTenglishInsteadOfFormalEnglish() {
+        val reply = ConversationPolicy.reply("Mitra, nenu konchem tired ga unna. Natho friendly ga Tenglish lo matladu.", null)!!
+        assertEquals("supportive", reply.intent)
+        assertTrue(reply.text.startsWith("Ayyo mawa"))
+    }
+
+    @Test fun tiredTeluguGetsSupportiveTelugu() {
+        val reply = ConversationPolicy.reply("నేను అలసిపోయాను", null)!!
+        assertEquals("supportive", reply.intent)
+        assertTrue(reply.text.contains("విశ్రాంతి"))
     }
 }
