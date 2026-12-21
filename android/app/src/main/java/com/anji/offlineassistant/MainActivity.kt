@@ -922,7 +922,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             return
         }
-        val conversation = ConversationPolicy.reply(clean, previousConversationIntent)
+        val policyContext = memory.recent(14).dropLast(1).map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+        val conversation = ConversationPolicy.reply(clean, previousConversationIntent, recentContext = policyContext)
         if (conversation != null) {
             previousConversationIntent = conversation.intent
             saveMessage("assistant", conversation.text)
