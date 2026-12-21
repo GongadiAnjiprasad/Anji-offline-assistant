@@ -30,7 +30,7 @@ object ConversationPolicy {
         }
         val identityQuestion = Regex("""(what name did i tell you|what is my name|what's my name|do you remember my name|నా పేరు ఏంటి|నేను ఏ పేరు చెప్పాను)""", RegexOption.IGNORE_CASE).containsMatchIn(value)
         if (identityQuestion) {
-            val namePattern = Regex("""(?i)(?:i am|i'm|my name is)\\s+([A-Za-z][A-Za-z'-]{1,30})""")
+            val namePattern = Regex("""(?i)(?:i am|i'm|my name is)\s+([A-Za-z][A-Za-z'-]{1,30})""")
             val rememberedName = recentContext.asReversed().firstNotNullOfOrNull { line -> namePattern.find(line)?.groupValues?.get(1) } ?: userName
             return ConversationReply("memory_recall", "You told me your name is $rememberedName. We're chatting with Mitra, mawa.")
         }
@@ -38,7 +38,13 @@ object ConversationPolicy {
         // Emotional distress always wins over laughter or a playful cue in the same message.
         if (distress.containsMatchIn(value)) {
             return if (tired.containsMatchIn(value)) {
-                ConversationReply("supportive", "$userName, sounds like you may be worn out. Let's take it easy for a moment.")
+                if (Regex("""tired\s+ga|nenu\s+alisipoya|chala\s+tired""", RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                    ConversationReply("supportive", "Ayyo mawa, konchem rest teesuko. Nenu ikkade unna—slow ga matladukundam.")
+                } else if (Regex("""అలసిపోయా|అలసిపోయాను""").containsMatchIn(value)) {
+                    ConversationReply("supportive", "అయ్యో, అలసిపోయావా? కాసేపు విశ్రాంతి తీసుకో. నేను ఇక్కడే ఉన్నాను.")
+                } else {
+                    ConversationReply("supportive", "$userName, sounds like you may be worn out. Let's take it easy for a moment.")
+                }
             } else {
                 ConversationReply("supportive", "I'm here with you, $userName. Tell me what happened; we can take it one step at a time.")
             }
@@ -56,8 +62,8 @@ object ConversationPolicy {
         if (playfulCue.containsMatchIn(value)) {
             return ConversationReply("friendly", "హా హా, బాగుంది $userName! ఇలాగే సరదాగా మాట్లాడుకుందాం 😄")
         }
-        if (Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)\\b.*$""", RegexOption.IGNORE_CASE).matches(value)) {
-            val introducedName = Regex("""(?i)(?:i am|i\'m|my name is)\s+([A-Za-z][A-Za-z\'-]{1,30})""").find(value)?.groupValues?.get(1)
+        if (Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)\b.*$""", RegexOption.IGNORE_CASE).matches(value)) {
+            val introducedName = Regex("""(?i)(?:i am|i'm|my name is)\s+([A-Za-z][A-Za-z'-]{1,30})""").find(value)?.groupValues?.get(1)
             val greetingName = introducedName ?: userName
             return ConversationReply("friendly_greeting", "Hey $greetingName! Cheppu, em sangathulu?")
         }
