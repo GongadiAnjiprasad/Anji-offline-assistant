@@ -79,6 +79,10 @@ class TeluguVitsInferenceTest {
             assertTrue("Telugu inference returned invalid sample rate", audio.sampleRate in 8_000..192_000)
             assertTrue("Telugu inference returned non-finite audio", audio.samples.all { it.isFinite() })
             assertTrue("Generated audio is silent", audio.samples.any { kotlin.math.abs(it) > 1.0e-5f })
+            val welcome = tts.generate(FirstRunWelcome.greeting("te-IN"), sid = 0, speed = 1.0f)
+            assertTrue("First-run Telugu welcome returned no audio samples", welcome.samples.isNotEmpty())
+            assertTrue("First-run Telugu welcome returned invalid sample rate", welcome.sampleRate in 8_000..192_000)
+            assertTrue("First-run Telugu welcome generated silent audio", welcome.samples.any { kotlin.math.abs(it) > 1.0e-5f })
         } finally {
             tts.release()
         }
