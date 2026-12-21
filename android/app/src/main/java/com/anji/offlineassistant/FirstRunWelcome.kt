@@ -24,7 +24,7 @@ internal object FirstRunWelcome {
         if (value.isBlank()) return null
         val explicitPatterns = listOf(
             Regex("""(?i)^(?:my name is|i am|i'm|call me)\s+(.+)$"""),
-            Regex("""(?i)^(?:naa peru|na peru|naperu)\s+(.+)$"""),
+            Regex("""(?i)^(?:naa peru|na peru|naperu|nenu)\s+(.+)$"""),
             Regex("""^(?:నా పేరు)\s*(.+)$""")
         )
         val candidate = explicitPatterns.firstNotNullOfOrNull { it.find(value)?.groupValues?.get(1) }
