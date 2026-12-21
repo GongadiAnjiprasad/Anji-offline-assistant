@@ -1590,7 +1590,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             wakePrefs.edit().putBoolean("active", false).apply()
             button.text = "Wake: Off"
             status.text = "Wake-word listening stopped."
-            return
+            if (prefs.getBoolean("first_run_welcome_complete", false)) return
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 43)
