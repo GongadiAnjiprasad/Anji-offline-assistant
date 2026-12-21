@@ -17,6 +17,7 @@ object ConversationPolicy {
         """\b(tease me|roast me lightly|make me laugh|joke with me)\b|ఆటపట్టించు|సరదాగా మాట్లాడు|నవ్వించు|ఆట పట్టించు|aatapattinchu|saradaga matladu|navvinchu|navvu teppinchu""",
         RegexOption.IGNORE_CASE
     )
+    private val punchlineRequest = Regex("""\\b(punch|punchline|punch dialogue|one liner|mass dialogue)\\b|పంచ్|పంచ్ డైలాగ్|ఒక పంచ్|డైలాగ్ వేయి|punch vey|punch lu vey|mass dialogue cheppu""", RegexOption.IGNORE_CASE)
     private val playfulCue = Regex("""\b(that was funny|haha|lol|good one)\b|😄|😆|🤣""", RegexOption.IGNORE_CASE)
     private val continueCue = Regex("""^(inka cheppu|ఇంకా చెప్పు|continue|go on|tell me more)[!. ]*$""", RegexOption.IGNORE_CASE)
     private val greeting = Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)[!. ]*$""", RegexOption.IGNORE_CASE)
@@ -67,6 +68,17 @@ object ConversationPolicy {
                 else -> "Just here chatting with you, Anji. What's up?"
             }
             return ConversationReply("friendly_check_in", reply)
+        }
+        if (punchlineRequest.containsMatchIn(value)) {
+            val punch = when {
+                Regex("""\\b(work|office|job)\\b|పని|ఆఫీస్""", RegexOption.IGNORE_CASE).containsMatchIn(value) ->
+                    "పని నిన్ను వెంటాడొచ్చు మావా… కానీ నీ టీ బ్రేక్ ముందు దానికి కూడా బ్రేక్ పడాలి! 😎"
+                Regex("""\\b(love|crush)\\b|ప్రేమ|లవ్""", RegexOption.IGNORE_CASE).containsMatchIn(value) ->
+                    "ప్రేమలో logic వెతికితే మావా… చివరికి calculator కూడా మనల్ని block చేస్తుంది! 😂"
+                else ->
+                    "మన entry సాధారణంగా ఉండొచ్చు మావా… కానీ మన exit తర్వాతే అసలు discussion మొదలవుతుంది! 😎"
+            }
+            return ConversationReply("punchline", punch)
         }
         if (playfulRequest.containsMatchIn(value)) {
             return ConversationReply("playful", "అయ్యో $userName, సరదా mode ON అంటావా! సరే, కానీ overactionకి extra charge ఉంటుంది 😄")
