@@ -8,4 +8,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "AnjiOfflineAssistant"
-include(":app")
+include(":app", ":modelassets")

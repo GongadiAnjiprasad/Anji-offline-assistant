@@ -82,6 +82,64 @@ jobs:
       - name: Compile unsigned release variant when signing is not configured
         if: env.MITRA_RELEASE_SIGNING_READY != 'true'
         run: gradle -p android --no-daemon assembleRelease
+      - name: Build Play Store Android App Bundle with install-time offline models
+        run: gradle -p android --no-daemon bundlePlayRelease
+      - name: Verify Play Store AAB contains model assets only in the install-time pack
+        run: |
+          set -euo pipefail
+          AAB=android/app/build/outputs/bundle/playRelease/app-playRelease.aab
+          test -s "$AAB"
+          python3 - "$AAB" <<'PY'
+          import sys
+          import zipfile
+
+          path = sys.argv[1]
+          required = [
+              "modelassets/assets/wake-word/",
+              "modelassets/assets/speech-model/whisper-multilingual/",
+              "modelassets/assets/speech-model/tts-vits/",
+              "modelassets/assets/speech-model/tts-vits-en/",
+              "modelassets/assets/local-brain/",
+          ]
+          with zipfile.ZipFile(path) as bundle:
+              names = bundle.namelist()
+              missing = [prefix for prefix in required if not any(name.startswith(prefix) for name in names)]
+              if missing:
+                  raise SystemExit("Missing install-time model assets: " + ", ".join(missing))
+              leaked = [
+                  name for name in names
+                  if name.startswith("base/assets/")
+                  and any(token in name for token in (
+                      "wake-word/", "whisper-multilingual/", "tts-vits/", "tts-vits-en/", "local-brain/"
+                  ))
+              ]
+              if leaked:
+                  raise SystemExit("Large model assets leaked into the base module: " + ", ".join(leaked[:10]))
+              pack_files = [item for item in bundle.infolist() if item.filename.startswith("modelassets/assets/")]
+              compressed = sum(item.compress_size for item in pack_files)
+              uncompressed = sum(item.file_size for item in pack_files)
+              print(f"PASS: {len(pack_files)} install-time model files in modelassets.")
+              print(f"Model asset pack: {compressed} compressed bytes; {uncompressed} uncompressed bytes.")
+              print("PASS: model assets are not duplicated in the base module.")
+          PY
+      - name: Verify signed Play Store AAB
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        run: |
+          set -euo pipefail
+          AAB=android/app/build/outputs/bundle/playRelease/app-playRelease.aab
+          test -s "$AAB"
+          jarsigner -verify -verbose -certs "$AAB"
+          mkdir -p qa-play
+          cp "$AAB" qa-play/mitra-play-release.aab
+          sha256sum qa-play/mitra-play-release.aab | tee qa-play/SHA256SUMS.txt
+          stat -c 'AAB size: %s bytes' qa-play/mitra-play-release.aab
+      - name: Upload signed Play Store AAB artifact
+        if: env.MITRA_RELEASE_SIGNING_READY == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-play-store-aab
+          path: qa-play/
+          if-no-files-found: error
       - name: Build release-signed reduced sideload APK
         if: env.MITRA_RELEASE_SIGNING_READY == 'true'
         run: gradle -p android --no-daemon -I sideload-release-signing.gradle assembleSideload
@@ -137,7 +195,27 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           script: |
-            set -euo pipefail; MODEL_DIR="$(mktemp -d)"; curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true" --output "$MODEL_DIR/model.onnx"; curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true" --output "$MODEL_DIR/tokens.txt"; test "$(stat -c%s "$MODEL_DIR/model.onnx")" -gt 1000000; adb shell mkdir -p /data/local/tmp/mitra-test-tts; adb push "$MODEL_DIR/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx; adb push "$MODEL_DIR/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt; gradle -p android --no-daemon connectedDebugAndroidTest
+            set -euo pipefail
+            mkdir -p "$RUNNER_TEMP/mitra-test-tts"
+            curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/model.onnx?download=true" --output "$RUNNER_TEMP/mitra-test-tts/model.onnx"
+            curl --fail --location --retry 3 --retry-delay 2 "https://huggingface.co/codebucketsolutions/bolo-syspin-telugu-male/resolve/6650e4c/tokens.txt?download=true" --output "$RUNNER_TEMP/mitra-test-tts/tokens.txt"
+            test "$(stat -c%s "$RUNNER_TEMP/mitra-test-tts/model.onnx")" -gt 1000000
+            adb shell mkdir -p /data/local/tmp/mitra-test-tts
+            adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx
+            adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
+            adb logcat -c
+            set +e; gradle -p android --no-daemon connectedDebugAndroidTest; TEST_EXIT=$?; set -e; mkdir -p android/app/build/reports; adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true; exit "$TEST_EXIT"
+      - name: Upload Android emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-emulator-diagnostics-${{ github.run_id }}
+          path: |
+            android/app/build/outputs/androidTest-results/connected/debug/
+            android/app/build/reports/androidTests/connected/debug/
+            android/app/build/reports/mitra-emulator-logcat.txt
+          if-no-files-found: warn
+          retention-days: 7
       - name: Verify and print Android instrumentation test report
         run: |
           python3 - <<'PY'

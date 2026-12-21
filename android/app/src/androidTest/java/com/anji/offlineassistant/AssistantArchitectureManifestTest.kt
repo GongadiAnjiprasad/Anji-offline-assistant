@@ -79,6 +79,37 @@ class AssistantArchitectureManifestTest {
     }
 
     @Test
+    fun defaultAssistantServicesAreRegisteredWithSystemBindingProtection() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.packageManager
+        val voiceService = manager.getServiceInfo(
+            ComponentName(context, MitraVoiceInteractionService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertTrue("Default assistant service must be system-bindable", voiceService.exported)
+        assertEquals(
+            "Only Android may bind the voice interaction service",
+            "android.permission.BIND_VOICE_INTERACTION",
+            voiceService.permission
+        )
+        assertTrue(
+            "Voice interaction metadata must be registered",
+            (voiceService.metaData?.getInt("android.voice_interaction") ?: 0) != 0
+        )
+
+        val sessionService = manager.getServiceInfo(
+            ComponentName(context, MitraVoiceInteractionSessionService::class.java),
+            PackageManager.GET_META_DATA
+        )
+        assertTrue("Voice interaction session must be system-bindable", sessionService.exported)
+        assertEquals(
+            "Only Android may bind the voice session service",
+            "android.permission.BIND_VOICE_INTERACTION",
+            sessionService.permission
+        )
+    }
+
+    @Test
     fun whisperVocabularyMustMatchTheBundledMultilingualModelFormat() {
         // A short token list (including literal language-token rows) is not the
         // official sherpa-onnx multilingual Whisper Tiny byte-BPE vocabulary.
@@ -104,8 +135,11 @@ class AssistantArchitectureManifestTest {
             a 5
         """.trimIndent()
         assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", tokens))
+        assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a :2.0 #0.15 @MITRA", tokens))
+        assertTrue(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a :2.0 #0.15 @MITRA", "m 1\ni 2\nt 3\nr 4\na 5"))
         assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @MITRA", "m 1"))
         assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m i t r a @OTHER", tokens))
+        assertFalse(WakeWordKeywordSupport.containsValidMitraKeyword("m :2.0 #0.15 @MITRA", tokens))
     }
 
     @Test

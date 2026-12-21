@@ -11,6 +11,14 @@ import com.k2fsa.sherpa.onnx.getFeatureConfig
 import java.io.File
 import kotlin.concurrent.thread
 
+internal object WakeWordAudioDiagnostics {
+    /** RMS below this level usually means the recorder is returning silence or near-silence. */
+    private const val LOW_INPUT_RMS = 0.003f
+
+    fun levelLabel(rms: Float): String =
+        if (rms.isFinite() && rms >= LOW_INPUT_RMS) "signal" else "low"
+}
+
 internal object WakeWordModelFiles {
     private const val MODEL_SUFFIX = "-epoch-12-avg-2-chunk-16-left-64"
 
@@ -41,9 +49,16 @@ internal object WakeWordKeywordSupport {
         return keywordsText.lineSequence().any { line ->
             val parts = line.trim().split(Regex("\\s+")).filter(String::isNotBlank)
             val tagIndex = parts.indexOfLast { it.startsWith("@") }
-            tagIndex > 0 &&
-                parts[tagIndex].equals("@MITRA", ignoreCase = true) &&
-                parts.take(tagIndex).all { it in vocabulary }
+            if (tagIndex <= 0 || !parts[tagIndex].equals("@MITRA", ignoreCase = true)) {
+                false
+            } else {
+                // sherpa-onnx keyword rows append optional score/threshold fields
+                // after the BPE pieces (":score" and "#threshold"). These are
+                // configuration metadata, not vocabulary tokens.
+                val keywordPieces = parts.take(tagIndex)
+                    .takeWhile { !it.startsWith(":") && !it.startsWith("#") }
+                keywordPieces.size >= 2 && keywordPieces.all { it in vocabulary }
+            }
         }
     }
 }
@@ -90,7 +105,13 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 provider = "cpu",
                 modelType = "zipformer2"
             ),
-            keywordsFile = File(modelDirectory, "keywords.txt").absolutePath
+            keywordsFile = File(modelDirectory, "keywords.txt").absolutePath,
+            keywordsScore = 3.5f,
+            keywordsThreshold = 0.05f,
+            // The configured list contains overlapping suffixes (MITRA and HEY MITRA,
+            // plus pronunciation aliases). Sherpa recommends more trailing blanks
+            // when keyword token sequences overlap, so let the longer phrase finish.
+            numTrailingBlanks = 8
         )
         return KeywordSpotter(config = config)
     }
@@ -113,8 +134,58 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
         }
     }
 
+    /**
+     * Runs the production KeywordSpotter against supplied PCM. Used by emulator QA
+     * to feed locally synthesized speech without depending on emulator microphone routing.
+     */
+    internal fun detectsWakeWord(samples: FloatArray, sampleRate: Int, onKeyword: (String) -> Unit = {}): Boolean {
+        require(samples.isNotEmpty()) { "No synthetic speech samples supplied." }
+        require(sampleRate in 8_000..192_000) { "Unsupported synthetic speech sample rate." }
+        check(isModelInstalled) { "Mitra wake-word model is not installed." }
+
+        val input = if (sampleRate == SAMPLE_RATE) samples else {
+            val outputSize = (samples.size.toLong() * SAMPLE_RATE / sampleRate).toInt().coerceAtLeast(1)
+            FloatArray(outputSize) { index ->
+                val sourcePosition = index.toDouble() * sampleRate / SAMPLE_RATE
+                val left = sourcePosition.toInt().coerceIn(0, samples.lastIndex)
+                val right = (left + 1).coerceAtMost(samples.lastIndex)
+                val fraction = (sourcePosition - left).toFloat()
+                samples[left] * (1f - fraction) + samples[right] * fraction
+            }
+        }
+        val padded = input + FloatArray(SAMPLE_RATE)
+        val candidate = createSpotter()
+        val candidateStream = candidate.createStream()
+        try {
+            var offset = 0
+            val chunkSize = SAMPLE_RATE / 10
+            while (offset < padded.size) {
+                val end = minOf(offset + chunkSize, padded.size)
+                candidateStream.acceptWaveform(padded.copyOfRange(offset, end), SAMPLE_RATE)
+                while (candidate.isReady(candidateStream)) {
+                    candidate.decode(candidateStream)
+                    val keyword = candidate.getResult(candidateStream).keyword
+                    if (keyword.isNotBlank()) {
+                        onKeyword(keyword)
+                        candidate.reset(candidateStream)
+                        if (AssistantIdentity.matchesWakeWordLabel(keyword)) return true
+                    }
+                }
+                offset = end
+            }
+            return false
+        } finally {
+            candidateStream.release()
+            candidate.release()
+        }
+    }
+
     @Synchronized
-    fun start(onWakeWord: () -> Unit, onError: (String) -> Unit = {}) {
+    fun start(
+        onWakeWord: () -> Unit,
+        onError: (String) -> Unit = {},
+        onAudioDiagnostics: (rms: Float, peak: Float, sampleCount: Long) -> Unit = { _, _, _ -> }
+    ) {
         if (running) return
         if (!isModelInstalled) {
             onError("Wake-word model files are incomplete. Import the sherpa-onnx English KWS model folder.")
@@ -140,11 +211,35 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 var failure: String? = null
                 try {
                     val audio = ShortArray(SAMPLE_RATE / 10)
+                    var diagnosticSamples = 0L
+                    var diagnosticEnergy = 0.0
+                    var diagnosticPeak = 0f
+                    var lastDiagnosticNanos = System.nanoTime()
                     while (running) {
                         val count = recorder?.read(audio, 0, audio.size) ?: -1
                         AudioRecordReadPolicy.requireValidCount(count)
                         if (count == 0) continue
-                        val samples = FloatArray(count) { audio[it] / 32768.0f }
+                        var chunkEnergy = 0.0
+                        var chunkPeak = 0f
+                        val samples = FloatArray(count) {
+                            val sample = audio[it] / 32768.0f
+                            val magnitude = kotlin.math.abs(sample)
+                            chunkEnergy += sample * sample
+                            if (magnitude > chunkPeak) chunkPeak = magnitude
+                            sample
+                        }
+                        diagnosticSamples += count
+                        diagnosticEnergy += chunkEnergy
+                        if (chunkPeak > diagnosticPeak) diagnosticPeak = chunkPeak
+                        val now = System.nanoTime()
+                        if (now - lastDiagnosticNanos >= 5_000_000_000L && diagnosticSamples > 0L) {
+                            val rms = kotlin.math.sqrt(diagnosticEnergy / diagnosticSamples).toFloat()
+                            onAudioDiagnostics(rms, diagnosticPeak, diagnosticSamples)
+                            diagnosticSamples = 0L
+                            diagnosticEnergy = 0.0
+                            diagnosticPeak = 0f
+                            lastDiagnosticNanos = now
+                        }
                         val activeStream = stream ?: break
                         val activeSpotter = spotter ?: break
                         activeStream.acceptWaveform(samples, SAMPLE_RATE)

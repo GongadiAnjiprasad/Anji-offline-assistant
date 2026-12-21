@@ -97,16 +97,25 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
             ?: error("English Piper archive does not contain its ONNX voice.")
         val tokens = File(source, "tokens.txt")
-        val phonemes = File(source, "espeak-ng-data")
-        check(tokens.isFile && tokens.length() > 100L && phonemes.isDirectory) {
-            "English Piper archive is missing tokens.txt or espeak-ng-data."
+        check(tokens.isFile && tokens.length() > 100L) {
+            "English Piper archive is missing tokens.txt."
         }
+        // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
+        // English lexicon so ordinary text is converted into model tokens.
+        val lexicon = File(root, "lexicon-en-us.txt")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt")
+            .openConnection().apply { connectTimeout = 30_000; readTimeout = 180_000 }
+            .getInputStream().use { input -> lexicon.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+        check(lexicon.isFile && lexicon.length() > 1_000_000L) { "Official English TTS lexicon is missing or truncated." }
+        val lexiconText = lexicon.readText(Charsets.UTF_8)
+        val hasMitraPronunciation = Regex("(?im)^mitra\\s").containsMatchIn(lexiconText)
         val target = File(bundledEnglishTtsAssets.get().asFile, "speech-model/tts-vits-en")
         delete(target)
         check(target.mkdirs()) { "Could not create English TTS asset directory." }
         onnx.copyTo(File(target, "model.onnx"), overwrite = true)
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
-        phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
+        lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
+        if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
         File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
     }
 }
@@ -182,13 +191,15 @@ val prepareBundledAsrModel by tasks.registering {
     }
 }
 
-// Both generated model roots must be registered as Android assets. The installer
-// opens wake-word/... and speech-model/... directly through AssetManager.
-android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledEnglishTtsAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledLocalBrainAssets)
+// Keep full model assets in standalone QA/release APKs. The Play Store AAB
+// uses the install-time :modelassets pack instead, so its base APK stays small.
+val generatedModelAssetDirectories = listOf(
+    bundledWakeWordAssets,
+    bundledAsrAssets,
+    bundledTtsAssets,
+    bundledEnglishTtsAssets,
+    bundledLocalBrainAssets
+)
 tasks.named("preBuild").configure {
     dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
 }
@@ -213,6 +224,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     packaging {
@@ -229,11 +241,21 @@ android {
             }
         }
     }
+    assetPacks += listOf(":modelassets")
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
         }
         getByName("release") {
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+            if (hasMitraReleaseSigning) {
+                signingConfig = signingConfigs.getByName("mitraRelease")
+            }
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "true")
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
             if (hasMitraReleaseSigning) {
                 signingConfig = signingConfigs.getByName("mitraRelease")
@@ -252,6 +274,15 @@ android {
     }
 }
 
+// Register model assets only after all APK build types exist. The Play AAB's
+// playRelease source set intentionally receives no model assets in its base module.
+listOf("debug", "release", "sideload").forEach { variant ->
+    val sourceSet = android.sourceSets.findByName(variant) ?: android.sourceSets.create(variant)
+    generatedModelAssetDirectories.forEach { directory ->
+        sourceSet.assets.srcDir(directory)
+    }
+}
+
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
@@ -260,8 +291,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
-    // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
+    // Official sherpa-onnx Kotlin/JNI runtime. Wake, Whisper ASR and English/Telugu
+    // speech model assets are generated and packaged into the APK at build time.
+    // The LiteRT-LM Qwen model is also packaged as a local APK asset; no runtime download.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.
@@ -272,4 +304,11 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:core:1.6.1")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+}
+
+// Ensure generated models exist before AGP validates the install-time asset pack source directory.
+tasks.configureEach {
+    if (name.startsWith("assetPack") && name.endsWith("PreBundleTask")) {
+        dependsOn(":modelassets:syncGeneratedModelAssets")
+    }
 }

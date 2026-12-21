@@ -8,7 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
 
-/** Optional fully-local Sherpa-ONNX VITS speech output. Models are user-supplied; no downloads. */
+/** Fully-local Sherpa-ONNX VITS speech output. Bundled Telugu and English voices are installed from APK assets. */
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
     @Volatile private var activeTrack: AudioTrack? = null
@@ -37,6 +37,17 @@ class SherpaOfflineTts : AutoCloseable {
             modelError = t.message ?: t.javaClass.simpleName
             throw t
         }
+    }
+
+    /** Generate local PCM without playback so instrumentation can feed speech to the real wake-word model. */
+    internal fun generateSamplesForTest(text: String): Pair<FloatArray, Int> {
+        val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
+        val clean = text.trim()
+        require(clean.isNotEmpty()) { "Speech text is empty." }
+        val generated = active.generate(clean)
+        require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
+        require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
+        return generated.samples to generated.sampleRate
     }
 
     /** Generates and plays speech locally. Call from a worker thread. */

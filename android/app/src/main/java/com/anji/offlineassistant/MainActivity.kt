@@ -4,6 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.RemoteInput
+import android.app.role.RoleManager
 import androidx.documentfile.provider.DocumentFile
 import android.media.AudioFormat
 import android.media.AudioRecord
@@ -48,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    private val REQUEST_DEFAULT_ASSISTANT_ROLE = 49
     private lateinit var status: TextView
     private lateinit var output: TextView
     private lateinit var input: EditText
@@ -922,7 +924,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             }
             return
         }
-        val conversation = ConversationPolicy.reply(clean, previousConversationIntent)
+        val policyContext = memory.recent(14).dropLast(1).map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+        val conversation = ConversationPolicy.reply(clean, previousConversationIntent, recentContext = policyContext)
         if (conversation != null) {
             previousConversationIntent = conversation.intent
             saveMessage("assistant", conversation.text)
@@ -1353,6 +1356,17 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_DEFAULT_ASSISTANT_ROLE) {
+            val selected = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true
+            status.text = if (selected) {
+                "Mitra is selected as your default assistant. Android can restore hands-free listening after restart."
+            } else {
+                "Default assistant was not changed. Mitra can still listen now; after a restart, start Hands-free again."
+            }
+            startHandsFreeSessionNow()
+            return
+        }
         if (requestCode == 42 && resultCode == RESULT_OK) {
             data?.data?.let { importSherpaModel(it) }
         }
@@ -1616,7 +1630,7 @@ ANJI OFFLINE ASSISTANT — PRIVACY
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
 • Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses its APK-bundled Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
 • Offline speech output is used only when a suitable non-network voice is installed.
-• Optional sherpa-onnx hands-free voice runs locally in a microphone foreground service only after you tap Hands-free. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. No wake notification tap is needed; raw audio is not saved or uploaded.
+• Sherpa-ONNX hands-free voice runs locally in a microphone foreground service after you enable it. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. If you select Mitra as the Android default digital assistant, its system-managed VoiceInteractionService can restore the wake listener after restart; this requires your explicit system selection. Raw audio is not saved or uploaded.
 • Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
 • Device backups are disabled by this app build.
@@ -1911,6 +1925,49 @@ No account is created, so account deletion is not applicable. This notice descri
     }
 
     private fun startHandsFreeAfterFirstRunSetup() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val roleManager = getSystemService(RoleManager::class.java)
+            val setupPrefs = getSharedPreferences("local_assistant", MODE_PRIVATE)
+            if (roleManager?.isRoleAvailable(RoleManager.ROLE_ASSISTANT) == true &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_ASSISTANT) &&
+                !setupPrefs.getBoolean("assistant_role_prompt_shown", false)) {
+                AlertDialog.Builder(this)
+                    .setTitle("Mitra · Default digital assistant")
+                    .setMessage(
+                        "To let Android restore Hey Mitra hands-free listening after a phone restart, " +
+                            "choose Mitra as your default digital assistant. This is optional. " +
+                            "If you skip it, you can still start listening now, but may need to start it again after a restart."
+                    )
+                    .setPositiveButton("Set Mitra") { dialog, _ ->
+                        dialog.dismiss()
+                        setupPrefs.edit().putBoolean("assistant_role_prompt_shown", true).apply()
+                        try {
+                            startActivityForResult(
+                                roleManager.createRequestRoleIntent(RoleManager.ROLE_ASSISTANT),
+                                REQUEST_DEFAULT_ASSISTANT_ROLE
+                            )
+                        } catch (failure: Exception) {
+                            status.text = "Android default-assistant selection is unavailable: ${failure.message ?: "settings error"}"
+                            startHandsFreeSessionNow()
+                        }
+                    }
+                    .setNegativeButton("Skip for now") { dialog, _ ->
+                        dialog.dismiss()
+                        setupPrefs.edit().putBoolean("assistant_role_prompt_shown", true).apply()
+                        startHandsFreeSessionNow()
+                    }
+                    .setOnCancelListener {
+                        setupPrefs.edit().putBoolean("assistant_role_prompt_shown", true).apply()
+                        startHandsFreeSessionNow()
+                    }
+                    .show()
+                return
+            }
+        }
+        startHandsFreeSessionNow()
+    }
+
+    private fun startHandsFreeSessionNow() {
         window.decorView.post {
             if (!isFinishing) {
                 val wakePrefs = getSharedPreferences("wake_word", MODE_PRIVATE)
