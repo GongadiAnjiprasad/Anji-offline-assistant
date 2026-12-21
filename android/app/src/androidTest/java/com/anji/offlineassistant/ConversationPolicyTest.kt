@@ -104,4 +104,10 @@ class ConversationPolicyTest {
         assertEquals("friendly_greeting", reply.intent)
         assertTrue(reply.text.contains("చెప్పు"))
     }
+    @Test fun EnglishGreetingWithCheckInDoesNotGetMisclassifiedAsCheckIn() {
+        val reply = ConversationPolicy.reply("Hi Mitra, how are you?", null)!!
+        assertEquals("friendly_greeting", reply.intent)
+        assertTrue(reply.text.startsWith("Hey Anji!"))
+    }
+
 }
