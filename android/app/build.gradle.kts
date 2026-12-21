@@ -101,11 +101,22 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         check(tokens.isFile && tokens.length() > 100L && phonemes.isDirectory) {
             "English Piper archive is missing tokens.txt or espeak-ng-data."
         }
+        // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
+        // English lexicon so ordinary text is converted into model tokens.
+        val lexicon = File(root, "lexicon-en-us.txt")
+        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt")
+            .openConnection().apply { connectTimeout = 30_000; readTimeout = 180_000 }
+            .getInputStream().use { input -> lexicon.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+        check(lexicon.isFile && lexicon.length() > 1_000_000L) { "Official English TTS lexicon is missing or truncated." }
+        val lexiconText = lexicon.readText(Charsets.UTF_8)
+        val hasMitraPronunciation = Regex("(?im)^mitra\\s").containsMatchIn(lexiconText)
         val target = File(bundledEnglishTtsAssets.get().asFile, "speech-model/tts-vits-en")
         delete(target)
         check(target.mkdirs()) { "Could not create English TTS asset directory." }
         onnx.copyTo(File(target, "model.onnx"), overwrite = true)
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
+        lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
+        if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
         phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
         File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
     }
