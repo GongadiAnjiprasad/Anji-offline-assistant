@@ -49,9 +49,16 @@ internal object WakeWordKeywordSupport {
         return keywordsText.lineSequence().any { line ->
             val parts = line.trim().split(Regex("\\s+")).filter(String::isNotBlank)
             val tagIndex = parts.indexOfLast { it.startsWith("@") }
-            tagIndex > 0 &&
-                parts[tagIndex].equals("@MITRA", ignoreCase = true) &&
-                parts.take(tagIndex).all { it in vocabulary }
+            if (tagIndex <= 0 || !parts[tagIndex].equals("@MITRA", ignoreCase = true)) {
+                false
+            } else {
+                // sherpa-onnx keyword rows append optional score/threshold fields
+                // after the BPE pieces (":score" and "#threshold"). These are
+                // configuration metadata, not vocabulary tokens.
+                val keywordPieces = parts.take(tagIndex)
+                    .takeWhile { !it.startsWith(":") && !it.startsWith("#") }
+                keywordPieces.isNotEmpty() && keywordPieces.all { it in vocabulary }
+            }
         }
     }
 }
