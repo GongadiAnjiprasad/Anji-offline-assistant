@@ -106,8 +106,8 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 modelType = "zipformer2"
             ),
             keywordsFile = File(modelDirectory, "keywords.txt").absolutePath,
-            keywordsScore = 2.0f,
-            keywordsThreshold = 0.15f
+            keywordsScore = 2.5f,
+            keywordsThreshold = 0.08f
         )
         return KeywordSpotter(config = config)
     }
