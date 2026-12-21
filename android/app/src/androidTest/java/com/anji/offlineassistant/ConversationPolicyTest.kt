@@ -71,4 +71,9 @@ class ConversationPolicyTest {
         assertEquals("supportive", reply.intent)
         assertTrue(reply.text.contains("విశ్రాంతి"))
     }
+    @Test fun TeluguGreetingReceivesATeluguReply() {
+        val reply = ConversationPolicy.reply("హాయ్ మిత్రా, ఎలా ఉన్నావు?", null)!!
+        assertEquals("friendly_greeting", reply.intent)
+        assertTrue(reply.text.contains("చెప్పు"))
+    }
 }
