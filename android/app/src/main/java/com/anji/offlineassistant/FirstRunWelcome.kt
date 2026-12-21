@@ -1,0 +1,42 @@
+package com.anji.offlineassistant
+
+import java.util.Locale
+
+/** First-run onboarding copy and conservative local name extraction. */
+internal object FirstRunWelcome {
+    fun greeting(language: String): String =
+        if (language.startsWith("te")) {
+            "Welcome! నేను Mitra. నీ కొత్త AI buddy… లేదా నీ కొత్త boss అనుకోవచ్చా? 😄 సరే, Boss నువ్వే! మరి నీ పేరు ఏంటి? నీ పేరు ఈ ఫోన్‌లోనే local గా గుర్తుపెట్టుకుంటాను."
+        } else {
+            "Welcome! I'm Mitra, your new AI buddy… or should I say your new boss? 😄 Just kidding — you're the Boss! What's your name? I'll remember it only on this device."
+        }
+
+    fun confirmation(name: String, language: String): String =
+        if (language.startsWith("te")) {
+            "Nice to meet you, $name! ఇక నుంచి Telugu, English లేదా Tenglishలో మాట్లాడుకుందాం. Readyనా?"
+        } else {
+            "Nice to meet you, $name! We can chat in Telugu, English or Tenglish from now on. Ready?"
+        }
+
+    /** Accept a clearly introduced name or a short standalone name; reject common non-answers. */
+    fun extractName(raw: String): String? {
+        val value = raw.trim().trim('.', '!', '?', ',')
+        if (value.isBlank()) return null
+        val explicitPatterns = listOf(
+            Regex("""(?i)^(?:my name is|i am|i'm|call me)\s+(.+)$"""),
+            Regex("""(?i)^(?:naa peru|na peru|naperu)\s+(.+)$"""),
+            Regex("""^(?:నా పేరు)\s*(.+)$""")
+        )
+        val candidate = explicitPatterns.firstNotNullOfOrNull { it.find(value)?.groupValues?.get(1) }
+            ?: value.takeIf { it.split(Regex("""\s+""")).size <= 2 }
+            ?: return null
+        val name = candidate.trim().trim('.', '!', '?', ',')
+            .replace(Regex("""(?i)\s+(please|andi|anna|bro)$"""), "")
+            .split(Regex("""\s+""")).take(2).joinToString(" ")
+        val normalized = name.lowercase(Locale.ROOT)
+        if (normalized in setOf("skip", "unknown", "no", "none", "don't know", "i don't know", "not now", "later")) return null
+        if (name.length !in 2..40) return null
+        if (!Regex("""^[\p{L}\p{M}][\p{L}\p{M}'’.-]*(?:\s+[\p{L}\p{M}][\p{L}\p{M}'’.-]*)?$""").matches(name)) return null
+        return name
+    }
+}
