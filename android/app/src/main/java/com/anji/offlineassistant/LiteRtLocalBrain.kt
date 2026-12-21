@@ -7,6 +7,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import com.google.ai.edge.litertlm.MessageCallback
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,6 +15,9 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** Deterministic validation for user-imported LiteRT-LM model paths. */
 internal object LiteRtModelSelection {
@@ -151,18 +155,44 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     }
                     append(userMessage)
                 }
-                val answer = StringBuilder()
-                active.sendMessageStream(prompt).collect { message ->
-                    if (message.finishReason == null) {
-                        val chunk = message.toString()
-                        if (chunk.isNotEmpty()) {
-                            answer.append(chunk)
-                            onPartial(answer.toString())
-                        }
+                val complete = suspendCancellableCoroutine { continuation ->
+                    val answer = StringBuilder()
+                    continuation.invokeOnCancellation {
+                        try { active.cancelProcess() } catch (_: Exception) { }
+                    }
+                    try {
+                        active.sendMessageAsync(prompt, object : MessageCallback {
+                            override fun onMessage(message: Message) {
+                                if (message.finishReason == null) {
+                                    val chunk = message.toString()
+                                    if (chunk.isNotEmpty()) {
+                                        answer.append(chunk)
+                                        onPartial(answer.toString())
+                                    }
+                                }
+                            }
+
+                            override fun onDone() {
+                                val response = answer.toString().trim()
+                                if (continuation.isActive) {
+                                    if (response.isBlank()) {
+                                        continuation.resumeWithException(
+                                            IllegalStateException("The local model returned an empty response.")
+                                        )
+                                    } else {
+                                        continuation.resume(response)
+                                    }
+                                }
+                            }
+
+                            override fun onError(throwable: Throwable) {
+                                if (continuation.isActive) continuation.resumeWithException(throwable)
+                            }
+                        })
+                    } catch (failure: Throwable) {
+                        if (continuation.isActive) continuation.resumeWithException(failure)
                     }
                 }
-                val complete = answer.toString().trim()
-                if (complete.isBlank()) throw IllegalStateException("The local model returned an empty response.")
                 complete
             } finally {
                 currentState = LocalBrain.State.READY
