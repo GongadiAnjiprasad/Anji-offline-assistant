@@ -33,7 +33,7 @@ internal class AssistantProfileStore(private val preferences: SharedPreferences)
     }
 
     fun personaInstructions(language: String): String =
-        AssistantIdentity.personaInstructions(language, assistantName())
+        AssistantIdentity.personaInstructions(language, assistantName(), preferences.getString("user_display_name", null))
 
     companion object {
         private const val KEY_ASSISTANT_NAME = "assistant_display_name"
