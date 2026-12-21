@@ -14,10 +14,13 @@ internal object AssistantIdentity {
         else "Cheppu Anji, em kavali?"
 
     fun matchesWakeWordLabel(label: String): Boolean {
-        val normalized = label.trim().substringAfterLast('@').replace('_', ' ')
-        return normalized.equals(WAKE_PHRASE, ignoreCase = true) ||
-            label.trim().equals(WAKE_PHRASE, ignoreCase = true) ||
-            normalized.equals("mitra", ignoreCase = true) ||
+        val normalized = label.trim().substringAfterLast('@')
+            .replace('_', ' ')
+            .replace("▁", " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .lowercase()
+        return normalized in setOf("mitra", "hey mitra", "meetra", "meet ra") ||
             label.trim().equals("@MITRA", ignoreCase = true)
     }
 
