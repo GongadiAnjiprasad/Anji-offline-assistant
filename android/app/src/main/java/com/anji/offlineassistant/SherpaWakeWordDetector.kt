@@ -57,7 +57,7 @@ internal object WakeWordKeywordSupport {
                 // configuration metadata, not vocabulary tokens.
                 val keywordPieces = parts.take(tagIndex)
                     .takeWhile { !it.startsWith(":") && !it.startsWith("#") }
-                keywordPieces.isNotEmpty() && keywordPieces.all { it in vocabulary }
+                keywordPieces.size >= 2 && keywordPieces.all { it in vocabulary }
             }
         }
     }
