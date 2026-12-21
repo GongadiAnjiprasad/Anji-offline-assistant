@@ -26,6 +26,7 @@ class FirstRunWelcomeTest {
     @Test fun rejectsNonAnswersAndLongSentences() {
         assertNull(FirstRunWelcome.extractName("I don't know"))
         assertNull(FirstRunWelcome.extractName("no idea"))
+        assertNull(FirstRunWelcome.extractName("yes"))
         assertNull(FirstRunWelcome.extractName("skip"))
         assertNull(FirstRunWelcome.extractName("I would rather not tell you my name"))
     }
