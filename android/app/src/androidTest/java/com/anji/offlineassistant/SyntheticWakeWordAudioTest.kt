@@ -32,6 +32,31 @@ class SyntheticWakeWordAudioTest {
                 SherpaWakeWordDetector(wakeDirectory).detectsWakeWord(heyMitra.first, heyMitra.second)
             )
 
+            val asrDirectory = BundledAsrModelInstaller.ensureInstalled(context)
+            val asr = SherpaOfflineAsr(context)
+            try {
+                assertTrue("The bundled multilingual Whisper model did not initialize.", asr.initialize("en-IN"))
+                val englishTranscript = asr.transcribe(heyMitra.first, heyMitra.second)
+                println("MITRA_SYNTHETIC_ASR_EN: $englishTranscript")
+                assertTrue(
+                    "Bundled Whisper did not transcribe the synthetic English wake phrase: $englishTranscript",
+                    englishTranscript.contains("mitra", ignoreCase = true)
+                )
+
+                val teluguVoice = SherpaOfflineTts()
+                try {
+                    teluguVoice.initialize(BundledTtsModelInstaller.ensureInstalled(context), "te-IN")
+                    val teluguSpeech = teluguVoice.generateSamplesForTest("హాయ్ మిత్రా")
+                    val teluguTranscript = asr.transcribe(teluguSpeech.first, teluguSpeech.second)
+                    println("MITRA_SYNTHETIC_ASR_TE: $teluguTranscript")
+                    assertTrue("Bundled Whisper returned no text for synthetic Telugu speech.", teluguTranscript.isNotBlank())
+                } finally {
+                    teluguVoice.close()
+                }
+            } finally {
+                asr.close()
+            }
+
             val unrelated = tts.generateSamplesForTest("Good morning everyone")
             assertFalse(
                 "Unrelated synthetic speech incorrectly triggered Mitra",
