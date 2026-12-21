@@ -475,7 +475,13 @@ class WakeWordForegroundService : Service() {
                 return if (language.startsWith("te")) "ఈ action పూర్తి చేయడానికి ఫోన్ unlock చేసి assistant‌ను తెరవండి." else "Please unlock your phone and open the assistant to complete that action."
             }
         }
-        val conversation = ConversationPolicy.reply(text, previousConversationIntent)
+        val recentConversation = memory?.recent(14).orEmpty().dropLast(1)
+            .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
+        val conversation = ConversationPolicy.reply(
+            text,
+            previousConversationIntent,
+            recentContext = recentConversation
+        )
         if (conversation != null) {
             previousConversationIntent = conversation.intent
             return conversation.text
