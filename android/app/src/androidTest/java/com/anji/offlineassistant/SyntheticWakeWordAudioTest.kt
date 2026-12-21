@@ -22,14 +22,14 @@ class SyntheticWakeWordAudioTest {
             val mitra = tts.generateSamplesForTest("Mitra")
             assertTrue("Mitra synthetic speech was empty", mitra.first.isNotEmpty())
             val detector = SherpaWakeWordDetector(wakeDirectory)
-            Log.i("MitraWakeWordQA", "Synthetic Mitra audio: samples=\${mitra.first.size}, rate=\${mitra.second}")
+            Log.i("MitraWakeWordQA", "Synthetic Mitra audio: samples=${mitra.first.size}, rate=${mitra.second}")
             val mitraDetected = detector.detectsWakeWord(mitra.first, mitra.second) { keyword ->
                 Log.i("MitraWakeWordQA", "Raw KWS result for Mitra: <$keyword>")
             }
             Log.i("MitraWakeWordQA", "Synthetic Mitra detected=$mitraDetected")
 
             val heyMitra = tts.generateSamplesForTest("Hey Mitra")
-            Log.i("MitraWakeWordQA", "Synthetic Hey Mitra audio: samples=\${heyMitra.first.size}, rate=\${heyMitra.second}")
+            Log.i("MitraWakeWordQA", "Synthetic Hey Mitra audio: samples=${heyMitra.first.size}, rate=${heyMitra.second}")
             val heyMitraDetected = detector.detectsWakeWord(heyMitra.first, heyMitra.second) { keyword ->
                 Log.i("MitraWakeWordQA", "Raw KWS result for Hey Mitra: <$keyword>")
             }
