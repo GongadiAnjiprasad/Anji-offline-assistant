@@ -121,6 +121,14 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
         userMessage: String,
         recentContext: List<String>,
         personaInstructions: String
+    ): String = replyStream(userMessage, recentContext, personaInstructions) { }
+
+    /** Native LiteRT-LM Flow streaming with cumulative partial text for the UI. */
+    override suspend fun replyStream(
+        userMessage: String,
+        recentContext: List<String>,
+        personaInstructions: String,
+        onPartial: (String) -> Unit
     ): String = withContext(Dispatchers.IO) {
         lock.withLock {
             val active = conversation
@@ -143,9 +151,19 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     }
                     append(userMessage)
                 }
-                val answer = active.sendMessage(Message.user(prompt)).toString().trim()
-                if (answer.isBlank()) throw IllegalStateException("The local model returned an empty response.")
-                answer
+                val answer = StringBuilder()
+                active.sendMessageStream(prompt).collect { message ->
+                    if (message.finishReason == null) {
+                        val chunk = message.toString()
+                        if (chunk.isNotEmpty()) {
+                            answer.append(chunk)
+                            onPartial(answer.toString())
+                        }
+                    }
+                }
+                val complete = answer.toString().trim()
+                if (complete.isBlank()) throw IllegalStateException("The local model returned an empty response.")
+                complete
             } finally {
                 currentState = LocalBrain.State.READY
             }
