@@ -32,6 +32,18 @@ interface LocalBrain : AutoCloseable {
         personaInstructions: String
     ): String
 
+    /** Stream cumulative partial text while generating; defaults preserve older implementations. */
+    suspend fun replyStream(
+        userMessage: String,
+        recentContext: List<String>,
+        personaInstructions: String,
+        onPartial: (String) -> Unit
+    ): String {
+        val answer = reply(userMessage, recentContext, personaInstructions)
+        onPartial(answer)
+        return answer
+    }
+
     /**
      * Expand a memory-recall query using the already-loaded local model.
      * Implementations without query expansion return the original query only.
