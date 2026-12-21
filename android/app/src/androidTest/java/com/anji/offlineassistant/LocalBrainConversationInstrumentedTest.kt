@@ -38,6 +38,28 @@ class LocalBrainConversationInstrumentedTest {
             Log.i("MitraConversationQA", "USER: $secondUserTurn")
             println("MITRA_CONVERSATION_QA MITRA: $secondReply")
             Log.i("MitraConversationQA", "MITRA: $secondReply")
+
+            val teluguPrompt = "హాయ్ మిత్రా, నాతో తెలుగులో ఒక చిన్న friendly reply చెప్పు."
+            val teluguReply = brain.reply(
+                teluguPrompt,
+                contextTurns + listOf("ASSISTANT: $secondReply"),
+                AssistantIdentity.personaInstructions("te-IN")
+            )
+            assertFalse("The bundled local model returned an empty Telugu reply.", teluguReply.isBlank())
+            println("MITRA_CONVERSATION_QA USER_TE: $teluguPrompt")
+            println("MITRA_CONVERSATION_QA MITRA_TE: $teluguReply")
+            Log.i("MitraConversationQA", "MITRA_TE: $teluguReply")
+
+            val tenglishPrompt = "Mitra, nenu konchem tired ga unna. Natho friendly ga Tenglish lo matladu."
+            val tenglishReply = brain.reply(
+                tenglishPrompt,
+                contextTurns + listOf("ASSISTANT: $secondReply"),
+                AssistantIdentity.personaInstructions("en-IN")
+            )
+            assertFalse("The bundled local model returned an empty Tenglish reply.", tenglishReply.isBlank())
+            println("MITRA_CONVERSATION_QA USER_TENGLISH: $tenglishPrompt")
+            println("MITRA_CONVERSATION_QA MITRA_TENGLISH: $tenglishReply")
+            Log.i("MitraConversationQA", "MITRA_TENGLISH: $tenglishReply")
         } finally {
             brain.close()
         }
