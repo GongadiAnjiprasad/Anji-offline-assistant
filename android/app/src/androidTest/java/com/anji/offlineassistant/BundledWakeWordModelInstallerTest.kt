@@ -22,7 +22,8 @@ class BundledWakeWordModelInstallerTest {
         SherpaWakeWordDetector(installed).validateModel()
         val keywords = File(installed, "keywords.txt").readText()
         assertTrue(keywords.contains("@MITRA"))
-        assertTrue(keywords.contains("#0.08"))
+        assertTrue(keywords.contains(":3.5"))
+        assertTrue(keywords.contains("#0.05"))
         assertTrue(keywords.lineSequence().count() >= 6)
     }
 }
