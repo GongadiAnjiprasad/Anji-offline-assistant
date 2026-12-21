@@ -33,14 +33,14 @@ internal object BundledWakeWordModelInstaller {
                     }
                 }
                 val tokenizer = context.assets.open("$ASSET_ROOT/bpe.model").use(SentencePieceTokenizer::load)
-                val keywordLines = listOf("MITRA", "HEY MITRA", "MEETRA").map { phrase ->
+                val keywordLines = listOf("MITRA", "HEY MITRA", "MEETRA", "MEET RA", "HEY MEETRA", "HEY MEET RA").map { phrase ->
                     val pieces = tokenizer.encode(phrase).map { it.piece() }
                     require(pieces.isNotEmpty() && pieces.none { it.isBlank() }) {
                         "The bundled tokenizer could not encode wake phrase: $phrase"
                     }
                     // The GigaSpeech BPE model benefits from a modest boost and a
                     // lower acoustic threshold for this uncommon Indian name.
-                    pieces.joinToString(" ") + " :2.0 #0.15 @MITRA"
+                    pieces.joinToString(" ") + " :2.5 #0.08 @MITRA"
                 }
                 File(staging, "keywords.txt").writeText(
                     keywordLines.joinToString("\n", postfix = "\n"),
