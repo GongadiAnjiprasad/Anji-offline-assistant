@@ -35,6 +35,10 @@ val syncGeneratedModelAssets by tasks.registering(Sync::class) {
     into(layout.projectDirectory.dir("src/main/assets"))
 }
 
-tasks.named("preBuild").configure {
-    dependsOn(syncGeneratedModelAssets)
+// Asset-pack projects do not expose the application plugin preBuild task.
+// Wire generated assets into the asset-pack merge/package tasks instead.
+tasks.configureEach {
+    if (name.startsWith("merge") || name.startsWith("package")) {
+        dependsOn(syncGeneratedModelAssets)
+    }
 }
