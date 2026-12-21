@@ -260,8 +260,9 @@ kotlin {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
-    // Official sherpa-onnx Kotlin/JNI runtime. Speech models are installed separately.
-    // On-device LLM runtime (LiteRT-LM); model weights are user-installed separately.
+    // Official sherpa-onnx Kotlin/JNI runtime. Wake, Whisper ASR and English/Telugu
+    // speech model assets are generated and packaged into the APK at build time.
+    // The LiteRT-LM Qwen model is also packaged as a local APK asset; no runtime download.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.
