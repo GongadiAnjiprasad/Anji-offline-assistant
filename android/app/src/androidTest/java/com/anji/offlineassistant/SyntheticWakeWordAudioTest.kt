@@ -54,6 +54,7 @@ class SyntheticWakeWordAudioTest {
                 val teluguVoice = SherpaOfflineTts()
                 try {
                     teluguVoice.initialize(BundledTtsModelInstaller.ensureInstalled(context), "te-IN")
+                    check(asr.initialize("te-IN")) { "The bundled multilingual Whisper model did not initialize for Telugu." }
                     val teluguSpeech = teluguVoice.generateSamplesForTest("హాయ్ మిత్రా")
                     val teluguTranscript = asr.transcribe(teluguSpeech.first, teluguSpeech.second)
                     println("MITRA_SYNTHETIC_ASR_TE: $teluguTranscript")
