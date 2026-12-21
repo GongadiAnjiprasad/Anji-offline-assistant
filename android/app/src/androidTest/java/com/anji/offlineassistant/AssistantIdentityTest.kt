@@ -34,6 +34,7 @@ class AssistantIdentityTest {
         val prompt = AssistantIdentity.personaInstructions("te-IN")
         assertTrue(prompt.contains("Mitra"))
         assertTrue(prompt.contains("user"))
+        assertFalse(prompt.contains("Anji"))
         assertTrue(prompt.contains("Tenglish"))
         assertTrue(prompt.contains("situation"))
         assertTrue(prompt.contains("canned"))
