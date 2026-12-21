@@ -40,7 +40,7 @@ internal object BundledWakeWordModelInstaller {
                     }
                     // The GigaSpeech BPE model benefits from a modest boost and a
                     // lower acoustic threshold for this uncommon Indian name.
-                    pieces.joinToString(" ") + " :2.5 #0.08 @MITRA"
+                    pieces.joinToString(" ") + " :3.5 #0.05 @MITRA"
                 }
                 File(staging, "keywords.txt").writeText(
                     keywordLines.joinToString("\n", postfix = "\n"),
