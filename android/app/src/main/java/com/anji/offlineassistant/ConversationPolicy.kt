@@ -21,7 +21,7 @@ object ConversationPolicy {
     private val continueCue = Regex("""^(inka cheppu|ఇంకా చెప్పు|continue|go on|tell me more)[!. ]*$""", RegexOption.IGNORE_CASE)
     private val greeting = Regex("""^(hi|hello|hey|hii+|namaste|నమస్తే|హాయ్|హలో)[!. ]*$""", RegexOption.IGNORE_CASE)
 
-    fun reply(raw: String, previousIntent: String?, userName: String = "Anji"): ConversationReply? {
+    fun reply(raw: String, previousIntent: String?, userName: String = "Anji", recentContext: List<String> = emptyList()): ConversationReply? {
         val value = raw.trim().replace(Regex("\\s+"), " ")
         if (value.isEmpty()) return null
 
