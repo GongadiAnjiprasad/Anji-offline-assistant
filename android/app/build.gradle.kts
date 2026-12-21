@@ -97,9 +97,8 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
             ?: error("English Piper archive does not contain its ONNX voice.")
         val tokens = File(source, "tokens.txt")
-        val phonemes = File(source, "espeak-ng-data")
-        check(tokens.isFile && tokens.length() > 100L && phonemes.isDirectory) {
-            "English Piper archive is missing tokens.txt or espeak-ng-data."
+        check(tokens.isFile && tokens.length() > 100L) {
+            "English Piper archive is missing tokens.txt."
         }
         // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
         // English lexicon so ordinary text is converted into model tokens.
@@ -117,7 +116,6 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
         lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
         if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
-        phonemes.copyRecursively(File(target, "espeak-ng-data"), overwrite = true)
         File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
     }
 }
