@@ -191,13 +191,20 @@ val prepareBundledAsrModel by tasks.registering {
     }
 }
 
-// Both generated model roots must be registered as Android assets. The installer
-// opens wake-word/... and speech-model/... directly through AssetManager.
-android.sourceSets.getByName("main").assets.srcDir(bundledWakeWordAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledAsrAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledTtsAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledEnglishTtsAssets)
-android.sourceSets.getByName("main").assets.srcDir(bundledLocalBrainAssets)
+// Keep full model assets in standalone QA/release APKs. The Play Store AAB
+// uses the install-time :modelassets pack instead, so its base APK stays small.
+val generatedModelAssetDirectories = listOf(
+    bundledWakeWordAssets,
+    bundledAsrAssets,
+    bundledTtsAssets,
+    bundledEnglishTtsAssets,
+    bundledLocalBrainAssets
+)
+listOf("debug", "release", "sideload").forEach { variant ->
+    generatedModelAssetDirectories.forEach { directory ->
+        android.sourceSets.getByName(variant).assets.srcDir(directory)
+    }
+}
 tasks.named("preBuild").configure {
     dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
 }
@@ -222,6 +229,7 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     packaging {
@@ -238,11 +246,21 @@ android {
             }
         }
     }
+    assetPacks += listOf(":modelassets")
     buildTypes {
         getByName("debug") {
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
         }
         getByName("release") {
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+            if (hasMitraReleaseSigning) {
+                signingConfig = signingConfigs.getByName("mitraRelease")
+            }
+        }
+        create("playRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "true")
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
             if (hasMitraReleaseSigning) {
                 signingConfig = signingConfigs.getByName("mitraRelease")
