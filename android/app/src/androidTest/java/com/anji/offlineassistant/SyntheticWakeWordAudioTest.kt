@@ -28,30 +28,14 @@ class SyntheticWakeWordAudioTest {
             }
             Log.i("MitraWakeWordQA", "Synthetic Mitra detected=$mitraDetected")
 
-            val mitraAlternates = listOf("Meetra", "Meet ra").map { phrase ->
-                val audio = tts.generateSamplesForTest(phrase)
-                val detected = detector.detectsWakeWord(audio.first, audio.second) { keyword ->
-                    Log.i("MitraWakeWordQA", "Raw KWS result for <$phrase>: <$keyword>")
-                }
-                Log.i("MitraWakeWordQA", "Alternate single <$phrase>: detected=$detected")
-                detected
-            }
             val heyMitra = tts.generateSamplesForTest("Hey Mitra")
             Log.i("MitraWakeWordQA", "Synthetic Hey Mitra audio: samples=${heyMitra.first.size}, rate=${heyMitra.second}")
             val heyMitraDetected = detector.detectsWakeWord(heyMitra.first, heyMitra.second) { keyword ->
                 Log.i("MitraWakeWordQA", "Raw KWS result for Hey Mitra: <$keyword>")
             }
             Log.i("MitraWakeWordQA", "Synthetic Hey Mitra detected=$heyMitraDetected")
-            val heyMitraAlternates = listOf("Hey Meetra", "Hey meet ra").map { phrase ->
-                val audio = tts.generateSamplesForTest(phrase)
-                val detected = detector.detectsWakeWord(audio.first, audio.second) { keyword ->
-                    Log.i("MitraWakeWordQA", "Raw KWS result for <$phrase>: <$keyword>")
-                }
-                Log.i("MitraWakeWordQA", "Alternate phrase <$phrase>: detected=$detected")
-                detected
-            }
-            val singleDetected = mitraDetected || mitraAlternates.any { it }
-            val phraseDetected = heyMitraDetected || heyMitraAlternates.any { it }
+            val singleDetected = mitraDetected
+            val phraseDetected = heyMitraDetected
 
             val asrDirectory = BundledAsrModelInstaller.ensureInstalled(context)
             val asr = SherpaOfflineAsr(context)
