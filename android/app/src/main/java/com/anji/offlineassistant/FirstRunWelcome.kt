@@ -6,14 +6,14 @@ import java.util.Locale
 internal object FirstRunWelcome {
     fun greeting(language: String): String =
         if (language.startsWith("te")) {
-            "Welcome! నేను Mitra. నీ కొత్త AI buddy… లేదా నీ కొత్త boss అనుకోవచ్చా? 😄 సరే, Boss నువ్వే! మరి నీ పేరు ఏంటి? నీ పేరు ఈ ఫోన్‌లోనే local గా గుర్తుపెట్టుకుంటాను."
+            "నమస్కారం! నేను మిత్రా. నీ కొత్త ఏఐ స్నేహితుడిని… లేదా నీ కొత్త బాస్ అనుకోవచ్చా? సరే, బాస్ నువ్వే! మరి నీ పేరు ఏంటి? నీ పేరు ఈ ఫోన్‌లోనే గుర్తుపెట్టుకుంటాను."
         } else {
             "Welcome! I'm Mitra, your new AI buddy… or should I say your new boss? 😄 Just kidding — you're the Boss! What's your name? I'll remember it only on this device."
         }
 
     fun confirmation(name: String, language: String): String =
         if (language.startsWith("te")) {
-            "Nice to meet you, $name! ఇక నుంచి Telugu, English లేదా Tenglishలో మాట్లాడుకుందాం. Readyనా?"
+            "నిన్ను కలవడం సంతోషంగా ఉంది, $name! ఇక నుంచి మనం తెలుగు, ఇంగ్లీష్ లేదా టెంగ్లిష్‌లో మాట్లాడుకుందాం. సిద్ధమా?"
         } else {
             "Nice to meet you, $name! We can chat in Telugu, English or Tenglish from now on. Ready?"
         }
