@@ -34,11 +34,10 @@ internal object WhisperLanguageSupport {
 }
 
 /**
- * Local sherpa-onnx Whisper adapter. Model weights are deliberately not bundled.
- * Expected files in filesDir/speech-models/whisper-multilingual:
- * encoder.onnx, decoder.onnx, tokens.txt
- *
- * No model downloads or network fallback are performed by this class.
+ * Local sherpa-onnx multilingual Whisper adapter.
+ * The APK-bundled model is copied into filesDir/speech-models/whisper-multilingual
+ * by BundledAsrModelInstaller before initialization. No runtime download or
+ * network fallback is performed by this class.
  */
 class SherpaOfflineAsr(
     context: Context,
