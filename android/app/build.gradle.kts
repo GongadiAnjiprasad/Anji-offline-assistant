@@ -200,11 +200,6 @@ val generatedModelAssetDirectories = listOf(
     bundledEnglishTtsAssets,
     bundledLocalBrainAssets
 )
-listOf("debug", "release", "sideload").forEach { variant ->
-    generatedModelAssetDirectories.forEach { directory ->
-        android.sourceSets.getByName(variant).assets.srcDir(directory)
-    }
-}
 tasks.named("preBuild").configure {
     dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
 }
@@ -276,6 +271,14 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// Register model assets only after all APK build types exist. The Play AAB's
+// playRelease source set intentionally receives no model assets in its base module.
+listOf("debug", "release", "sideload").forEach { variant ->
+    generatedModelAssetDirectories.forEach { directory ->
+        android.sourceSets.getByName(variant).assets.srcDir(directory)
     }
 }
 
