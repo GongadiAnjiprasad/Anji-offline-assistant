@@ -57,7 +57,7 @@ class SherpaOfflineAsr(
         }
 
     @Synchronized
-    fun initialize(language: String, autoDetect: Boolean = true): Boolean {
+    fun initialize(language: String, autoDetect: Boolean = false): Boolean {
         if (!isModelInstalled) return false
         recognizer?.release()
         val model = OfflineModelConfig(
