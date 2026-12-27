@@ -173,6 +173,19 @@ class SherpaWakeWordDetector(private val modelDirectory: File) : AutoCloseable {
                 }
                 offset = end
             }
+            // Flush the final feature frames as required by Sherpa's file-based
+            // keyword-spotting API. Without this, a short utterance can leave the
+            // keyword and its trailing blanks in the stream's undecoded tail.
+            candidateStream.inputFinished()
+            while (candidate.isReady(candidateStream)) {
+                candidate.decode(candidateStream)
+                val keyword = candidate.getResult(candidateStream).keyword
+                if (keyword.isNotBlank()) {
+                    onKeyword(keyword)
+                    candidate.reset(candidateStream)
+                    if (AssistantIdentity.matchesWakeWordLabel(keyword)) return true
+                }
+            }
             return false
         } finally {
             candidateStream.release()
