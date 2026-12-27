@@ -18,14 +18,38 @@ adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts
 adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
 adb logcat -c
 
+clear_app_data() {
+  local output="" status=1 path_output="" path_status=1
+  if output=$(adb shell pm clear com.anji.offlineassistant 2>&1); then
+    printf '%s\n' "$output"
+    return 0
+  else
+    status=$?
+  fi
+  printf '%s\n' "$output"
+  echo "::notice::pm clear returned $status; checking whether the app is installed."
+  if path_output=$(adb shell pm path com.anji.offlineassistant 2>&1); then
+    path_status=0
+  else
+    path_status=$?
+  fi
+  printf '%s\n' "$path_output"
+  if [[ $path_status -eq 0 && "$path_output" != *"package:"* ]]; then
+    echo "::notice::App is not installed; there is no app data to clear."
+    return 0
+  fi
+  return "$status"
+}
+
 set +e
 echo "::notice::Running debug instrumentation tests (bounded to 15 minutes)"
 timeout --kill-after=30s 900s gradle -p android --no-daemon connectedDebugAndroidTest > android/app/build/reports/mitra-debug-android-test.log 2>&1
 DEBUG_TEST_EXIT=$?
 cat android/app/build/reports/mitra-debug-android-test.log
 echo "::notice::Debug instrumentation exit code: $DEBUG_TEST_EXIT"
-adb shell pm clear com.anji.offlineassistant >/dev/null
+clear_app_data
 CLEAR_APP_EXIT=$?
+echo "::notice::App data cleanup exit code: $CLEAR_APP_EXIT"
 echo "::notice::Running online instrumentation tests (bounded to 15 minutes)"
 timeout --kill-after=30s 900s gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest > android/app/build/reports/mitra-online-android-test.log 2>&1
 ONLINE_TEST_EXIT=$?
