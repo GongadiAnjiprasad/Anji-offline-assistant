@@ -7,7 +7,6 @@ import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.GeneralSecurityException
 import java.security.KeyStore
-import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -21,15 +20,17 @@ internal class OnlineCredentialStore(context: Context) {
     private val preferences: SharedPreferences = context.applicationContext
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
     private val keyStore: KeyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-    private val random = SecureRandom()
 
     fun save(apiKey: String) {
         validateApiKey(apiKey)
         val key = getKey() ?: createKey()
-        val iv = ByteArray(GCM_IV_BYTES).also { random.nextBytes(it) }
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        // With randomized encryption required by Android Keystore, let the
+        // Keystore-backed Cipher generate a fresh IV instead of supplying one.
+        cipher.init(Cipher.ENCRYPT_MODE, key)
         val encrypted = cipher.doFinal(apiKey.toByteArray(Charsets.UTF_8))
+        val iv = cipher.iv
+            ?: throw GeneralSecurityException("Android Keystore did not provide a GCM IV.")
         preferences.edit()
             .putString(KEY_IV, Base64.encodeToString(iv, Base64.NO_WRAP))
             .putString(KEY_CIPHERTEXT, Base64.encodeToString(encrypted, Base64.NO_WRAP))
@@ -80,7 +81,7 @@ internal class OnlineCredentialStore(context: Context) {
             .setKeySize(KEY_SIZE_BITS)
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setRandomizedEncryption(true)
+            .setRandomizedEncryptionRequired(true)
             .build()
         generator.init(specification)
         return generator.generateKey()
@@ -100,7 +101,6 @@ internal class OnlineCredentialStore(context: Context) {
         private const val KEY_IV = "iv"
         private const val KEY_CIPHERTEXT = "ciphertext"
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
-        private const val GCM_IV_BYTES = 12
         private const val GCM_TAG_BITS = 128
         private const val KEY_SIZE_BITS = 256
     }
