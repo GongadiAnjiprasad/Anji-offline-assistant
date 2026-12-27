@@ -275,18 +275,26 @@ jobs:
             adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx
             adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
             adb logcat -c
+            mkdir -p android/app/build/reports
+            report_failure_log() {
+              log="$1"
+              if [ -s "$log" ]; then
+                python3 -c 'from pathlib import Path; import sys; text=Path(sys.argv[1]).read_text(errors="replace"); message=text[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error::Test output tail: " + message)' "$log"
+              fi
+            }
             set +e
-            gradle -p android --no-daemon connectedDebugAndroidTest
-            DEBUG_TEST_EXIT=$?
+            gradle -p android --no-daemon connectedDebugAndroidTest 2>&1 | tee android/app/build/reports/mitra-debug-android-test.log
+            DEBUG_TEST_EXIT=${PIPESTATUS[0]}
             adb shell pm clear com.anji.offlineassistant >/dev/null
             CLEAR_APP_EXIT=$?
-            gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest
-            ONLINE_TEST_EXIT=$?
+            gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest 2>&1 | tee android/app/build/reports/mitra-online-android-test.log
+            ONLINE_TEST_EXIT=${PIPESTATUS[0]}
             set -e
-            mkdir -p android/app/build/reports
             adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true
             if [ "$DEBUG_TEST_EXIT" -ne 0 ] || [ "$CLEAR_APP_EXIT" -ne 0 ] || [ "$ONLINE_TEST_EXIT" -ne 0 ]; then
               echo "Android instrumentation failed (debug=$DEBUG_TEST_EXIT clear=$CLEAR_APP_EXIT online=$ONLINE_TEST_EXIT)."
+              report_failure_log android/app/build/reports/mitra-debug-android-test.log
+              report_failure_log android/app/build/reports/mitra-online-android-test.log
               exit 1
             fi
       - name: Upload Android emulator diagnostics
@@ -300,6 +308,8 @@ jobs:
             android/app/build/reports/androidTests/connected/debug/
             android/app/build/reports/androidTests/connected/online/
             android/app/build/reports/mitra-emulator-logcat.txt
+            android/app/build/reports/mitra-debug-android-test.log
+            android/app/build/reports/mitra-online-android-test.log
           if-no-files-found: warn
           retention-days: 7
       - name: Verify and print Android instrumentation test report
