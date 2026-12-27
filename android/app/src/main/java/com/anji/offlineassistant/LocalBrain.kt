@@ -3,11 +3,12 @@ package com.anji.offlineassistant
 import java.io.File
 
 /**
- * Stable boundary between the chat UI and an on-device language model.
+ * Stable boundary between the chat UI and a reply engine.
  *
- * The runtime must never silently fall back to a network service. A model is loaded
- * only from app-private local storage after the user installs a compatible model.
- * Implementations must release native resources from [close].
+ * [LiteRtLocalBrain] is strictly local and loads only app-private models. The
+ * optional [HybridBrain] may use a configured online gateway for open-ended replies,
+ * but only after explicit opt-in and with local fallback. Implementations must
+ * release resources from [close].
  */
 interface LocalBrain : AutoCloseable {
     enum class State {
@@ -25,7 +26,7 @@ interface LocalBrain : AutoCloseable {
     /** Load an already-installed local model. This must not download anything. */
     suspend fun initialize(modelDirectory: File)
 
-    /** Generate a reply using only the supplied local conversation context. */
+    /** Generate a reply from the supplied context; hybrid implementations require explicit opt-in. */
     suspend fun reply(
         userMessage: String,
         recentContext: List<String>,

@@ -10,6 +10,7 @@ class AssistantLanguageCommandTest {
         assertEquals("te-IN", AssistantLanguageCommand.parse("Telugu lo matladu")?.localeTag)
         assertEquals("en-IN", AssistantLanguageCommand.parse("speak in English")?.localeTag)
         assertEquals("Tenglish", AssistantLanguageCommand.parse("Tenglish lo cheppu")?.label)
+        assertEquals("tenglish", AssistantLanguageCommand.parse("Tenglish lo cheppu")?.replyStyle)
     }
 
     @Test

@@ -17,7 +17,7 @@ import org.junit.runner.RunWith
 class MainActivityInstrumentedTest {
 
     @Test
-    fun launchesIntoVoiceFirstHomeWithoutManualChatOrSettingsControls() {
+    fun launchesIntoVoiceFirstHomeWithoutManualChatControls() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         scenario.onActivity { activity ->
             // Voice-first product contract: only the orb/status surface is user-facing.
@@ -27,17 +27,23 @@ class MainActivityInstrumentedTest {
             assertTrue(activity.findViewById<Button>(R.id.telugu_button) == null)
             assertTrue(activity.findViewById<Button>(R.id.privacy_button) == null)
 
-            fun visibleButtons(view: View): Int {
-                var count = if (view is Button && view.visibility == View.VISIBLE) 1 else 0
+            fun visibleButtonLabels(view: View): List<String> {
+                val labels = mutableListOf<String>()
+                if (view is Button && view.visibility == View.VISIBLE) labels += view.text.toString()
                 if (view is ViewGroup) {
                     for (index in 0 until view.childCount) {
-                        count += visibleButtons(view.getChildAt(index))
+                        labels += visibleButtonLabels(view.getChildAt(index))
                     }
                 }
-                return count
+                return labels
             }
-            assertFalse("Voice-first home must not expose manual buttons",
-                visibleButtons(activity.window.decorView) > 0)
+            val buttons = visibleButtonLabels(activity.window.decorView)
+            if (BuildConfig.ONLINE_ENABLED) {
+                assertTrue("Online home must expose only the explicit AI settings button",
+                    buttons.isNotEmpty() && buttons.all { it.startsWith("AI:") })
+            } else {
+                assertFalse("Offline voice-first home must not expose manual buttons", buttons.isNotEmpty())
+            }
         }
         scenario.close()
     }

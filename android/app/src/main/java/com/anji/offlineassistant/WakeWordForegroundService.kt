@@ -21,6 +21,7 @@ import java.util.Locale
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 
 /**
@@ -48,7 +49,7 @@ class WakeWordForegroundService : Service() {
     @Volatile private var commandRecorder: AudioRecord? = null
     private var asr: SherpaOfflineAsr? = null
     private var tts: SherpaOfflineTts? = null
-    private var brain: LiteRtLocalBrain? = null
+    private var brain: LocalBrain? = null
     private var memory: ConversationMemory? = null
     private var androidTts: TextToSpeech? = null
     private var language = "en-IN"
@@ -179,7 +180,7 @@ class WakeWordForegroundService : Service() {
             failStartup("Bundled offline ${if (language.startsWith("te")) "Telugu" else "English"} speech setup failed: ${t.message ?: t.javaClass.simpleName}")
             return
         }
-        brain = LiteRtLocalBrain { cacheDir }
+        brain = createAssistantBrain(this) { cacheDir }
         try {
             val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this)
             runBlocking { brain?.initialize(brainDirectory) }
@@ -276,19 +277,26 @@ class WakeWordForegroundService : Service() {
         try {
             speakReply(AssistantIdentity.wakeResponse(language))
             val transcript = captureAndTranscribe()
+            if (stopped.get() || !active) throw CancellationException("Voice session stopped.")
             if (transcript.isBlank()) {
                 speakReply(if (language.startsWith("te")) "మీ మాటలు వినిపించలేదు. మళ్లీ చెప్పండి." else "I didn't catch that. Please say it again.")
             } else {
                 memory?.add("user", transcript)
                 updateNotification("Heard: ${transcript.take(70)} · preparing a local response")
+                if (stopped.get() || !active) throw CancellationException("Voice session stopped.")
                 val reply = handleVoiceCommand(transcript)
+                if (stopped.get() || !active) throw CancellationException("Voice session stopped.")
                 memory?.add("assistant", reply)
                 speakReply(reply)
             }
         } catch (t: Throwable) {
-            val message = t.message ?: t.javaClass.simpleName
-            updateNotification("Voice command error: $message · returning to wake word")
-            try { speakReply(if (language.startsWith("te")) "క్షమించండి, ఆ command అర్థం కాలేదు." else "Sorry, I couldn't process that command.") } catch (_: Exception) { }
+            if (t is CancellationException || stopped.get()) {
+                updateNotification("Voice command cancelled · returning to wake word")
+            } else {
+                val message = t.message ?: t.javaClass.simpleName
+                updateNotification("Voice command error: $message · returning to wake word")
+                try { speakReply(if (language.startsWith("te")) "క్షమించండి, ఆ command అర్థం కాలేదు." else "Sorry, I couldn't process that command.") } catch (_: Exception) { }
+            }
         } finally {
             commandInProgress = false
             if (active && !stopped.get()) {
@@ -369,7 +377,9 @@ class WakeWordForegroundService : Service() {
         AssistantLanguageCommand.parse(text)?.let { selection ->
             language = selection.localeTag
             getSharedPreferences("local_assistant", MODE_PRIVATE).edit()
-                .putString("language", language).apply()
+                .putString("language", language)
+                .putString("reply_style", selection.replyStyle)
+                .apply()
             try {
                 tts?.close()
                 tts = SherpaOfflineTts()
@@ -454,7 +464,13 @@ class WakeWordForegroundService : Service() {
             previousConversationIntent = null
             return "Mitra mode changed to ${assistantMode.label}."
         }
-        val localReply = HandsFreeLocalCommands.handle(this, text, language, memory)
+        val localReply = HandsFreeLocalCommands.handle(
+            this,
+            text,
+            language,
+            memory,
+            onOnlineDisabled = { (brain as? HybridBrain)?.cancelOnline() }
+        )
         if (localReply != null) {
             previousConversationIntent = null
             return localReply
@@ -488,14 +504,45 @@ class WakeWordForegroundService : Service() {
         }
         previousConversationIntent = null
         val localBrain = brain
-        if (localBrain != null && localBrain.state == LocalBrain.State.READY) {
+        val hybridBrain = localBrain as? HybridBrain
+        if (localBrain != null && (localBrain.state == LocalBrain.State.READY || hybridBrain?.onlineEnabled == true)) {
             val recent = memory?.recent(8).orEmpty().dropLast(1)
             val related = memory?.search(text, 8).orEmpty()
             val context = (related + recent).distinctBy { it.id }.sortedBy { it.id }.takeLast(16)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
-            val instructions = assistantProfile.personaInstructions(language) + "\n" + AssistantModePolicy.instructions(assistantMode)
-            return try { runBlocking { localBrain.reply(text, context, instructions) } }
-            catch (t: Throwable) {
+            val instructions = assistantProfile.personaInstructions(language, text) + "\n" + AssistantModePolicy.instructions(assistantMode)
+            val tools = listOf(
+                LocalAgentTool("search_memory", "Search saved local conversation memory by topic") { args ->
+                    val query = args.optString("query").trim().take(240)
+                    if (query.isBlank()) "Provide a topic to search."
+                    else memory?.search(query, 8).orEmpty().joinToString("\n") { it.text }
+                        .ifBlank { "No matching local memory was found." }
+                },
+                LocalAgentTool("get_local_time", "Read the current local date and time") {
+                    java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                },
+                LocalAgentTool("recent_conversation", "Read recent local conversation messages") {
+                    memory?.recent(8).orEmpty().dropLast(1).joinToString("\n") { "${it.role}: ${it.text}" }
+                        .ifBlank { "No earlier conversation is available." }
+                }
+            )
+            return try {
+                runBlocking {
+                    val agentResult = LocalAgentLoop(
+                        planner = { goal, agentContext, availableTools, previousResults ->
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults, instructions)
+                        },
+                        tools = tools,
+                        maxSteps = 8
+                    ).run(text, context)
+                    if (agentResult.allowOnlineFallback || agentResult.answer.isBlank()) {
+                        localBrain.reply(text, context, instructions)
+                    } else {
+                        agentResult.answer
+                    }
+                }
+            } catch (t: Throwable) {
+                if (t is CancellationException) throw t
                 if (language.startsWith("te")) "Local AI సమాధానం ఇవ్వలేకపోయింది: ${t.message ?: "లోపం"}" else "The local AI couldn't respond: ${t.message ?: "error"}"
             }
         }
@@ -645,6 +692,7 @@ class WakeWordForegroundService : Service() {
         active = false
         stopped.set(true)
         speechGate.pause()
+        try { brain?.cancel() } catch (_: Exception) { }
         // Preserve the saved user intent on unexpected service destruction so
         // Android can recreate this sticky foreground service. Explicit Stop and
         // startup failures clear it before reaching this method.

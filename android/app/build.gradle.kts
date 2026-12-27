@@ -225,6 +225,9 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "false")
+        // Offline is the default for every existing variant. Only the explicit
+        // online build type opts into the network client and INTERNET permission.
+        buildConfigField("boolean", "ONLINE_ENABLED", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     packaging {
@@ -267,6 +270,13 @@ android {
             versionNameSuffix = "-sideload"
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "false")
         }
+        create("online") {
+            initWith(getByName("debug"))
+            matchingFallbacks += listOf("debug", "release")
+            signingConfig = signingConfigs.getByName("debug")
+            buildConfigField("boolean", "ONLINE_ENABLED", "true")
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -276,7 +286,7 @@ android {
 
 // Register model assets only after all APK build types exist. The Play AAB's
 // playRelease source set intentionally receives no model assets in its base module.
-listOf("debug", "release", "sideload").forEach { variant ->
+listOf("debug", "release", "sideload", "online").forEach { variant ->
     val sourceSet = android.sourceSets.findByName(variant) ?: android.sourceSets.create(variant)
     generatedModelAssetDirectories.forEach { directory ->
         sourceSet.assets.srcDir(directory)

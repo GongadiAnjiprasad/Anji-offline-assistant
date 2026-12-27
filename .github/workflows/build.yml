@@ -40,6 +40,21 @@ jobs:
         run: python3 scripts/check_android_manifest_security.py
       - name: Build Android debug APK (full-feature QA)
         run: gradle -p android --no-daemon assembleDebug
+      - name: Build optional online hybrid APK
+        run: gradle -p android --no-daemon assembleOnline
+      - name: Compile online instrumentation tests
+        run: gradle -p android --no-daemon assembleOnlineAndroidTest
+      - name: Verify offline/online merged permissions and online QA signature
+        run: |
+          set -euo pipefail
+          DEBUG_APK=android/app/build/outputs/apk/debug/app-debug.apk
+          ONLINE_APK=android/app/build/outputs/apk/online/app-online.apk
+          test -s "$DEBUG_APK"
+          test -s "$ONLINE_APK"
+          python3 scripts/check_android_apk_permissions.py "$DEBUG_APK" --expect-no-internet
+          python3 scripts/check_android_apk_permissions.py "$ONLINE_APK" --expect-internet
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$ONLINE_APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$ONLINE_APK" | grep -F "name='com.anji.offlineassistant'"
       - name: Build Android sideload-safe APK variant
         run: gradle -p android --no-daemon assembleSideload
       - name: Verify sideload APK excludes notification-listener capability
@@ -49,6 +64,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "name='com.anji.offlineassistant.sideload'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/mitra-sideload-manifest.txt
+          python3 scripts/check_android_apk_permissions.py "$APK" --expect-no-internet
           if grep -E "NotificationInboxService|android.service.notification.NotificationListenerService" /tmp/mitra-sideload-manifest.txt; then
             echo "ERROR: sideload APK still declares notification-listener access."
             exit 1
@@ -82,8 +98,26 @@ jobs:
       - name: Compile unsigned release variant when signing is not configured
         if: env.MITRA_RELEASE_SIGNING_READY != 'true'
         run: gradle -p android --no-daemon assembleRelease
+      - name: Verify release APK excludes INTERNET
+        run: |
+          set -euo pipefail
+          RELEASE_APK=android/app/build/outputs/apk/release/app-release.apk
+          if [ ! -s "$RELEASE_APK" ]; then
+            RELEASE_APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
+          fi
+          python3 scripts/check_android_apk_permissions.py "$RELEASE_APK" --expect-no-internet
       - name: Build Play Store Android App Bundle with install-time offline models
         run: gradle -p android --no-daemon bundlePlayRelease
+      - name: Build Play release APK for merged-permission audit
+        run: gradle -p android --no-daemon assemblePlayRelease
+      - name: Verify Play release APK excludes INTERNET
+        run: |
+          set -euo pipefail
+          PLAY_APK=android/app/build/outputs/apk/playRelease/app-playRelease.apk
+          if [ ! -s "$PLAY_APK" ]; then
+            PLAY_APK=android/app/build/outputs/apk/playRelease/app-playRelease-unsigned.apk
+          fi
+          python3 scripts/check_android_apk_permissions.py "$PLAY_APK" --expect-no-internet
       - name: Verify Play Store AAB contains model assets only in the install-time pack
         run: |
           set -euo pipefail
@@ -152,6 +186,7 @@ jobs:
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "name='com.anji.offlineassistant.sideload'"
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump xmltree "$APK" AndroidManifest.xml > /tmp/mitra-sideload-final-manifest.txt
+          python3 scripts/check_android_apk_permissions.py "$APK" --expect-no-internet
           if grep -E "NotificationInboxService|android.service.notification.NotificationListenerService" /tmp/mitra-sideload-final-manifest.txt; then
             echo "ERROR: reduced sideload APK still declares notification-listener access."
             exit 1
@@ -204,7 +239,20 @@ jobs:
             adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts/model.onnx
             adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
             adb logcat -c
-            set +e; gradle -p android --no-daemon connectedDebugAndroidTest; TEST_EXIT=$?; set -e; mkdir -p android/app/build/reports; adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true; exit "$TEST_EXIT"
+            set +e
+            gradle -p android --no-daemon connectedDebugAndroidTest
+            DEBUG_TEST_EXIT=$?
+            adb shell pm clear com.anji.offlineassistant >/dev/null
+            CLEAR_APP_EXIT=$?
+            gradle -p android --no-daemon connectedOnlineAndroidTest
+            ONLINE_TEST_EXIT=$?
+            set -e
+            mkdir -p android/app/build/reports
+            adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.txt || true
+            if [ "$DEBUG_TEST_EXIT" -ne 0 ] || [ "$CLEAR_APP_EXIT" -ne 0 ] || [ "$ONLINE_TEST_EXIT" -ne 0 ]; then
+              echo "Android instrumentation failed (debug=$DEBUG_TEST_EXIT clear=$CLEAR_APP_EXIT online=$ONLINE_TEST_EXIT)."
+              exit 1
+            fi
       - name: Upload Android emulator diagnostics
         if: always()
         uses: actions/upload-artifact@v4
@@ -212,7 +260,9 @@ jobs:
           name: mitra-emulator-diagnostics-${{ github.run_id }}
           path: |
             android/app/build/outputs/androidTest-results/connected/debug/
+            android/app/build/outputs/androidTest-results/connected/online/
             android/app/build/reports/androidTests/connected/debug/
+            android/app/build/reports/androidTests/connected/online/
             android/app/build/reports/mitra-emulator-logcat.txt
           if-no-files-found: warn
           retention-days: 7
@@ -223,9 +273,14 @@ jobs:
           import sys
           import xml.etree.ElementTree as ET
 
-          reports = glob.glob("android/app/build/outputs/androidTest-results/connected/debug/*.xml")
+          reports = glob.glob("android/app/build/outputs/androidTest-results/connected/*/*.xml")
           if not reports:
               print("ERROR: No Android instrumentation XML reports were produced.")
+              sys.exit(1)
+          variants = {report.split("/")[-2] for report in reports}
+          missing_variants = {"debug", "online"} - variants
+          if missing_variants:
+              print("ERROR: Missing instrumentation reports for: " + ", ".join(sorted(missing_variants)))
               sys.exit(1)
 
           total = failures = errors = telugu_pass = telugu_seen = 0

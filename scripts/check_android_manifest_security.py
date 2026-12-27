@@ -6,7 +6,9 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "android/app/src/main/AndroidManifest.xml"
+ONLINE_MANIFEST = ROOT / "android/app/src/online/AndroidManifest.xml"
 ANDROID = "{http://schemas.android.com/apk/res/android}"
+TOOLS = "{http://schemas.android.com/tools}"
 
 if not MANIFEST.is_file():
     print(f"ERROR: Android manifest not found: {MANIFEST}")
@@ -43,6 +45,56 @@ if "android.permission.INTERNET" in permissions:
     print("ERROR: INTERNET permission is not approved for the offline-first Android build.")
     sys.exit(1)
 
+# The optional hybrid build is isolated in its own source-set manifest. Offline
+# build types also remove library-contributed INTERNET permission during manifest
+# merging; the online overlay adds no capability other than INTERNET.
+if not ONLINE_MANIFEST.is_file():
+    print("ERROR: Optional online variant manifest is missing.")
+    sys.exit(1)
+online_root = ET.parse(ONLINE_MANIFEST).getroot()
+online_permissions = {
+    node.get(ANDROID + "name")
+    for tag in ("uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m")
+    for node in online_root.findall(tag)
+    if node.get(ANDROID + "name")
+}
+if online_permissions != {"android.permission.INTERNET"}:
+    print("ERROR: Online variant must add only android.permission.INTERNET; found: " + str(sorted(online_permissions)))
+    sys.exit(1)
+permission_tags = {"uses-permission", "uses-permission-sdk-23", "uses-permission-sdk-m"}
+unexpected_online_elements = [child.tag for child in online_root if child.tag not in permission_tags]
+if unexpected_online_elements:
+    print("ERROR: Online manifest overlay contains non-permission elements: " + str(unexpected_online_elements))
+    sys.exit(1)
+
+internet_source_manifests = []
+internet_removal_manifests = []
+for candidate in sorted((ROOT / "android/app/src").glob("*/AndroidManifest.xml")):
+    candidate_root = ET.parse(candidate).getroot()
+    relative = str(candidate.relative_to(ROOT / "android/app"))
+    for tag in permission_tags:
+        for node in candidate_root.findall(tag):
+            if node.get(ANDROID + "name") != "android.permission.INTERNET":
+                continue
+            if node.get(TOOLS + "node") == "remove":
+                internet_removal_manifests.append(relative)
+            else:
+                internet_source_manifests.append(relative)
+if internet_source_manifests != ["src/online/AndroidManifest.xml"]:
+    print("ERROR: INTERNET must be added only in src/online/AndroidManifest.xml; found: " + str(internet_source_manifests))
+    sys.exit(1)
+expected_removals = [
+    "src/debug/AndroidManifest.xml",
+    "src/playRelease/AndroidManifest.xml",
+    "src/release/AndroidManifest.xml",
+    "src/sideload/AndroidManifest.xml",
+]
+if sorted(internet_removal_manifests) != expected_removals:
+    print("ERROR: Every offline build type must remove library-contributed INTERNET; found: " + str(sorted(internet_removal_manifests)))
+    sys.exit(1)
+print("PASS: online variant isolates INTERNET permission to src/online/AndroidManifest.xml.")
+print("PASS: all offline build types remove library-contributed INTERNET during manifest merging.")
+
 services = root.find("application").findall("service")
 listener = next(
     (s for s in services if s.get(ANDROID + "name", "").endswith("NotificationInboxService")),
@@ -58,7 +110,7 @@ if listener.get(ANDROID + "exported") != "true":
     print("ERROR: Notification listener must be system-bindable and protected by its binding permission.")
     sys.exit(1)
 
-print("PASS: no SMS, call-log, overlay, package-install, or INTERNET permissions declared.")
+print("PASS: offline manifest has no SMS, call-log, overlay, package-install, or INTERNET permissions.")
 print("PASS: notification listener is protected by BIND_NOTIFICATION_LISTENER_SERVICE.")
 if "android.permission.READ_PHONE_STATE" in permissions:
     print("INFO: READ_PHONE_STATE is declared for cellular-call lifecycle handling; retain only while feature requires it.")

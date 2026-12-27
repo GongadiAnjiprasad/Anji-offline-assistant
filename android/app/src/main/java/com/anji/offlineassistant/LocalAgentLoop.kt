@@ -14,7 +14,9 @@ data class LocalAgentTool(
 data class LocalAgentResult(
     val answer: String,
     val steps: Int,
-    val pendingApprovalTool: String? = null
+    val pendingApprovalTool: String? = null,
+    /** True when no safe local plan was available and the host may try its configured reply gateway. */
+    val allowOnlineFallback: Boolean = false
 )
 
 /**
@@ -47,11 +49,23 @@ class LocalAgentLoop(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
-                return LocalAgentResult("I couldn't continue because the local planner failed: ${error.message ?: error.javaClass.simpleName}.", step)
-            } ?: return LocalAgentResult("I couldn't get a usable plan from the local model. Please rephrase the request.", step)
+                return LocalAgentResult(
+                    "I couldn't continue because the local planner failed: ${error.message ?: error.javaClass.simpleName}.",
+                    step,
+                    allowOnlineFallback = true
+                )
+            } ?: return LocalAgentResult(
+                "I couldn't get a usable plan from the local model. Please rephrase the request.",
+                step,
+                allowOnlineFallback = true
+            )
 
             val action = parse(raw)
-                ?: return LocalAgentResult("I couldn't understand the local model's action plan, so I stopped without running a tool.", step + 1)
+                ?: return LocalAgentResult(
+                    "I couldn't understand the local model's action plan, so I stopped without running a tool.",
+                    step + 1,
+                    allowOnlineFallback = true
+                )
             val final = action.optString("final").trim()
             val toolName = action.optString("tool").trim()
             if (final.isNotEmpty() && toolName.isNotEmpty()) {

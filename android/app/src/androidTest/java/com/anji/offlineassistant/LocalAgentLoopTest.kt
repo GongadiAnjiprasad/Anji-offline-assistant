@@ -2,6 +2,7 @@ package com.anji.offlineassistant
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -103,6 +104,31 @@ class LocalAgentLoopTest {
             val result = loop.run("Read a note")
             assertTrue(result.answer.contains("invalid arguments"))
             assertTrue(!executed)
+        }
+    }
+
+    @Test
+    fun onlyUnavailableOrUnreadableLocalPlansRequestHostReplyFallback() {
+        kotlinx.coroutines.runBlocking {
+            val unavailable = LocalAgentLoop(planner = { _, _, _, _ -> null }, tools = emptyList())
+                .run("Open-ended question")
+            assertTrue(unavailable.allowOnlineFallback)
+
+            val malformed = LocalAgentLoop(planner = { _, _, _, _ -> "not json" }, tools = emptyList())
+                .run("Open-ended question")
+            assertTrue(malformed.allowOnlineFallback)
+
+            val finalAnswer = LocalAgentLoop(
+                planner = { _, _, _, _ -> """{"final":"local answer"}""" },
+                tools = emptyList()
+            ).run("Open-ended question")
+            assertFalse(finalAnswer.allowOnlineFallback)
+
+            val unsafeTool = LocalAgentLoop(
+                planner = { _, _, _, _ -> """{"tool":"run_shell","arguments":{}}""" },
+                tools = emptyList()
+            ).run("Run a command")
+            assertFalse(unsafeTool.allowOnlineFallback)
         }
     }
 

@@ -32,8 +32,23 @@ internal class AssistantProfileStore(private val preferences: SharedPreferences)
         return AssistantIdentity.NAME
     }
 
-    fun personaInstructions(language: String): String =
-        AssistantIdentity.personaInstructions(language, assistantName(), preferences.getString("user_display_name", null))
+    fun personaInstructions(language: String, userText: String? = null): String {
+        val base = AssistantIdentity.personaInstructions(
+            language,
+            assistantName(),
+            preferences.getString("user_display_name", null)
+        )
+        if (userText.isNullOrBlank()) return base
+        val preferredStyle = preferences.getString("reply_style", null)
+        val routingLanguage = when {
+            language.startsWith("te", ignoreCase = true) -> "te-IN"
+            preferredStyle == "tenglish" -> "teng-IN"
+            preferredStyle == "telugu" -> "te-IN"
+            preferredStyle == "english" -> "en-IN"
+            else -> language
+        }
+        return base + "\n" + ConversationLanguageRouter.replyInstruction(userText, routingLanguage)
+    }
 
     companion object {
         private const val KEY_ASSISTANT_NAME = "assistant_display_name"

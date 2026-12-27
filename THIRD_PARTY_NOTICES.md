@@ -63,3 +63,8 @@ before adding it to Android assets.
 - Model: https://huggingface.co/litert-community/Qwen3-0.6B/tree/e6bb3e4a1eb3f663153f0c1c12b735d64be657a7
 - License: https://www.apache.org/licenses/LICENSE-2.0
 - Runtime: https://ai.google.dev/edge/litert-lm
+
+The optional online hybrid build uses Android's platform `HttpURLConnection`
+for its bounded HTTPS chat-completions client. No OkHttp/Okio dependency is
+packaged in either variant. The online source-set manifest explicitly declares
+`INTERNET`; the merged-APK check remains required for every offline variant.

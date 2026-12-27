@@ -4,12 +4,12 @@ import java.util.Locale
 
 /** Explicit voice commands for switching the offline reply language without a visible selector. */
 internal object AssistantLanguageCommand {
-    data class Selection(val localeTag: String, val label: String, val reply: String)
+    data class Selection(val localeTag: String, val label: String, val reply: String, val replyStyle: String)
 
     private val choices = listOf(
-        Selection("te-IN", "Telugu", "ఇక నుంచి తెలుగులో మాట్లాడతాను."),
-        Selection("en-IN", "English", "I’ll speak in English from now on."),
-        Selection("en-IN", "Tenglish", "Okay, Tenglish lo natural ga matladta.")
+        Selection("te-IN", "Telugu", "ఇక నుంచి తెలుగులో మాట్లాడతాను.", "telugu"),
+        Selection("en-IN", "English", "I’ll speak in English from now on.", "english"),
+        Selection("en-IN", "Tenglish", "Okay, Tenglish lo natural ga matladta.", "tenglish")
     )
 
     fun parse(raw: String): Selection? {

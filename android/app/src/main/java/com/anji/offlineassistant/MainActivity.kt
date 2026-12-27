@@ -41,6 +41,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,6 +50,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 class MainActivity : Activity(), TextToSpeech.OnInitListener {
+    companion object {
+        const val ACTION_OPEN_ONLINE_SETTINGS = "com.anji.offlineassistant.action.OPEN_ONLINE_SETTINGS"
+        const val ACTION_OPEN_GUIDED_SETUP = "com.anji.offlineassistant.action.OPEN_GUIDED_SETUP"
+    }
+
     private val REQUEST_DEFAULT_ASSISTANT_ROLE = 49
     private lateinit var status: TextView
     private lateinit var output: TextView
@@ -65,10 +71,11 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var previousConversationIntent: String? = null
     private val prefs by lazy { getSharedPreferences("local_assistant", MODE_PRIVATE) }
     private val assistantProfile by lazy { AssistantProfileStore(prefs) }
+    private val onlineSettings by lazy { OnlineSettingsStore(this) }
     private lateinit var memory: ConversationMemory
     @Volatile private var semanticEmbedder: SemanticTextEmbedder? = null
     @Volatile private var semanticModelId: String = ""
-    private val localBrain by lazy { LiteRtLocalBrain { cacheDir } }
+    private val localBrain: LocalBrain by lazy { createAssistantBrain(this) { cacheDir } }
     private var wakeWordDetector: SherpaWakeWordDetector? = null
     private var wakeWordActive = false
     @Volatile private var localModelsReady = false
@@ -76,6 +83,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private var awaitingFirstRunName = false
     private var wakeButton: Button? = null
     private var modeButton: Button? = null
+    private var onlineButton: Button? = null
     private var voiceOrb: VoiceOrbView? = null
 
     private enum class OrbMode { IDLE, LISTENING, PROCESSING, SPEAKING }
@@ -219,6 +227,104 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             .setNegativeButton("Cancel", null)
             .show()
     }
+
+    private fun updateOnlineButton() {
+        val button = onlineButton ?: return
+        button.text = if (onlineSettings.enabled) "AI: Online" else "AI: Offline"
+    }
+
+    private fun disableOnlineAi(): String {
+        if (BuildConfig.ONLINE_ENABLED) {
+            onlineSettings.disable()
+            try { (localBrain as? HybridBrain)?.cancelOnline() } catch (_: Exception) { }
+        }
+        updateOnlineButton()
+        return if (isTelugu()) "Online AI ఆపేశాను. సమాధానాలు ఈ ఫోన్‌లోనే ఉంటాయి." else "Online AI disabled. Replies stay on this device."
+    }
+
+    /** Explicit consent surface for the optional, text-only online provider. */
+    private fun showOnlineSettingsDialog() {
+        if (!BuildConfig.ONLINE_ENABLED) {
+            status.text = "This is the offline build. Build assembleOnline to use the optional online provider."
+            return
+        }
+        val store = onlineSettings
+        val hasSavedKey = try { store.hasSavedKey() } catch (_: Exception) { false }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(8), dp(20), dp(0))
+        }
+        fun input(label: String, value: String = "", password: Boolean = false): EditText {
+            val field = EditText(this@MainActivity).apply {
+                hint = label
+                setText(value)
+                setSingleLine(true)
+                inputType = if (password) {
+                    android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                } else android.text.InputType.TYPE_CLASS_TEXT
+            }
+            container.addView(field, LinearLayout.LayoutParams(-1, -2))
+            return field
+        }
+        val endpointInput = input("HTTPS endpoint", store.endpoint)
+        val modelInput = input("Model (openrouter/free or :free)", store.model)
+        val keyInput = input(
+            if (hasSavedKey) "Saved key — enter to replace" else "API key",
+            password = true
+        )
+        val clearButton = Button(this).apply {
+            text = "Disable & clear saved online settings"
+        }
+        container.addView(clearButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Optional online AI")
+            .setMessage(
+                "Offline remains the default. When enabled, only open-ended text, recent or retrieved conversation context and the persona prompt are sent to the configured provider. " +
+                    "Phone commands, memory search and tool planning stay local. For the zero-cost evaluation, use OpenRouter openrouter/free or an explicit :free model; availability and quotas can change. " +
+                    "A custom provider may charge and is outside that evaluation. The key is encrypted with AES-256-GCM in Android Keystore. " +
+                    "If the request fails, Mitra tries the on-device model while the reply is active; explicit cancellation does not start another request. " +
+                    "Text already sent remains subject to the provider's retention policy."
+            )
+            .setView(container)
+            .setPositiveButton("Save & enable", null)
+            .setNegativeButton("Cancel", null)
+            .setNeutralButton("Use offline only") { _, _ ->
+                disableOnlineAi()
+                status.text = "Online AI is off. Local processing remains active."
+            }
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                try {
+                    store.save(
+                        endpointInput.text.toString(),
+                        modelInput.text.toString(),
+                        keyInput.text.toString()
+                    )
+                    dialog.dismiss()
+                    updateOnlineButton()
+                    status.text = "Online AI enabled. Only open-ended text will be sent; local commands remain offline."
+                } catch (failure: Exception) {
+                    keyInput.error = failure.message ?: "Could not save online AI settings."
+                }
+            }
+        }
+        clearButton.setOnClickListener {
+            try {
+                store.clear()
+                if (BuildConfig.ONLINE_ENABLED) {
+                    try { (localBrain as? HybridBrain)?.cancelOnline() } catch (_: Exception) { }
+                }
+                updateOnlineButton()
+                dialog.dismiss()
+                status.text = "Online AI disabled and saved settings/key cleared. Local processing remains active."
+            } catch (failure: Exception) {
+                status.text = "Could not clear online settings: ${failure.message ?: "storage error"}"
+            }
+        }
+        dialog.show()
+    }
+
     private var pendingHandsFreeStart = false
     private val activityScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
@@ -236,6 +342,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         activityScope.launch(Dispatchers.IO) {
             try {
                 memory.saveEmbedding(id, modelId, embedder.embed(text))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
                 // Keep the original transcript even if optional embedding inference fails.
             }
@@ -253,6 +361,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 try {
                     memory.saveEmbedding(message.id, modelId, embedder.embed(message.text))
                     indexed++
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                     // A single unsupported/oversized message must not stop the remaining index.
                 }
@@ -416,6 +526,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun respond(raw: String): String {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
+        if (GuidedSetupCommands.matches(text)) {
+            showGuidedSetup()
+            return if (isTelugu()) "Guided setup తెరిచాను. అవసరమైన permissions మాత్రమే enable చేయండి." else "Guided setup opened. Only enable the permissions and optional models you want."
+        }
         if (!BuildConfig.NOTIFICATION_ACCESS_ENABLED && isNotificationAccessCommand(normalized)) {
             return if (isTelugu()) {
                 "ఈ Sideload build లో notification reading/reply feature చేర్చలేదు. ఈ feature అవసరమైతే Full build ఉపయోగించండి."
@@ -909,8 +1023,24 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             speakOffline(nameChange.reply)
             return
         }
+        if (OnlineAiCommands.isSettings(clean)) {
+            if (BuildConfig.ONLINE_ENABLED) showOnlineSettingsDialog()
+            else status.text = "This build is offline only. Use the online variant to configure cloud replies."
+            return
+        }
+        if (OnlineAiCommands.isDisable(clean)) {
+            val reply = disableOnlineAi()
+            saveMessage("user", clean)
+            saveMessage("assistant", reply)
+            renderConversation()
+            speakOffline(reply)
+            return
+        }
         val clearRequest = clean.lowercase(Locale.ROOT) in setOf("clear memories", "clear memory", "జ్ఞాపకాలు తొలగించు", "జ్ఞాపకాలు చెరిపేయి")
         if (clearRequest) {
+            // A late online/local response must not recreate history after the
+            // user explicitly erased it. Cancellation is best-effort on native models.
+            try { localBrain.cancel() } catch (_: Exception) { }
             prefs.edit().remove("notes").remove("user_display_name").apply()
             memory.clear()
             val reply = if (isTelugu()) "ఈ పరికరంలోని జ్ఞాపకాలు, సంభాషణ చరిత్ర తొలగించాను." else "Local memories and conversation history cleared."
@@ -949,6 +1079,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 val matches = withContext(Dispatchers.IO) {
                     val semantic = try {
                         if (query.isBlank()) emptyList() else memory.semanticSearch(embedder!!.embedQuery(query), modelId, 12)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
                     } catch (_: Throwable) { emptyList() }
                     val lexical = memory.search(query, 12)
                     (semantic + lexical).distinctBy { it.id }.filter { it.text != clean }.take(12)
@@ -978,9 +1110,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         // A new, unrelated turn ends the previous short conversational thread.
         // This prevents a stale playful/supportive intent from hijacking a later "inka cheppu".
         previousConversationIntent = null
-        if (localBrain.state == LocalBrain.State.READY && !isBuiltInCommand(clean)) {
+        val hybridBrain = localBrain as? HybridBrain
+        if ((localBrain.state == LocalBrain.State.READY || hybridBrain?.onlineEnabled == true) && !isBuiltInCommand(clean)) {
             renderConversation()
-            status.text = "Generating privately on this device…"
+            status.text = if (BuildConfig.ONLINE_ENABLED) "Generating a reply; online AI is opt-in and local fallback stays available…" else "Generating privately on this device…"
             val recentContext = memory.recent(14).dropLast(1)
                 .map { "${it.role.uppercase(Locale.ROOT)}: ${it.text}" }
             activityScope.launch {
@@ -988,6 +1121,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 // If it fails, the original query still receives the existing offline lexical search.
                 val recallQueries = try {
                     localBrain.expandMemoryQuery(clean)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) {
                     listOf(clean)
                 }
@@ -998,6 +1133,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     else withContext(Dispatchers.IO) {
                         memory.semanticSearch(embedder.embedQuery(clean), semanticModelId, 12)
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
                 } catch (_: Throwable) { emptyList() }
                 val relatedMemory = (semanticMemory + lexicalMemory)
                     .distinctBy { it.id }
@@ -1015,6 +1152,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                                     val embedder = semanticEmbedder
                                     if (embedder == null || semanticModelId.isBlank()) emptyList()
                                     else memory.semanticSearch(embedder.embedQuery(query), semanticModelId, 8)
+                                } catch (cancelled: CancellationException) {
+                                    throw cancelled
                                 } catch (_: Throwable) { emptyList() }
                                 val lexical = memory.search(query, 8)
                                 (semantic + lexical).distinctBy { it.id }.take(8)
@@ -1044,18 +1183,35 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                     )
                     val agentResult = LocalAgentLoop(
                         planner = { goal, agentContext, availableTools, previousResults ->
-                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                            localBrain.planAgentStep(goal, agentContext, availableTools, previousResults, assistantProfile.personaInstructions(selectedLanguage, clean) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
                         },
                         tools = tools,
                         maxSteps = 8
                     ).run(clean, context)
-                    val reply = if (agentResult.answer.isNotBlank()) agentResult.answer else
-                        localBrain.reply(clean, context, assistantProfile.personaInstructions(selectedLanguage) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode()))
+                    val useOnlineReply = hybridBrain?.onlineEnabled == true &&
+                        (agentResult.allowOnlineFallback || agentResult.answer.isBlank())
+                    val usedLocalAgentAnswer = !useOnlineReply && agentResult.answer.isNotBlank()
+                    val reply = if (useOnlineReply || agentResult.answer.isBlank()) {
+                        localBrain.reply(
+                            clean,
+                            context,
+                            assistantProfile.personaInstructions(selectedLanguage, clean) + "\n" + AssistantModePolicy.instructions(selectedAssistantMode())
+                        )
+                    } else {
+                        agentResult.answer
+                    }
                     saveMessage("assistant", reply)
-                    status.text = "Offline AI ready · conversation saved locally"
+                    status.text = if (usedLocalAgentAnswer) {
+                        "Local agent answer · conversation saved locally"
+                    } else when ((localBrain as? HybridBrain)?.lastReplySource) {
+                        ReplySource.ONLINE -> "Online AI reply · text sent to the configured provider"
+                        ReplySource.ONLINE_FALLBACK -> "Online unavailable · answered on this device"
+                        else -> "Offline AI ready · conversation saved locally"
+                    }
                     renderConversation()
                     speakOffline(reply)
                 } catch (t: Throwable) {
+                    if (t is CancellationException) throw t
                     val fallback = if (isTelugu()) "Local AI response లో సమస్య వచ్చింది: ${t.message ?: "తెలియని లోపం"}" else "The local AI had a problem: ${t.message ?: "unknown error"}"
                     saveMessage("assistant", fallback)
                     status.text = "Offline AI error"
@@ -1074,6 +1230,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     private fun isBuiltInCommand(text: String): Boolean {
         val value = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         if (TenglishCommandNormalizer.isAgentControlCommand(value)) return true
+        if (GuidedSetupCommands.matches(text)) return true
         return value in setOf(
             "browse files", "open file manager", "choose files folder", "ఫైల్స్ చూపించు", "list files", "show files", "నా files చూపించు", "ఫైళ్లు చూపించు", "help", "sahayam", "సహాయం", "సహాయము", "time", "what time is it",
             "current time", "సమయం", "ఇప్పుడు సమయం ఎంత", "టైమ్ ఎంత", "date", "today",
@@ -1697,21 +1854,34 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
     }
 
     private fun showPrivacyDialog() {
+        val networkNotice = if (BuildConfig.ONLINE_ENABLED) {
+            "This online build declares INTERNET permission and can send text only after you explicitly enable online AI. It has no account, advertising, analytics, or cloud-sync feature by default."
+        } else {
+            "This offline build does not enable Mitra's optional online AI, and its source manifest does not declare INTERNET. It has no account, advertising, analytics, or cloud-sync feature."
+        }
+        val onlineNotice = if (BuildConfig.ONLINE_ENABLED) {
+            "\nOPTIONAL ONLINE AI — ONLINE BUILD ONLY\n" +
+                "• Offline remains the default. Enable it only from AI settings.\n" +
+                "• When enabled, open-ended user text, recent or retrieved conversation context and persona instructions are sent to your chosen HTTPS provider. Raw microphone audio is not sent by this feature.\n" +
+                "• Memory search and tool planning remain local. If the online request fails, Mitra tries the on-device model.\n" +
+                "• The API key is encrypted with AES-256-GCM in Android Keystore. Provider privacy, retention and pricing terms apply; free quotas can change.\n" +
+                "• Explicitly cancelling a reply does not start a fallback request. Text already sent remains subject to provider retention.\n"
+        } else ""
         val privacyText = """
-ANJI OFFLINE ASSISTANT — PRIVACY
+MITRA OFFLINE ASSISTANT — PRIVACY
 
 • Conversations and saved notes are stored in this app's private SQLite database and preferences on this device.
-• The app does not request Internet access and has no account, advertising, analytics, or cloud-sync feature in this build.
+• $networkNotice
 • Conversation text is used to display chat history and perform local keyword-based memory search. If you import a compatible multilingual TFLite embedding model, local vector embeddings are stored in the same private database for semantic recall.
-• An optional .litertlm language model can be imported from local storage; inference runs on-device through LiteRT-LM with no cloud fallback.
+• An optional .litertlm language model can be imported from local storage; local inference runs on-device through LiteRT-LM. Optional online replies are separately disclosed below.
 • Optional Sherpa-ONNX VITS speech output can be imported from local storage; installed model files are restored on the next app launch and synthesis stays on-device.
-• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses its APK-bundled Sherpa-ONNX multilingual ASR model locally; raw audio is not saved or uploaded.
+• Push-to-talk voice input is optional. Hands-free voice is separately user-started and uses its APK-bundled Sherpa-ONNX multilingual ASR model locally. Mitra does not itself save raw audio; if Android's speech service is used, its own privacy practices apply. The optional online text feature does not send raw audio.
 • Offline speech output is used only when a suitable non-network voice is installed.
 • Sherpa-ONNX hands-free voice runs locally in a microphone foreground service after you enable it. The loop is wake word → command capture → offline ASR → local command/AI response → spoken reply → wake-word listening again. Android shows an ongoing notification with a Stop control. If you select Mitra as the Android default digital assistant, its system-managed VoiceInteractionService can restore the wake listener after restart; this requires your explicit system selection. Raw audio is not saved or uploaded.
 • Notification Access is optional and must be enabled by you in Android Settings. It is used to expose notification reply actions and, only after you explicitly start notification capture, keep a bounded local history of up to 30 notifications. Capture is off by default; you can hide message content, block individual apps, pause capture, or clear the local history. Replies always require an on-screen confirmation.
 • Use “clear memories” to erase local notes and conversation history. Uninstalling the app also removes its private app data.
 • Device backups are disabled by this app build.
-
+$onlineNotice
 No account is created, so account deletion is not applicable. This notice describes the current app build; any future network, account, or third-party feature must be disclosed before release.
         """.trimIndent()
         android.app.AlertDialog.Builder(this)
@@ -1954,7 +2124,8 @@ No account is created, so account deletion is not applicable. This notice descri
      * notification access and SAF folder grants must be completed in their own system UI.
      * No broad storage permission is requested.
      */
-    private fun showGuidedSetup() {
+    private fun showGuidedSetup(firstRun: Boolean = false) {
+        if (firstRun) prefs.edit().putBoolean("guided_setup_prompt_shown", true).apply()
         val choices = arrayOf(
             "Start hands-free setup (microphone, notifications, phone-state, wake + ASR models)",
             "Enable notification reading and quick replies (optional)",
@@ -1992,7 +2163,12 @@ No account is created, so account deletion is not applicable. This notice descri
                     5 -> chooseSemanticModelFolder()
                 }
             }
-            .setNegativeButton("Not now", null)
+            .setNegativeButton("Not now") { _, _ ->
+                if (firstRun) showFirstRunNotificationAccessPrompt()
+            }
+            .setOnCancelListener {
+                if (firstRun) showFirstRunNotificationAccessPrompt()
+            }
             .show()
     }
 
@@ -2162,6 +2338,14 @@ No account is created, so account deletion is not applicable. This notice descri
             letterSpacing = 0.18f
             setPadding(0, dp(8), 0, dp(18))
         })
+        if (BuildConfig.ONLINE_ENABLED) {
+            val settingsButton = makeButton("AI: Offline").apply {
+                setOnClickListener { showOnlineSettingsDialog() }
+            }
+            onlineButton = settingsButton
+            root.addView(settingsButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+            updateOnlineButton()
+        }
         window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         root.setOnApplyWindowInsetsListener { view, insets ->
             view.setPadding(dp(20), dp(24) + insets.systemWindowInsetTop, dp(20), dp(24) + insets.systemWindowInsetBottom)
@@ -2170,11 +2354,26 @@ No account is created, so account deletion is not applicable. This notice descri
         setContentView(root)
         root.requestApplyInsets()
         restoreInstalledModels()
-        // On first launch, ask about optional notification reading before starting
-        // hands-free permissions. The user makes the choice in Android's own Settings UI.
-        if (intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED) {
+        // Show the optional setup hub once. Dismissing it continues the existing
+        // notification-access/hands-free flow; later launches can reopen the hub
+        // with the local "guided setup" voice command.
+        val showFirstRunGuidedSetup = !prefs.getBoolean("guided_setup_prompt_shown", false)
+        if (intent?.action != WakeWordForegroundService.ACTION_WAKE_DETECTED &&
+            intent?.action != ACTION_OPEN_ONLINE_SETTINGS &&
+            intent?.action != ACTION_OPEN_GUIDED_SETUP) {
             window.decorView.post {
-                if (!isFinishing) showFirstRunNotificationAccessPrompt()
+                if (!isFinishing) {
+                    if (showFirstRunGuidedSetup) showGuidedSetup(firstRun = true)
+                    else showFirstRunNotificationAccessPrompt()
+                }
+            }
+        }
+        if (intent?.action == ACTION_OPEN_ONLINE_SETTINGS || intent?.action == ACTION_OPEN_GUIDED_SETUP) {
+            window.decorView.post {
+                if (!isFinishing) {
+                    if (intent?.action == ACTION_OPEN_ONLINE_SETTINGS) showOnlineSettingsDialog()
+                    else showGuidedSetup()
+                }
             }
         }
         when (intent?.action) {
@@ -2263,6 +2462,7 @@ No account is created, so account deletion is not applicable. This notice descri
         wakeWordActive = getSharedPreferences("wake_word", MODE_PRIVATE).getBoolean("active", false)
         wakeButton?.text = if (wakeWordActive) "Hands-free: On" else "Hands-free: Off"
         modeButton?.text = "Mode: ${AssistantMode.fromStored(prefs.getString("assistant_mode", null)).label}"
+        if (BuildConfig.ONLINE_ENABLED) updateOnlineButton()
         restoreBlockedRemindersIfPossible()
         openPendingReminderSettings()
     }
@@ -2278,6 +2478,8 @@ No account is created, so account deletion is not applicable. This notice descri
             WakeWordForegroundService.ACTION_OPEN_UI -> {
                 status.text = "Hands-free is active. Mitra continues listening in the background."
             }
+            ACTION_OPEN_ONLINE_SETTINGS -> showOnlineSettingsDialog()
+            ACTION_OPEN_GUIDED_SETUP -> showGuidedSetup()
         }
     }
 

@@ -46,6 +46,19 @@ class AssistantIdentityTest {
     }
 
     @Test
+    fun selectedTenglishStyleIsUsedForNeutralFollowupTurns() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val preferences = context.getSharedPreferences("assistant_profile_style_test", 0)
+        preferences.edit().clear().putString("reply_style", "tenglish").commit()
+        try {
+            val prompt = AssistantProfileStore(preferences).personaInstructions("en-IN", "hello")
+            assertTrue(prompt.contains("do not switch to formal Telugu script"))
+        } finally {
+            preferences.edit().clear().commit()
+        }
+    }
+
+    @Test
     fun assistantDisplayNameCanBeChangedAndPersistsAcrossStoreInstances() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val preferences = context.getSharedPreferences("assistant_profile_test", 0)

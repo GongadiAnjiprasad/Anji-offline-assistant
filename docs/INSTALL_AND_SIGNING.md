@@ -3,13 +3,51 @@
 ## Launcher icon
 The Android launcher uses a purpose-built adaptive icon: midnight navy background, a teal circular outline, a white M monogram and a small warm-gold accent. Both standard and round launcher icon resources are configured in the manifest.
 
+## Build variants
+
+The repository keeps offline behavior as the default:
+
+```bash
+# Normal offline QA build
+gradle -p android --no-daemon assembleDebug
+
+# Optional phase-1 hybrid build; ONLINE_ENABLED=true and src/online adds INTERNET
+# Offline debug/release/playRelease/sideload manifests remove library INTERNET.
+gradle -p android --no-daemon assembleOnline
+```
+
+The corresponding APKs are normally written to `android/app/build/outputs/apk/debug/app-debug.apk` and `android/app/build/outputs/apk/online/app-online.apk`. The online build is a QA comparison, not a claim that a free provider will always be available. Do not install a build whose merged manifest or signature you do not trust.
+
+After building with the Android SDK, inspect the actual merged manifests rather than relying only on source files:
+
+```bash
+aapt dump xmltree android/app/build/outputs/apk/debug/app-debug.apk AndroidManifest.xml
+aapt dump xmltree android/app/build/outputs/apk/online/app-online.apk AndroidManifest.xml
+```
+
+`android.permission.INTERNET` must be absent from the offline APK and present in the online APK. Offline debug/release/playRelease/sideload manifests use Android's documented `tools:node="remove"` marker for library-contributed `INTERNET`; the online manifest adds it explicitly. The online client uses Android's platform `HttpURLConnection`, so OkHttp/Okio is not packaged into either variant. CI is configured to check the built APKs with `scripts/check_android_apk_permissions.py`; its Python tests use a fake `aapt` to exercise both outcomes. If a dependency introduces the permission into an offline package, stop the release and fix the variant isolation. A source-manifest audit alone is not a substitute for this merged-APK check. Platform reference: [HttpURLConnection](https://developer.android.com/reference/java/net/HttpURLConnection); manifest merging: [Manage manifest files](https://developer.android.com/build/manage-manifests).
+
+## Online AI setup (optional)
+
+1. Install the online QA APK and tap the visible **AI: Offline** button (it changes to **AI: Online** after opt-in). The voice command “online AI settings” opens the same disclosure.
+2. Review what will be sent. For the zero-cost evaluation, use OpenRouter `openrouter/free` or an explicit model ending in `:free`; free availability and quotas can change. A custom provider may charge and is outside that evaluation.
+3. Enter an HTTPS endpoint, model and your own provider API key. Mitra does not create an account, include a key in the repository, or guarantee provider capacity. The key is encrypted with AES-256-GCM using Android Keystore.
+4. Choose **Save & enable** only after reviewing the disclosure. Deterministic commands, memory search and tool planning stay local; failed online requests fall back to the installed local model.
+5. Choose **Use offline only** to disable replies without deleting the key, or **Disable & clear saved online settings** to disable replies and delete the saved settings/key.
+
+No live provider request, account creation, camera/vision feature or physical-phone validation is performed by the build itself.
+
 ## APK signature and installation
 The CI debug APK is signed with Android's automatically generated debug certificate. It is suitable for controlled sideload testing, but it is not a Play Store release identity. Android may still show an unknown-source, Play Protect, or OEM security warning. The app cannot suppress or bypass those platform checks, and a CI signature check cannot guarantee that a particular phone will permit installation.
 
 Install only if you trust the source and Android's security scan permits it. If Android explicitly blocks the package as harmful, do not bypass that block; report the exact warning text and device model for investigation.
 
 ## Stable release signing
-For a distributable release, create a private Android upload/release keystore and store it only in GitHub Actions secrets. Never commit a keystore or passwords to this repository. The CI workflow can be extended to use a dedicated protected signing secret once the owner configures it. Until then, the verified artifact remains the debug-signed QA APK.
+For a distributable release, create a private Android upload/release keystore and store it only in GitHub Actions secrets. Never commit a keystore or passwords to this repository. The CI workflow can use a dedicated protected signing secret once the owner configures it. Until then, the verified artifact remains the debug-signed QA APK. An online QA APK must not be treated as a signed production release merely because it builds successfully.
 
 ## Updating an existing installation
-Android accepts an in-place update only when the installed app has the same application ID and is signed with the same certificate. A different signing key generally requires uninstalling the previous build first, which removes that app's local data. Do not uninstall an existing installation until its data is backed up.
+Android accepts an in-place update only when the installed app has the same application ID and is signed with the same certificate. A different signing key generally requires uninstalling the previous build first, which removes that app's local data. Do not uninstall an existing installation until its data is backed up. Keep offline and online test installations on the same signing identity when you want to compare them without data loss.
+
+The debug and online variants intentionally share an application ID during QA. Preferences, SQLite data, and Android Keystore entries can therefore leak between test runs even with the same signature. CI clears the app data with `adb shell pm clear com.anji.offlineassistant` between the debug and online emulator test tasks; manual variant testing must do the same when isolation is required.
+
+Implementation references: [Android manifest merging and merged-manifest inspection](https://developer.android.com/build/manage-manifests) and [Android cryptography / Android Keystore guidance](https://developer.android.com/privacy-and-security/cryptography). These references explain the build and storage mechanisms; they do not prove that this checkout's APKs have been built or installed.

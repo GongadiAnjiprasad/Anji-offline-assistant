@@ -1,17 +1,58 @@
 package com.anji.offlineassistant
 
 import android.content.Context
+import android.content.Intent
 import java.text.DateFormat
 import java.util.Date
 import java.util.Locale
 
 /** Local memory and opt-in notification commands for the Android hands-free voice path. */
 internal object HandsFreeLocalCommands {
-    fun handle(context: Context, raw: String, language: String, memory: ConversationMemory?): String? {
+    fun handle(
+        context: Context,
+        raw: String,
+        language: String,
+        memory: ConversationMemory?,
+        onOnlineDisabled: (() -> Unit)? = null
+    ): String? {
         val text = raw.trim()
         val normalized = TenglishCommandNormalizer.normalize(text).lowercase(Locale.ROOT)
         val telugu = language.startsWith("te")
         val prefs = context.getSharedPreferences("local_assistant", Context.MODE_PRIVATE)
+
+        if (GuidedSetupCommands.matches(text)) {
+            val intent = Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_GUIDED_SETUP)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return try {
+                context.startActivity(intent)
+                if (telugu) "Guided setup తెరిచాను. అవసరమైన permissions మాత్రమే enable చేయండి." else "Opening guided setup. Nothing is sent online."
+            } catch (_: Exception) {
+                if (telugu) "Guided setup తెరవలేకపోయాను." else "Could not open guided setup."
+            }
+        }
+
+        if (OnlineAiCommands.isSettings(text)) {
+            if (!BuildConfig.ONLINE_ENABLED) {
+                return if (telugu) "ఈ build offline only. Online variant lo AI settings availability ఉంటుంది." else "This build is offline only. The online variant provides AI settings."
+            }
+            val intent = Intent(context, MainActivity::class.java)
+                .setAction(MainActivity.ACTION_OPEN_ONLINE_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            return try {
+                context.startActivity(intent)
+                if (telugu) "Online AI settings తెస్తున్నాను. Enable చేసే ముందు என்ன send అవుతుందో review చెయ్యి." else "Opening online AI settings. Nothing is sent until you enable it."
+            } catch (_: Exception) {
+                if (telugu) "Online AI settings తెరవలేకపోయాను." else "Could not open online AI settings."
+            }
+        }
+        if (OnlineAiCommands.isDisable(text)) {
+            if (BuildConfig.ONLINE_ENABLED) {
+                OnlineSettingsStore(context).disable()
+                try { onOnlineDisabled?.invoke() } catch (_: Exception) { }
+            }
+            return if (telugu) "Online AI ఆపేశాను. Replies local ga stay అవుతాయి." else "Online AI disabled. Replies stay on this device."
+        }
 
         val note = Regex(
             "^(?:remember|gurthupettuko|gurthu pettuko|gurthunchuko|గుర్తుపెట్టుకో|గుర్తుంచుకో)\\s+(.+)$",

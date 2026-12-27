@@ -7,6 +7,7 @@ import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -14,6 +15,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /** Deterministic validation for user-imported LiteRT-LM model paths. */
 internal object LiteRtModelSelection {
@@ -72,6 +74,9 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
     @Volatile private var error: String? = null
     private var engine: Engine? = null
     private var conversation: Conversation? = null
+    @Volatile private var retrievalConversation: Conversation? = null
+    @Volatile private var plannerConversation: Conversation? = null
+    private val operationGeneration = AtomicLong()
 
     override val state: LocalBrain.State get() = currentState
     override val lastError: String? get() = error
@@ -128,6 +133,7 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                 throw IllegalStateException("Offline AI model is not loaded.")
             }
             currentState = LocalBrain.State.GENERATING
+            val generation = operationGeneration.get()
             try {
                 val context = recentContext.takeLast(12).joinToString("\n")
                 val prompt = buildString {
@@ -143,11 +149,15 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     }
                     append(userMessage)
                 }
+                ensureOperationActive(generation)
                 val answer = active.sendMessage(Message.user(prompt)).toString().trim()
+                ensureOperationActive(generation)
                 if (answer.isBlank()) throw IllegalStateException("The local model returned an empty response.")
                 answer
             } finally {
-                currentState = LocalBrain.State.READY
+                if (engine != null && currentState != LocalBrain.State.NOT_CONFIGURED) {
+                    currentState = LocalBrain.State.READY
+                }
             }
         }
     }
@@ -164,8 +174,9 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                 return@withLock listOf(query)
             }
             var retrieval: Conversation? = null
+            val generation = operationGeneration.get()
             try {
-                retrieval = activeEngine.createConversation(
+                val activeRetrieval = activeEngine.createConversation(
                     ConversationConfig(
                         systemInstruction = Contents.of(
                             "You expand search queries for a private offline assistant memory. " +
@@ -176,13 +187,20 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                         )
                     )
                 )
-                val raw = retrieval.sendMessage(
+                retrieval = activeRetrieval
+                retrievalConversation = activeRetrieval
+                ensureOperationActive(generation)
+                val raw = activeRetrieval.sendMessage(
                     Message.user("Recall query: " + query.trim().take(240))
                 ).toString()
+                ensureOperationActive(generation)
                 MemoryQueryExpansion.parse(raw, query)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
                 listOf(query)
             } finally {
+                if (retrievalConversation === retrieval) retrievalConversation = null
                 try { retrieval?.close() } catch (_: Exception) { }
             }
         }
@@ -199,6 +217,7 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
             val activeEngine = engine
             if (activeEngine == null || currentState != LocalBrain.State.READY) return@withLock null
             var planner: Conversation? = null
+            val generation = operationGeneration.get()
             try {
                 val activePlanner = activeEngine.createConversation(
                     ConversationConfig(
@@ -214,6 +233,8 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     )
                 )
                 planner = activePlanner
+                plannerConversation = activePlanner
+                ensureOperationActive(generation)
                 val toolJson = JSONArray().apply {
                     tools.forEach { (name, description) ->
                         put(JSONObject().put("name", name).put("description", description))
@@ -224,22 +245,39 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     .put("context", JSONArray(context.takeLast(12).map { it.take(1000) }))
                     .put("available_tools", toolJson)
                     .put("previous_tool_results", JSONArray(results.takeLast(8).map { it.take(2000) }))
-                activePlanner.sendMessage(Message.user(input.toString())).toString().trim()
+                ensureOperationActive(generation)
+                val raw = activePlanner.sendMessage(Message.user(input.toString())).toString().trim()
+                ensureOperationActive(generation)
+                raw
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Throwable) {
                 null
             } finally {
+                if (plannerConversation === planner) plannerConversation = null
                 try { planner?.close() } catch (_: Exception) { }
             }
         }
     }
 
     override fun cancel() {
+        operationGeneration.incrementAndGet()
         try { conversation?.cancelProcess() } catch (_: Exception) { }
+        try { retrievalConversation?.cancelProcess() } catch (_: Exception) { }
+        try { plannerConversation?.cancelProcess() } catch (_: Exception) { }
+    }
+
+    private fun ensureOperationActive(generation: Long) {
+        if (generation != operationGeneration.get()) {
+            throw CancellationException("Local AI operation cancelled.")
+        }
     }
 
     private fun closeInternal() {
         try { conversation?.close() } catch (_: Exception) { }
         conversation = null
+        retrievalConversation = null
+        plannerConversation = null
         try { engine?.close() } catch (_: Exception) { }
         engine = null
     }
