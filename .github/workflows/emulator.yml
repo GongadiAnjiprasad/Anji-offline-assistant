@@ -1,0 +1,61 @@
+name: Android emulator tests
+
+on:
+  workflow_dispatch:
+
+jobs:
+  emulator:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+          log-accepted-android-sdk-licenses: false
+      - name: Install Android build packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "emulator" "system-images;android-36;google_apis;x86_64"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run Android emulator tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          # The action executes each line with sh -c. Keep this as one command
+          # so the Bash script retains its shell state and timeout handling.
+          script: bash scripts/run_android_emulator_tests.sh
+      - name: Upload Android emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-emulator-diagnostics-${{ github.run_id }}
+          path: |
+            android/app/build/outputs/androidTest-results/connected/debug/
+            android/app/build/outputs/androidTest-results/connected/online/
+            android/app/build/reports/androidTests/connected/debug/
+            android/app/build/reports/androidTests/connected/online/
+            android/app/build/reports/mitra-emulator-logcat.txt
+            android/app/build/reports/mitra-debug-android-test.log
+            android/app/build/reports/mitra-online-android-test.log
+          if-no-files-found: warn
+          retention-days: 7
