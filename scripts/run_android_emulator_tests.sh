@@ -27,14 +27,16 @@ report_failure_log() {
 
 set +e
 echo "::notice::Running debug instrumentation tests (bounded to 15 minutes)"
-timeout --kill-after=30s 900s gradle -p android --no-daemon connectedDebugAndroidTest 2>&1 | tee android/app/build/reports/mitra-debug-android-test.log
-DEBUG_TEST_EXIT=${PIPESTATUS[0]}
+timeout --kill-after=30s 900s gradle -p android --no-daemon connectedDebugAndroidTest > android/app/build/reports/mitra-debug-android-test.log 2>&1
+DEBUG_TEST_EXIT=$?
+cat android/app/build/reports/mitra-debug-android-test.log
 echo "::notice::Debug instrumentation exit code: $DEBUG_TEST_EXIT"
 adb shell pm clear com.anji.offlineassistant >/dev/null
 CLEAR_APP_EXIT=$?
 echo "::notice::Running online instrumentation tests (bounded to 15 minutes)"
-timeout --kill-after=30s 900s gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest 2>&1 | tee android/app/build/reports/mitra-online-android-test.log
-ONLINE_TEST_EXIT=${PIPESTATUS[0]}
+timeout --kill-after=30s 900s gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest > android/app/build/reports/mitra-online-android-test.log 2>&1
+ONLINE_TEST_EXIT=$?
+cat android/app/build/reports/mitra-online-android-test.log
 echo "::notice::Online instrumentation exit code: $ONLINE_TEST_EXIT"
 set -e
 
