@@ -65,7 +65,7 @@ jobs:
       - name: Compile online instrumentation tests
         run: |
           set +e
-          gradle -p android --no-daemon assembleOnlineAndroidTest 2>&1 | tee "$RUNNER_TEMP/mitra-gradle-online-test.log"
+          gradle -p android --no-daemon -PmitraTestBuildType=online assembleOnlineAndroidTest 2>&1 | tee "$RUNNER_TEMP/mitra-gradle-online-test.log"
           status=${PIPESTATUS[0]}
           set -e
           if [ "$status" -ne 0 ]; then
@@ -280,7 +280,7 @@ jobs:
             DEBUG_TEST_EXIT=$?
             adb shell pm clear com.anji.offlineassistant >/dev/null
             CLEAR_APP_EXIT=$?
-            gradle -p android --no-daemon connectedOnlineAndroidTest
+            gradle -p android --no-daemon -PmitraTestBuildType=online connectedOnlineAndroidTest
             ONLINE_TEST_EXIT=$?
             set -e
             mkdir -p android/app/build/reports

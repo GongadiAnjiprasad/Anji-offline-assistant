@@ -206,6 +206,13 @@ tasks.named("preBuild").configure {
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
 
+// AGP creates instrumentation tasks for one test build type at a time.
+// Keep debug as the default and opt into online tests explicitly in CI.
+val mitraTestBuildType = providers.gradleProperty("mitraTestBuildType").orElse("debug").get()
+require(mitraTestBuildType in setOf("debug", "online")) {
+    "mitraTestBuildType must be debug or online, not '$mitraTestBuildType'."
+}
+
 val mitraKeystorePath = providers.environmentVariable("MITRA_KEYSTORE_PATH").orNull
 val mitraStorePassword = providers.environmentVariable("MITRA_STORE_PASSWORD").orNull
 val mitraKeyAlias = providers.environmentVariable("MITRA_KEY_ALIAS").orNull
@@ -215,6 +222,7 @@ val hasMitraReleaseSigning = listOf(mitraKeystorePath, mitraStorePassword, mitra
 android {
     namespace = "com.anji.offlineassistant"
     compileSdk = 36
+    testBuildType = mitraTestBuildType
     buildFeatures {
         buildConfig = true
     }
