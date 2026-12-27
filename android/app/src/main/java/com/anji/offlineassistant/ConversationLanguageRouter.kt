@@ -56,9 +56,11 @@ internal object ConversationLanguageRouter {
         }
 
     private fun fallback(preferredLanguage: String): ConversationStyle = when {
-        preferredLanguage.startsWith("te", ignoreCase = true) -> ConversationStyle.TELUGU
+        // Check the longer Tenglish tag before the generic Telugu "te" prefix:
+        // "teng-IN" also starts with "te" and must not be classified as Telugu.
         preferredLanguage.substringBefore('-').equals("teng", ignoreCase = true) ||
             preferredLanguage.substringBefore('-').equals("tenglish", ignoreCase = true) -> ConversationStyle.TENGLISH
+        preferredLanguage.startsWith("te", ignoreCase = true) -> ConversationStyle.TELUGU
         else -> ConversationStyle.ENGLISH
     }
 }
