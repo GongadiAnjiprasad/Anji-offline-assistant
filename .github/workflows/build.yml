@@ -63,7 +63,25 @@ jobs:
       - name: Build optional online hybrid APK
         run: gradle -p android --no-daemon assembleOnline
       - name: Compile online instrumentation tests
-        run: gradle -p android --no-daemon assembleOnlineAndroidTest
+        run: |
+          set +e
+          gradle -p android --no-daemon assembleOnlineAndroidTest --stacktrace 2>&1 | tee "$RUNNER_TEMP/mitra-gradle-online-test.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            grep -E -C 3 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-online-test.log" | tail -n 120 || tail -n 120 "$RUNNER_TEMP/mitra-gradle-online-test.log"
+            grep -E 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-online-test.log" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$status"
+      - name: Upload online test compilation diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-gradle-online-test-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/mitra-gradle-online-test.log
+          if-no-files-found: warn
       - name: Verify offline/online merged permissions and online QA signature
         run: |
           set -euo pipefail
