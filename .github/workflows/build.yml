@@ -39,7 +39,27 @@ jobs:
       - name: Audit Android manifest permissions and Play Protect exposure
         run: python3 scripts/check_android_manifest_security.py
       - name: Build Android debug APK (full-feature QA)
-        run: gradle -p android --no-daemon assembleDebug
+        run: |
+          set +e
+          gradle -p android --no-daemon assembleDebug --stacktrace 2>&1 | tee "$RUNNER_TEMP/mitra-gradle-debug.log"
+          status=${PIPESTATUS[0]}
+          set -e
+          if [ "$status" -ne 0 ]; then
+            echo "::group::Gradle debug failure diagnostics"
+            grep -E -C 3 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-debug.log" | tail -n 120 || tail -n 120 "$RUNNER_TEMP/mitra-gradle-debug.log"
+            echo "::endgroup::"
+            grep -E 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-debug.log" | tail -n 30 | while IFS= read -r line; do
+              printf '::error::%s\n' "$line"
+            done
+          fi
+          exit "$status"
+      - name: Upload Gradle debug diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: mitra-gradle-debug-logs-${{ github.run_id }}
+          path: ${{ runner.temp }}/mitra-gradle-debug.log
+          if-no-files-found: warn
       - name: Build optional online hybrid APK
         run: gradle -p android --no-daemon assembleOnline
       - name: Compile online instrumentation tests
