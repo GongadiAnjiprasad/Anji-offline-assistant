@@ -18,13 +18,6 @@ adb push "$RUNNER_TEMP/mitra-test-tts/model.onnx" /data/local/tmp/mitra-test-tts
 adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts/tokens.txt
 adb logcat -c
 
-report_failure_log() {
-  local log="$1"
-  if [[ -s "$log" ]]; then
-    python3 -c 'from pathlib import Path; import sys; text=Path(sys.argv[1]).read_text(errors="replace"); message=text[-6000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error::Test output tail: " + message)' "$log"
-  fi
-}
-
 set +e
 echo "::notice::Running debug instrumentation tests (bounded to 15 minutes)"
 timeout --kill-after=30s 900s gradle -p android --no-daemon connectedDebugAndroidTest > android/app/build/reports/mitra-debug-android-test.log 2>&1
@@ -44,8 +37,7 @@ adb logcat -d -v threadtime > android/app/build/reports/mitra-emulator-logcat.tx
 
 if [[ "$DEBUG_TEST_EXIT" -ne 0 || "$CLEAR_APP_EXIT" -ne 0 || "$ONLINE_TEST_EXIT" -ne 0 ]]; then
   echo "Android instrumentation failed (debug=$DEBUG_TEST_EXIT clear=$CLEAR_APP_EXIT online=$ONLINE_TEST_EXIT)."
-  report_failure_log android/app/build/reports/mitra-debug-android-test.log
-  report_failure_log android/app/build/reports/mitra-online-android-test.log
+  python3 scripts/report_android_test_failures.py android/app/build/outputs/androidTest-results/connected || true
   exit 1
 fi
 
