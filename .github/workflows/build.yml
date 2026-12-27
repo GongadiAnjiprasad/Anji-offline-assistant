@@ -6,9 +6,16 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      emulator_only:
+        description: "Run only the focused Android emulator workflow"
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   python-core:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.emulator_only != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,6 +26,7 @@ jobs:
       - run: python -m pytest -q
 
   android-debug:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.emulator_only != true }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -357,3 +365,7 @@ jobs:
           name: mitra-signed-release-apk
           path: qa-apk/
           if-no-files-found: error
+
+  emulator-only:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.emulator_only == true }}
+    uses: ./.github/workflows/emulator.yml
