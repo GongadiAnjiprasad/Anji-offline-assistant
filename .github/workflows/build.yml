@@ -70,9 +70,7 @@ jobs:
           set -e
           if [ "$status" -ne 0 ]; then
             grep -E -C 3 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-online-test.log" | tail -n 120 || tail -n 120 "$RUNNER_TEMP/mitra-gradle-online-test.log"
-            grep -E 'FAILURE:|What went wrong|Execution failed|error:|e: |Caused by:' "$RUNNER_TEMP/mitra-gradle-online-test.log" | tail -n 30 | while IFS= read -r line; do
-              printf '::error::%s\n' "$line"
-            done
+            python3 -c 'from pathlib import Path; import sys; text=Path(sys.argv[1]).read_text(errors="replace"); message=text[-10000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"); print("::error::Gradle output tail: " + message)' "$RUNNER_TEMP/mitra-gradle-online-test.log"
           fi
           exit "$status"
       - name: Upload online test compilation diagnostics on failure
