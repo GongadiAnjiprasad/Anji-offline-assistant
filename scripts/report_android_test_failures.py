@@ -6,7 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 
-def workflow_text(value: str, limit: int = 700) -> str:
+def workflow_text(value: str, limit: int = 2000) -> str:
     """Flatten and escape text for a GitHub workflow command."""
     flattened = " ".join(value.split())
     if len(flattened) > limit:

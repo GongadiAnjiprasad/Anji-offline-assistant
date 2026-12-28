@@ -19,7 +19,7 @@ adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts
 adb logcat -c
 
 clear_app_data() {
-  local output="" status=1 path_output="" path_status=1
+  local output="" status=1 path_output="" path_status=1 detail
   if output=$(adb shell pm clear com.anji.offlineassistant 2>&1); then
     printf '%s\n' "$output"
     return 0
@@ -34,10 +34,13 @@ clear_app_data() {
     path_status=$?
   fi
   printf '%s\n' "$path_output"
-  if [[ $path_status -eq 0 && "$path_output" != *"package:"* ]]; then
+  if [[ "$path_output" == *"com.anji.offlineassistant not found"* ]] ||
+      [[ $path_status -eq 0 && "$path_output" != *"package:"* ]]; then
     echo "::notice::App is not installed; there is no app data to clear."
     return 0
   fi
+  detail=$(printf '%s | %s' "$output" "$path_output" | tr '\r\n' '  ' | sed 's/%/%25/g')
+  echo "::error::App data cleanup failed (pm clear=$status, pm path=$path_status): $detail"
   return "$status"
 }
 
