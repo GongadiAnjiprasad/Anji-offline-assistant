@@ -15,11 +15,11 @@ gradle -p android --no-daemon assembleDebug
 # Offline debug/release/playRelease/sideload/liteRelease manifests remove library INTERNET.
 gradle -p android --no-daemon assembleOnline
 
-# Optional smaller standalone APK: no bundled LLM; import a .litertlm model if wanted
+# Optional smaller standalone APK: no bundled LLM and FP16 English TTS
 gradle -p android --no-daemon assembleLiteRelease
 ```
 
-The corresponding APKs are normally written to `android/app/build/outputs/apk/debug/app-debug.apk` and `android/app/build/outputs/apk/online/app-online.apk`. The lite APK is written to `android/app/build/outputs/apk/liteRelease/app-liteRelease.apk` (or its unsigned equivalent) and uses package ID `com.anji.offlineassistant.lite`. Lite retains offline speech, memory, reminders, files, and deterministic replies, but does not bundle the large Qwen LiteRT model. Open-ended commands use the existing deterministic fallback until the user imports a compatible `.litertlm` model; the full release and Play AAB retain the bundled model. The online build is a QA comparison, not a claim that a free provider will always be available. Do not install a build whose merged manifest or signature you do not trust.
+The corresponding APKs are normally written to `android/app/build/outputs/apk/debug/app-debug.apk` and `android/app/build/outputs/apk/online/app-online.apk`. The lite APK is written to `android/app/build/outputs/apk/liteRelease/app-liteRelease.apk` (or its unsigned equivalent) and uses package ID `com.anji.offlineassistant.lite`. Lite retains offline speech, memory, reminders, files, and deterministic replies, but does not bundle the large Qwen LiteRT model. It uses the official FP16 LibriTTS English voice instead of the full build’s FP32 voice; voice quality and latency must be checked on the target phone. Open-ended commands use the existing deterministic fallback until the user imports a compatible `.litertlm` model; the full release and Play AAB retain the bundled model and FP32 voice. The online build is a QA comparison, not a claim that a free provider will always be available. Do not install a build whose merged manifest or signature you do not trust.
 
 After building with the Android SDK, inspect the actual merged manifests rather than relying only on source files:
 

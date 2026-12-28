@@ -80,50 +80,95 @@ val prepareBundledTtsModel by tasks.registering {
 }
 
 val bundledEnglishTtsAssets = layout.buildDirectory.dir("generated/bundledEnglishTtsAssets")
-val prepareBundledEnglishTtsModel by tasks.registering {
-    outputs.dir(bundledEnglishTtsAssets)
-    doLast {
-        val root = layout.buildDirectory.dir("english-tts-model-download").get().asFile
-        delete(root)
-        check(root.mkdirs()) { "Could not create English TTS model download directory." }
-        val archive = File(root, "vits-piper-en_US-libritts_r-medium.tar.bz2")
-        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2")
-            .openConnection().apply { connectTimeout = 30_000; readTimeout = 300_000 }
-            .getInputStream().use { input -> archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
-        check(archive.length() > 10_000_000L) { "English Piper TTS archive is missing or truncated." }
-        val extracted = File(root, "extract").apply { mkdirs() }
-        project.exec { workingDir = root; commandLine("tar", "-xjf", archive.absolutePath, "-C", extracted.absolutePath) }
-        val source = File(extracted, "vits-piper-en_US-libritts_r-medium")
-        val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
-            ?: error("English Piper archive does not contain its ONNX voice.")
-        val tokens = File(source, "tokens.txt")
-        check(tokens.isFile && tokens.length() > 100L) {
-            "English Piper archive is missing tokens.txt."
+val bundledEnglishTtsLiteAssets = layout.buildDirectory.dir("generated/bundledEnglishTtsLiteAssets")
+
+fun Project.registerEnglishTtsModelPreparation(
+    taskName: String,
+    outputDirectory: org.gradle.api.provider.Provider<org.gradle.api.file.Directory>,
+    archiveName: String,
+    archiveUrl: String,
+    archiveSha256: String
+) : org.gradle.api.tasks.TaskProvider<org.gradle.api.Task> {
+    val gradleProject = this
+    return tasks.register(taskName) {
+        outputs.dir(outputDirectory)
+        doLast {
+            val root = gradleProject.layout.buildDirectory.dir("$taskName-download").get().asFile
+            gradleProject.delete(root)
+            check(root.mkdirs()) { "Could not create English TTS model download directory." }
+            val archive = File(root, archiveName)
+            URL(archiveUrl)
+                .openConnection().apply { connectTimeout = 30_000; readTimeout = 300_000 }
+                .getInputStream().use { input -> archive.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+            check(archive.length() > 10_000_000L) { "English Piper TTS archive is missing or truncated." }
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(archive.readBytes())
+                .joinToString("") { "%02x".format(it) }
+            check(digest == archiveSha256) {
+                "The downloaded English Piper TTS archive failed SHA-256 verification."
+            }
+            val extracted = File(root, "extract").apply { mkdirs() }
+            gradleProject.exec {
+                workingDir = root
+                commandLine("tar", "-xjf", archive.absolutePath, "-C", extracted.absolutePath)
+            }
+            // FP16 and FP32 releases may use different top-level directory names.
+            val sources = extracted.walkTopDown().filter { candidate ->
+                candidate.isDirectory &&
+                    File(candidate, "tokens.txt").isFile &&
+                    candidate.listFiles()?.any { file -> file.isFile && file.extension == "onnx" } == true
+            }.toList()
+            val source = sources.singleOrNull()
+                ?: error("English Piper archive must contain exactly one ONNX voice directory; found ${sources.size}.")
+            val onnx = source.listFiles()?.firstOrNull { it.isFile && it.extension == "onnx" }
+                ?: error("English Piper archive does not contain its ONNX voice.")
+            val tokens = File(source, "tokens.txt")
+            check(tokens.isFile && tokens.length() > 100L) {
+                "English Piper archive is missing tokens.txt."
+            }
+            // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
+            // English lexicon so ordinary text is converted into model tokens.
+            val lexicon = File(root, "lexicon-en-us.txt")
+            URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt")
+                .openConnection().apply { connectTimeout = 30_000; readTimeout = 180_000 }
+                .getInputStream().use { input -> lexicon.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
+            check(lexicon.isFile && lexicon.length() > 1_000_000L) { "Official English TTS lexicon is missing or truncated." }
+            val lexiconText = lexicon.readText(Charsets.UTF_8)
+            val hasMitraPronunciation = Regex("(?im)^mitra\\s").containsMatchIn(lexiconText)
+            val target = File(outputDirectory.get().asFile, "speech-model/tts-vits-en")
+            gradleProject.delete(target)
+            check(target.mkdirs()) { "Could not create English TTS asset directory." }
+            onnx.copyTo(File(target, "model.onnx"), overwrite = true)
+            tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
+            lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
+            if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
+            // LibriTTS R has 904 speakers; speaker 351 is the upstream example's
+            // validated English voice. Other VITS models default to speaker 0.
+            File(target, "mitra-tts.properties").writeText(
+                "language=en\nengine=sherpa-onnx-vits\nspeakerId=351\n",
+                Charsets.UTF_8
+            )
         }
-        // sherpa-onnx 2.x removed its built-in Piper phonemizer. Supply the official
-        // English lexicon so ordinary text is converted into model tokens.
-        val lexicon = File(root, "lexicon-en-us.txt")
-        URL("https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/lexicon-en-us.txt")
-            .openConnection().apply { connectTimeout = 30_000; readTimeout = 180_000 }
-            .getInputStream().use { input -> lexicon.outputStream().use { output -> input.copyTo(output, 64 * 1024) } }
-        check(lexicon.isFile && lexicon.length() > 1_000_000L) { "Official English TTS lexicon is missing or truncated." }
-        val lexiconText = lexicon.readText(Charsets.UTF_8)
-        val hasMitraPronunciation = Regex("(?im)^mitra\\s").containsMatchIn(lexiconText)
-        val target = File(bundledEnglishTtsAssets.get().asFile, "speech-model/tts-vits-en")
-        delete(target)
-        check(target.mkdirs()) { "Could not create English TTS asset directory." }
-        onnx.copyTo(File(target, "model.onnx"), overwrite = true)
-        tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
-        lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
-        if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
-        // LibriTTS R has 904 speakers; speaker 351 is the upstream example's
-        // validated English voice. Other VITS models default to speaker 0.
-        File(target, "mitra-tts.properties").writeText(
-            "language=en\nengine=sherpa-onnx-vits\nspeakerId=351\n",
-            Charsets.UTF_8
-        )
     }
 }
+
+val prepareBundledEnglishTtsModel = project.registerEnglishTtsModelPreparation(
+    "prepareBundledEnglishTtsModel",
+    bundledEnglishTtsAssets,
+    "vits-piper-en_US-libritts_r-medium.tar.bz2",
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium.tar.bz2",
+    "10dc268f3e371696d721486123e2705a9fc1faa113491979fde4d88dba1f1b1c"
+)
+
+// Lite uses the official half-precision version of the same LibriTTS voice.
+// Full/Play variants keep the original FP32 model and speaker behavior.
+val prepareBundledEnglishTtsLiteModel = project.registerEnglishTtsModelPreparation(
+    "prepareBundledEnglishTtsLiteModel",
+    bundledEnglishTtsLiteAssets,
+    "vits-piper-en_US-libritts_r-medium-fp16.tar.bz2",
+    "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/vits-piper-en_US-libritts_r-medium-fp16.tar.bz2",
+    "74d5ccdd16c727a1312d2cdb5c645a7b782d72dcfa3049aeba2709e88d40db0c"
+)
 
 val bundledLocalBrainAssets = layout.buildDirectory.dir("generated/bundledLocalBrainAssets")
 val prepareBundledLocalBrainModel by tasks.registering {
@@ -198,23 +243,25 @@ val prepareBundledAsrModel by tasks.registering {
 
 // Keep model assets in standalone QA/release APKs. The Play Store AAB uses the
 // install-time :modelassets pack instead, so its base module stays small.
-// liteRelease deliberately omits only the large local-brain model; imported
-// LiteRT models remain supported at runtime through the existing model picker.
-val generatedSpeechModelAssetDirectories = listOf(
+// liteRelease omits the large local-brain model and uses the official FP16
+// English voice; imported LiteRT models remain supported through the picker.
+val commonSpeechModelAssetDirectories = listOf(
     bundledWakeWordAssets,
     bundledAsrAssets,
-    bundledTtsAssets,
-    bundledEnglishTtsAssets
+    bundledTtsAssets
 )
+val generatedSpeechModelAssetDirectories = commonSpeechModelAssetDirectories + bundledEnglishTtsAssets
+val liteSpeechModelAssetDirectories = commonSpeechModelAssetDirectories + bundledEnglishTtsLiteAssets
 val generatedModelAssetDirectories = generatedSpeechModelAssetDirectories + bundledLocalBrainAssets
 
-val speechModelPreparationTasks = listOf(
+val commonSpeechModelPreparationTasks = listOf(
     prepareBundledWakeWordModel,
     prepareBundledAsrModel,
-    prepareBundledTtsModel,
-    prepareBundledEnglishTtsModel
+    prepareBundledTtsModel
 )
-val fullModelPreparationTasks = speechModelPreparationTasks + prepareBundledLocalBrainModel
+val fullSpeechModelPreparationTasks = commonSpeechModelPreparationTasks + prepareBundledEnglishTtsModel
+val liteSpeechModelPreparationTasks = commonSpeechModelPreparationTasks + prepareBundledEnglishTtsLiteModel
+val fullModelPreparationTasks = fullSpeechModelPreparationTasks + prepareBundledLocalBrainModel
 val modelPreparationByVariant = mapOf(
     "debug" to fullModelPreparationTasks,
     "release" to fullModelPreparationTasks,
@@ -223,7 +270,7 @@ val modelPreparationByVariant = mapOf(
     // Keep the existing Play APK audit preparation behavior. The AAB itself
     // receives models through modelassets, not through app base assets.
     "playRelease" to fullModelPreparationTasks,
-    "liteRelease" to speechModelPreparationTasks
+    "liteRelease" to liteSpeechModelPreparationTasks
 )
 modelPreparationByVariant.forEach { (variant, preparationTasks) ->
     val preVariantBuild = "pre${variant.replaceFirstChar { it.uppercase() }}Build"
@@ -340,7 +387,7 @@ val standaloneModelAssetsByVariant = mapOf(
     "release" to generatedModelAssetDirectories,
     "sideload" to generatedModelAssetDirectories,
     "online" to generatedModelAssetDirectories,
-    "liteRelease" to generatedSpeechModelAssetDirectories
+    "liteRelease" to liteSpeechModelAssetDirectories
 )
 standaloneModelAssetsByVariant.forEach { (variant, directories) ->
     val sourceSet = android.sourceSets.findByName(variant) ?: android.sourceSets.create(variant)

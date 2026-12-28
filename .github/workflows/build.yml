@@ -184,6 +184,18 @@ jobs:
               ]
               if leaked:
                   raise SystemExit("Lite APK still contains a bundled LiteRT model: " + ", ".join(leaked[:10]))
+              english_models = [
+                  name for name in names
+                  if name.startswith("assets/speech-model/tts-vits-en/") and name.endswith("/model.onnx")
+              ]
+              if len(english_models) != 1:
+                  raise SystemExit("Lite APK must contain exactly one English VITS model.")
+              english_size = apk.getinfo(english_models[0]).file_size
+              # The official FP16 LibriTTS voice is about 39 MB; the previous
+              # FP32 voice is about 79 MB. Reject an accidental FP32 asset.
+              if not 10_000_000 < english_size < 60_000_000:
+                  raise SystemExit(f"Lite English VITS is not the expected FP16 model: {english_size} bytes")
+              print(f"Lite English VITS model: {english_size} bytes (FP16).")
           size = os.path.getsize(path)
           print(f"PASS: lite APK contains speech assets and no bundled LiteRT model.")
           print(f"Lite APK exact size: {size} bytes ({size / 1024 / 1024:.2f} MiB; {size / 1000 / 1000:.2f} MB).")

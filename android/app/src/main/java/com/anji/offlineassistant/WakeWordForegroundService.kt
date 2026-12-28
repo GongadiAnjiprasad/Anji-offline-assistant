@@ -196,8 +196,13 @@ class WakeWordForegroundService : Service() {
             // Lite builds may have no LLM. Deterministic commands and offline
             // speech remain available; open-ended commands use the existing fallback.
         } catch (t: Throwable) {
-            failStartup("Offline AI setup failed: ${t.message ?: t.javaClass.simpleName}")
-            return
+            if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
+                failStartup("Offline AI setup failed: ${t.message ?: t.javaClass.simpleName}")
+                return
+            }
+            // An invalid optional import must not disable wake-word speech or
+            // deterministic commands in lite. The command path already falls
+            // back when the local brain is not READY.
         }
         memory = ConversationMemory(this)
         previousConversationIntent = null
