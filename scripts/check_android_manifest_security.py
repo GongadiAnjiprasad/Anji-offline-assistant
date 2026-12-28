@@ -85,6 +85,7 @@ if internet_source_manifests != ["src/online/AndroidManifest.xml"]:
     sys.exit(1)
 expected_removals = [
     "src/debug/AndroidManifest.xml",
+    "src/liteRelease/AndroidManifest.xml",
     "src/playRelease/AndroidManifest.xml",
     "src/release/AndroidManifest.xml",
     "src/sideload/AndroidManifest.xml",

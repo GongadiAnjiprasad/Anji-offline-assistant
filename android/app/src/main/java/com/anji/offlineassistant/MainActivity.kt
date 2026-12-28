@@ -1830,8 +1830,12 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun maybeStartFirstRunWelcome() {
         if (!pendingFirstRunWelcome || isFinishing || prefs.getBoolean("first_run_welcome_complete", false)) return
-        if (!localModelsReady || localBrain.state != LocalBrain.State.READY || !sherpaTts.isReady) {
-            status.text = "Mitra is preparing the offline AI and neural voice. Welcome starts only when both are ready."
+        if (!localModelsReady || !sherpaTts.isReady) {
+            status.text = if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
+                "Mitra is preparing the offline AI and neural voice. Welcome starts only when both are ready."
+            } else {
+                "Mitra is preparing the offline neural voice. Welcome starts when it is ready."
+            }
             return
         }
         if (!sherpaAsr.isModelInstalled) {
@@ -2067,10 +2071,28 @@ No account is created, so account deletion is not applicable. This notice descri
             val messages = mutableListOf<String>()
             try {
                 withContext(Dispatchers.IO) {
-                    val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this@MainActivity)
-                    localBrain.initialize(brainDirectory)
-                    check(localBrain.state == LocalBrain.State.READY) {
-                        "Bundled offline AI model could not be loaded: ${localBrain.lastError ?: "unknown model error"}"
+                    try {
+                        val brainDirectory = if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
+                            BundledLocalBrainModelInstaller.ensureInstalled(this@MainActivity)
+                        } else {
+                            // Lite builds never require the large bundled LLM. An
+                            // imported model is still restored when the user has one.
+                            BundledLocalBrainModelInstaller.importedModelDirectory(this@MainActivity)
+                        }
+                        if (brainDirectory != null) {
+                            localBrain.initialize(brainDirectory)
+                            check(localBrain.state == LocalBrain.State.READY) {
+                                "Offline AI model could not be loaded: ${localBrain.lastError ?: "unknown model error"}"
+                            }
+                            messages.add("Offline AI model restored")
+                        } else if (!BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
+                            messages.add("Lite AI: import a .litertlm model for open-ended replies")
+                        }
+                    } catch (t: Throwable) {
+                        if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) throw t
+                        // The LLM is optional in lite. Keep speech and deterministic
+                        // commands available even if an imported model is invalid.
+                        messages.add("Optional local AI could not be restored: ${t.message ?: t.javaClass.simpleName}")
                     }
                     val semanticDirectory = File(filesDir, "semantic-model")
                     val semanticModel = File(semanticDirectory, "model.tflite")
@@ -2092,25 +2114,22 @@ No account is created, so account deletion is not applicable. This notice descri
                         BundledEnglishTtsModelInstaller.ensureInstalled(this@MainActivity)
                     }
                     sherpaTts.initialize(ttsDirectory, selectedLanguage)
-                    // Do a real local synthesis before reporting READY; loading the native model alone is insufficient.
-                    val readinessSpeech = if (prefs.getBoolean("first_run_welcome_complete", false)) {
-                        if (isTelugu()) "నమస్కారం" else "Welcome"
-                    } else {
-                        FirstRunWelcome.greeting(selectedLanguage)
+                    if (!prefs.getBoolean("first_run_welcome_complete", false)) {
+                        // Validate first-run speech once. Returning launches skip this
+                        // unused synthesis; the actual welcome is generated when needed.
+                        sherpaTts.generateSamplesForTest(FirstRunWelcome.greeting(selectedLanguage))
                     }
-                    sherpaTts.generateSamplesForTest(readinessSpeech)
                 }
-                if (localBrain.state == LocalBrain.State.READY) messages.add("Offline AI model restored")
                 if (semanticEmbedder != null) {
                     messages.add("Semantic memory model restored")
                     backfillSemanticMemory()
                 }
                 if (sherpaTts.isReady) messages.add("Offline neural TTS restored")
             } catch (t: Throwable) {
-                localModelsReady = false
                 messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
             }
-            localModelsReady = localBrain.state == LocalBrain.State.READY && sherpaTts.isReady
+            localModelsReady = sherpaTts.isReady &&
+                (!BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED || localBrain.state == LocalBrain.State.READY)
             if (messages.isNotEmpty() && ::status.isInitialized) {
                 status.text = messages.joinToString(" · ")
             }

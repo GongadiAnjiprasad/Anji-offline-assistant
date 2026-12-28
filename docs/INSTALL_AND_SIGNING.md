@@ -12,11 +12,14 @@ The repository keeps offline behavior as the default:
 gradle -p android --no-daemon assembleDebug
 
 # Optional phase-1 hybrid build; ONLINE_ENABLED=true and src/online adds INTERNET
-# Offline debug/release/playRelease/sideload manifests remove library INTERNET.
+# Offline debug/release/playRelease/sideload/liteRelease manifests remove library INTERNET.
 gradle -p android --no-daemon assembleOnline
+
+# Optional smaller standalone APK: no bundled LLM; import a .litertlm model if wanted
+gradle -p android --no-daemon assembleLiteRelease
 ```
 
-The corresponding APKs are normally written to `android/app/build/outputs/apk/debug/app-debug.apk` and `android/app/build/outputs/apk/online/app-online.apk`. The online build is a QA comparison, not a claim that a free provider will always be available. Do not install a build whose merged manifest or signature you do not trust.
+The corresponding APKs are normally written to `android/app/build/outputs/apk/debug/app-debug.apk` and `android/app/build/outputs/apk/online/app-online.apk`. The lite APK is written to `android/app/build/outputs/apk/liteRelease/app-liteRelease.apk` (or its unsigned equivalent) and uses package ID `com.anji.offlineassistant.lite`. Lite retains offline speech, memory, reminders, files, and deterministic replies, but does not bundle the large Qwen LiteRT model. Open-ended commands use the existing deterministic fallback until the user imports a compatible `.litertlm` model; the full release and Play AAB retain the bundled model. The online build is a QA comparison, not a claim that a free provider will always be available. Do not install a build whose merged manifest or signature you do not trust.
 
 After building with the Android SDK, inspect the actual merged manifests rather than relying only on source files:
 
@@ -25,7 +28,7 @@ aapt dump xmltree android/app/build/outputs/apk/debug/app-debug.apk AndroidManif
 aapt dump xmltree android/app/build/outputs/apk/online/app-online.apk AndroidManifest.xml
 ```
 
-`android.permission.INTERNET` must be absent from the offline APK and present in the online APK. Offline debug/release/playRelease/sideload manifests use Android's documented `tools:node="remove"` marker for library-contributed `INTERNET`; the online manifest adds it explicitly. The online client uses Android's platform `HttpURLConnection`, so OkHttp/Okio is not packaged into either variant. CI is configured to check the built APKs with `scripts/check_android_apk_permissions.py`; its Python tests use a fake `aapt` to exercise both outcomes. If a dependency introduces the permission into an offline package, stop the release and fix the variant isolation. A source-manifest audit alone is not a substitute for this merged-APK check. Platform reference: [HttpURLConnection](https://developer.android.com/reference/java/net/HttpURLConnection); manifest merging: [Manage manifest files](https://developer.android.com/build/manage-manifests).
+`android.permission.INTERNET` must be absent from the offline APK and present in the online APK. Offline debug/release/playRelease/sideload/liteRelease manifests use Android's documented `tools:node="remove"` marker for library-contributed `INTERNET`; the online manifest adds it explicitly. The online client uses Android's platform `HttpURLConnection`, so OkHttp/Okio is not packaged into either variant. CI is configured to check the built APKs with `scripts/check_android_apk_permissions.py`; its Python tests use a fake `aapt` to exercise both outcomes. If a dependency introduces the permission into an offline package, stop the release and fix the variant isolation. A source-manifest audit alone is not a substitute for this merged-APK check. Platform reference: [HttpURLConnection](https://developer.android.com/reference/java/net/HttpURLConnection); manifest merging: [Manage manifest files](https://developer.android.com/build/manage-manifests).
 
 ## Online AI setup (optional)
 

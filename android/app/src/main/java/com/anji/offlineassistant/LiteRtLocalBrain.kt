@@ -150,8 +150,10 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     append(userMessage)
                 }
                 ensureOperationActive(generation)
+                val generationStarted = System.nanoTime()
                 val answer = active.sendMessage(Message.user(prompt)).toString().trim()
                 ensureOperationActive(generation)
+                MitraLatencyLogger.log("local_ai_reply", generationStarted, "promptChars" to prompt.length)
                 if (answer.isBlank()) throw IllegalStateException("The local model returned an empty response.")
                 answer
             } finally {
@@ -190,10 +192,12 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                 retrieval = activeRetrieval
                 retrievalConversation = activeRetrieval
                 ensureOperationActive(generation)
+                val generationStarted = System.nanoTime()
                 val raw = activeRetrieval.sendMessage(
                     Message.user("Recall query: " + query.trim().take(240))
                 ).toString()
                 ensureOperationActive(generation)
+                MitraLatencyLogger.log("local_ai_memory_expansion", generationStarted)
                 MemoryQueryExpansion.parse(raw, query)
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -246,8 +250,10 @@ class LiteRtLocalBrain(private val cacheDirectoryProvider: () -> File) : LocalBr
                     .put("available_tools", toolJson)
                     .put("previous_tool_results", JSONArray(results.takeLast(8).map { it.take(2000) }))
                 ensureOperationActive(generation)
+                val generationStarted = System.nanoTime()
                 val raw = activePlanner.sendMessage(Message.user(input.toString())).toString().trim()
                 ensureOperationActive(generation)
+                MitraLatencyLogger.log("local_ai_agent_planner", generationStarted)
                 raw
             } catch (cancelled: CancellationException) {
                 throw cancelled

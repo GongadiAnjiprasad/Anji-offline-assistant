@@ -3,6 +3,7 @@ package com.anji.offlineassistant
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,6 +25,11 @@ class BundledAsrModelInstallerTest {
 
         SherpaOfflineAsr(context, installed).use { recognizer ->
             assertTrue(recognizer.initialize("en-IN", autoDetect = true))
+            val initialConstructions = recognizer.initializationCount
+            assertTrue(recognizer.initialize("en-IN", autoDetect = true))
+            assertEquals("An identical utterance must reuse the loaded Whisper recognizer", initialConstructions, recognizer.initializationCount)
+            assertTrue(recognizer.initialize("te-IN"))
+            assertTrue("Changing language must rebuild the recognizer", recognizer.initializationCount > initialConstructions)
         }
     }
 

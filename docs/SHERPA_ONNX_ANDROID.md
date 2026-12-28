@@ -21,7 +21,7 @@
 ## Bundled Mitra wake-word model
 
 - Model: sherpa-onnx Zipformer KWS GigaSpeech 3.3M (English-only).
-- The Gradle `preBuild` task downloads the official upstream archive, checks its pinned SHA-256, extracts it during the build, and adds only the required model/tokenizer files to generated APK assets. The compressed source archive and test audio are not packaged.
+- The Gradle variant-preparation tasks download the official upstream archive, check its pinned SHA-256, extract it during the build, and add only the required model/tokenizer files to generated APK assets. The compressed source archive and test audio are not packaged. `liteRelease` prepares the speech models but not the separate local-brain model.
 - At first launch, `BundledWakeWordModelInstaller` atomically copies the model files into `filesDir/wake-word/english-kws`, uses the bundled SentencePiece BPE model to generate the `MITRA @MITRA` keyword entry, and validates the native KeywordSpotter before activating it.
 - Subsequent launches reuse the validated private copy. No runtime network connection, external storage permission, SAF folder selection, or manual wake-model download is needed.
 - The English KWS model does not establish Telugu/Tenglish wake-word accuracy. Real-device detection accuracy, false activations, battery impact and OEM background behaviour still require physical-phone testing.

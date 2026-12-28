@@ -182,13 +182,21 @@ class WakeWordForegroundService : Service() {
         }
         brain = createAssistantBrain(this) { cacheDir }
         try {
-            val brainDirectory = BundledLocalBrainModelInstaller.ensureInstalled(this)
-            runBlocking { brain?.initialize(brainDirectory) }
-            check(brain?.state == LocalBrain.State.READY) {
-                "The bundled local AI model did not become ready: ${brain?.lastError ?: "unknown model error"}"
+            val brainDirectory = if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
+                BundledLocalBrainModelInstaller.ensureInstalled(this)
+            } else {
+                BundledLocalBrainModelInstaller.importedModelDirectory(this)
             }
+            if (brainDirectory != null) {
+                runBlocking { brain?.initialize(brainDirectory) }
+                check(brain?.state == LocalBrain.State.READY) {
+                    "The local AI model did not become ready: ${brain?.lastError ?: "unknown model error"}"
+                }
+            }
+            // Lite builds may have no LLM. Deterministic commands and offline
+            // speech remain available; open-ended commands use the existing fallback.
         } catch (t: Throwable) {
-            failStartup("Bundled offline AI setup failed: ${t.message ?: t.javaClass.simpleName}")
+            failStartup("Offline AI setup failed: ${t.message ?: t.javaClass.simpleName}")
             return
         }
         memory = ConversationMemory(this)

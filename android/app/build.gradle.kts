@@ -196,17 +196,40 @@ val prepareBundledAsrModel by tasks.registering {
     }
 }
 
-// Keep full model assets in standalone QA/release APKs. The Play Store AAB
-// uses the install-time :modelassets pack instead, so its base APK stays small.
-val generatedModelAssetDirectories = listOf(
+// Keep model assets in standalone QA/release APKs. The Play Store AAB uses the
+// install-time :modelassets pack instead, so its base module stays small.
+// liteRelease deliberately omits only the large local-brain model; imported
+// LiteRT models remain supported at runtime through the existing model picker.
+val generatedSpeechModelAssetDirectories = listOf(
     bundledWakeWordAssets,
     bundledAsrAssets,
     bundledTtsAssets,
-    bundledEnglishTtsAssets,
-    bundledLocalBrainAssets
+    bundledEnglishTtsAssets
 )
-tasks.named("preBuild").configure {
-    dependsOn(prepareBundledWakeWordModel, prepareBundledAsrModel, prepareBundledTtsModel, prepareBundledEnglishTtsModel, prepareBundledLocalBrainModel)
+val generatedModelAssetDirectories = generatedSpeechModelAssetDirectories + bundledLocalBrainAssets
+
+val speechModelPreparationTasks = listOf(
+    prepareBundledWakeWordModel,
+    prepareBundledAsrModel,
+    prepareBundledTtsModel,
+    prepareBundledEnglishTtsModel
+)
+val fullModelPreparationTasks = speechModelPreparationTasks + prepareBundledLocalBrainModel
+val modelPreparationByVariant = mapOf(
+    "debug" to fullModelPreparationTasks,
+    "release" to fullModelPreparationTasks,
+    "sideload" to fullModelPreparationTasks,
+    "online" to fullModelPreparationTasks,
+    // Keep the existing Play APK audit preparation behavior. The AAB itself
+    // receives models through modelassets, not through app base assets.
+    "playRelease" to fullModelPreparationTasks,
+    "liteRelease" to speechModelPreparationTasks
+)
+modelPreparationByVariant.forEach { (variant, preparationTasks) ->
+    val preVariantBuild = "pre${variant.replaceFirstChar { it.uppercase() }}Build"
+    tasks.matching { it.name == preVariantBuild }.configureEach {
+        dependsOn(preparationTasks)
+    }
 }
 
 plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
@@ -238,6 +261,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "false")
+        buildConfigField("boolean", "BUNDLED_LOCAL_BRAIN_ENABLED", "true")
         // Offline is the default for every existing variant. Only the explicit
         // online build type opts into the network client and INTERNET permission.
         buildConfigField("boolean", "ONLINE_ENABLED", "false")
@@ -283,6 +307,17 @@ android {
             versionNameSuffix = "-sideload"
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "false")
         }
+        create("liteRelease") {
+            initWith(getByName("release"))
+            matchingFallbacks += listOf("release")
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
+            buildConfigField("boolean", "BUNDLED_LOCAL_BRAIN_ENABLED", "false")
+            buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
+            if (hasMitraReleaseSigning) {
+                signingConfig = signingConfigs.getByName("mitraRelease")
+            }
+        }
         create("online") {
             initWith(getByName("debug"))
             matchingFallbacks += listOf("debug", "release")
@@ -299,9 +334,17 @@ android {
 
 // Register model assets only after all APK build types exist. The Play AAB's
 // playRelease source set intentionally receives no model assets in its base module.
-listOf("debug", "release", "sideload", "online").forEach { variant ->
+// liteRelease receives speech models but not bundledLocalBrainAssets.
+val standaloneModelAssetsByVariant = mapOf(
+    "debug" to generatedModelAssetDirectories,
+    "release" to generatedModelAssetDirectories,
+    "sideload" to generatedModelAssetDirectories,
+    "online" to generatedModelAssetDirectories,
+    "liteRelease" to generatedSpeechModelAssetDirectories
+)
+standaloneModelAssetsByVariant.forEach { (variant, directories) ->
     val sourceSet = android.sourceSets.findByName(variant) ?: android.sourceSets.create(variant)
-    generatedModelAssetDirectories.forEach { directory ->
+    directories.forEach { directory ->
         sourceSet.assets.srcDir(directory)
     }
 }
@@ -316,7 +359,8 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     // Official sherpa-onnx Kotlin/JNI runtime. Wake, Whisper ASR and English/Telugu
     // speech model assets are generated and packaged into the APK at build time.
-    // The LiteRT-LM Qwen model is also packaged as a local APK asset; no runtime download.
+    // Full variants also package the LiteRT-LM Qwen model as a local APK asset;
+    // liteRelease omits it and supports user-imported models. No runtime download.
     implementation("com.google.ai.edge.litertlm:litertlm-android:0.19.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     // Local embedding inference uses a separate TFLite runtime, avoiding ONNX native library collisions.

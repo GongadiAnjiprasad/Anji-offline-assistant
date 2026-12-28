@@ -46,9 +46,11 @@ class SherpaOfflineTts : AutoCloseable {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
         val clean = text.trim()
         require(clean.isNotEmpty()) { "Speech text is empty." }
+        val generationStarted = System.nanoTime()
         val generated = active.generate(clean, sid = speakerId)
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
+        MitraLatencyLogger.log("tts_generate_test", generationStarted, "samples" to generated.samples.size)
         return generated.samples to generated.sampleRate
     }
 
@@ -58,10 +60,13 @@ class SherpaOfflineTts : AutoCloseable {
         val clean = text.trim()
         if (clean.isEmpty()) return
         val ticket = playbackGate.begin() ?: return
+        val generationStarted = System.nanoTime()
         val generated = active.generate(clean, sid = speakerId)
+        MitraLatencyLogger.log("tts_generate", generationStarted, "samples" to generated.samples.size)
         if (!playbackGate.isActive(ticket)) return
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
+        val playbackStarted = System.nanoTime()
         val minBuffer = AudioTrack.getMinBufferSize(generated.sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
         require(minBuffer > 0) { "Audio output is not available." }
         val track = AudioTrack.Builder()
@@ -98,6 +103,7 @@ class SherpaOfflineTts : AutoCloseable {
             if (playbackGate.isActive(ticket)) check(track.playbackHeadPosition.toLong() >= offset.toLong()) {
                 "Audio playback ended before the full reply was played."
             }
+            MitraLatencyLogger.log("tts_playback", playbackStarted, "samples" to generated.samples.size)
         } finally {
             if (activeTrack === track) activeTrack = null
             try { track.pause() } catch (_: Exception) { }

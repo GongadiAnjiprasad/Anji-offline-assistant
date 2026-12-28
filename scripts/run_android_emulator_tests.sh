@@ -110,7 +110,12 @@ if [[ -f android/app/build/outputs/apk/release/app-release.apk ]]; then
   verify_installable_apk \
     android/app/build/outputs/apk/sideload/app-sideload.apk \
     com.anji.offlineassistant.sideload
-  echo "::notice::Signed APK install checks passed for com.anji.offlineassistant and com.anji.offlineassistant.sideload"
+  if [[ -f android/app/build/outputs/apk/liteRelease/app-liteRelease.apk ]]; then
+    verify_installable_apk \
+      android/app/build/outputs/apk/liteRelease/app-liteRelease.apk \
+      com.anji.offlineassistant.lite
+  fi
+  echo "::notice::Signed APK install checks passed for full, sideload, and available lite variants"
 else
   echo "::notice::No signed release APK present; skipping signed APK device install check."
 fi
