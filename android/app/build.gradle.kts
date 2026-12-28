@@ -116,7 +116,12 @@ val prepareBundledEnglishTtsModel by tasks.registering {
         tokens.copyTo(File(target, "tokens.txt"), overwrite = true)
         lexicon.copyTo(File(target, "lexicon.txt"), overwrite = true)
         if (!hasMitraPronunciation) File(target, "lexicon.txt").appendText("\nmitra mˈɪtɹə\n", Charsets.UTF_8)
-        File(target, "mitra-tts.properties").writeText("language=en\nengine=sherpa-onnx-vits\n", Charsets.UTF_8)
+        // LibriTTS R has 904 speakers; speaker 351 is the upstream example's
+        // validated English voice. Other VITS models default to speaker 0.
+        File(target, "mitra-tts.properties").writeText(
+            "language=en\nengine=sherpa-onnx-vits\nspeakerId=351\n",
+            Charsets.UTF_8
+        )
     }
 }
 

@@ -19,7 +19,7 @@ adb push "$RUNNER_TEMP/mitra-test-tts/tokens.txt" /data/local/tmp/mitra-test-tts
 adb logcat -c
 
 clear_app_data() {
-  local output="" status=1 path_output="" path_status=1 detail
+  local output="" status=1 packages="" packages_status=1 detail
   if output=$(adb shell pm clear com.anji.offlineassistant 2>&1); then
     printf '%s\n' "$output"
     return 0
@@ -27,20 +27,25 @@ clear_app_data() {
     status=$?
   fi
   printf '%s\n' "$output"
-  echo "::notice::pm clear returned $status; checking whether the app is installed."
-  if path_output=$(adb shell pm path com.anji.offlineassistant 2>&1); then
-    path_status=0
+  echo "::notice::pm clear returned $status; checking the installed package list."
+  if packages=$(adb shell pm list packages 2>&1); then
+    packages_status=0
   else
-    path_status=$?
+    packages_status=$?
   fi
-  printf '%s\n' "$path_output"
-  if [[ "$path_output" == *"com.anji.offlineassistant not found"* ]] ||
-      [[ $path_status -eq 0 && "$path_output" != *"package:"* ]]; then
+  packages=${packages//$'\r'/}
+  if [[ $packages_status -eq 0 && "$packages" == *"package:"* ]] &&
+      ! grep -Fqx 'package:com.anji.offlineassistant' <<< "$packages"; then
     echo "::notice::App is not installed; there is no app data to clear."
     return 0
   fi
-  detail=$(printf '%s | %s' "$output" "$path_output" | tr '\r\n' '  ' | sed 's/%/%25/g')
-  echo "::error::App data cleanup failed (pm clear=$status, pm path=$path_status): $detail"
+  if [[ $packages_status -eq 0 ]]; then
+    detail="package is still installed"
+  else
+    detail="pm list packages: $packages"
+  fi
+  detail=$(printf '%s | %s' "$output" "$detail" | tr '\r\n' '  ' | sed 's/%/%25/g')
+  echo "::error::App data cleanup failed (pm clear=$status, package-list=$packages_status): $detail"
   return "$status"
 }
 

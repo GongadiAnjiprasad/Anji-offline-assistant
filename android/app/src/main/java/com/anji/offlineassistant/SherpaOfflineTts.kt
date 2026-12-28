@@ -11,6 +11,7 @@ import java.io.File
 /** Fully-local Sherpa-ONNX VITS speech output. Bundled Telugu and English voices are installed from APK assets. */
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
+    private var speakerId = 0
     @Volatile private var activeTrack: AudioTrack? = null
     private val playbackGate = SpeechPlaybackGate()
     @Volatile private var modelError: String? = null
@@ -20,6 +21,7 @@ class SherpaOfflineTts : AutoCloseable {
     @Synchronized fun initialize(modelDirectory: File, requiredLanguage: String? = null) {
         close()
         val files = SherpaVitsModelCompatibility.resolve(modelDirectory, requiredLanguage)
+        speakerId = files.speakerId
         try {
             engine = OfflineTts(config = OfflineTtsConfig(model = OfflineTtsModelConfig(
                 vits = OfflineTtsVitsModelConfig(
@@ -44,7 +46,7 @@ class SherpaOfflineTts : AutoCloseable {
         val active = checkNotNull(engine) { "No offline Sherpa TTS model is installed." }
         val clean = text.trim()
         require(clean.isNotEmpty()) { "Speech text is empty." }
-        val generated = active.generate(clean)
+        val generated = active.generate(clean, sid = speakerId)
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }
         return generated.samples to generated.sampleRate
@@ -56,7 +58,7 @@ class SherpaOfflineTts : AutoCloseable {
         val clean = text.trim()
         if (clean.isEmpty()) return
         val ticket = playbackGate.begin() ?: return
-        val generated = active.generate(clean)
+        val generated = active.generate(clean, sid = speakerId)
         if (!playbackGate.isActive(ticket)) return
         require(generated.samples.isNotEmpty()) { "The offline TTS model returned no audio." }
         require(generated.sampleRate in 8_000..192_000) { "The TTS model returned an unsupported sample rate." }

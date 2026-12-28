@@ -6,7 +6,13 @@ import java.util.Properties
 
 /** File-layout and declared-language gate for user-imported Sherpa VITS models. */
 internal object SherpaVitsModelCompatibility {
-    data class Files(val model: File, val tokens: File, val lexicon: File?, val dataDir: File?)
+    data class Files(
+        val model: File,
+        val tokens: File,
+        val lexicon: File?,
+        val dataDir: File?,
+        val speakerId: Int = 0
+    )
 
     fun resolve(modelDirectory: File, requiredLanguage: String? = null): Files {
         require(modelDirectory.isDirectory) { "Select a TTS model folder." }
@@ -17,13 +23,15 @@ internal object SherpaVitsModelCompatibility {
 
         val requestedLanguage = requiredLanguage?.substringBefore("-")?.lowercase(Locale.ROOT)
         val metadata = File(modelDirectory, "mitra-tts.properties")
+        val properties = Properties().apply {
+            if (metadata.isFile) metadata.inputStream().use { load(it) }
+        }
         if (requestedLanguage == "te") {
             require(metadata.isFile) {
                 "Telugu TTS needs mitra-tts.properties declaring language=te and engine=sherpa-onnx-vits."
             }
         }
         if (metadata.isFile) {
-            val properties = Properties().apply { metadata.inputStream().use { load(it) } }
             val declaredLanguage = properties.getProperty("language")?.trim()?.lowercase(Locale.ROOT)
             require(declaredLanguage in setOf("te", "en")) {
                 "TTS metadata must declare a supported language: language=te or language=en."
@@ -38,10 +46,16 @@ internal object SherpaVitsModelCompatibility {
             }
         }
 
+        val speakerIdValue = properties.getProperty("speakerId")?.trim()
+        val speakerId = speakerIdValue?.toIntOrNull()
+        require(speakerIdValue == null || speakerId != null && speakerId >= 0) {
+            "TTS speakerId must be a non-negative integer when provided."
+        }
+
         val tokens = File(modelDirectory, "tokens.txt")
         require(tokens.isFile && tokens.length() > 0L) { "TTS folder must contain tokens.txt." }
         val lexicon = File(modelDirectory, "lexicon.txt").takeIf { it.isFile && it.length() > 0L }
         val dataDir = File(modelDirectory, "espeak-ng-data").takeIf { it.isDirectory }
-        return Files(models.single(), tokens, lexicon, dataDir)
+        return Files(models.single(), tokens, lexicon, dataDir, speakerId ?: 0)
     }
 }

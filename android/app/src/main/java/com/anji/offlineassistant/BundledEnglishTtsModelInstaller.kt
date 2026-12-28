@@ -42,5 +42,7 @@ internal object BundledEnglishTtsModelInstaller {
         File(directory, "model.onnx").let { it.isFile && it.length() > 1_000_000L } &&
         File(directory, "tokens.txt").let { it.isFile && it.length() > 100L } &&
         File(directory, "lexicon.txt").let { it.isFile && it.length() > 1_000_000L } &&
-        File(directory, "mitra-tts.properties").let { it.isFile && it.readText().contains("language=en") }
+        File(directory, "mitra-tts.properties").let {
+            it.isFile && it.readText().contains("language=en") && it.readText().contains("speakerId=351")
+        }
 }
