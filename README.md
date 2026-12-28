@@ -72,6 +72,11 @@ The English wake-word model is bundled under its upstream Apache-2.0 model-direc
 GitHub Actions run **Build and test #585** (`52228233557`, job `161509796289`) completed successfully at commit `9e17f9f`. It passed the Python tests, built and audited the debug, online, signed release, Play and sideload variants, ran both debug and online instrumentation suites to exit code 0, installed the signed release and reduced sideload APKs on the emulator, verified both installed package paths with `pm path`, and verified the APK signature/package metadata and cleanup. The [CI run](https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557) contains `mitra-signed-release-apk` (artifact `18025220529`), `mitra-play-store-aab` (`18022239523`), `mitra-sideload-safe-apk` (`18023716179`), and `mitra-emulator-diagnostics-52228233557` (`18025430493`). The online instrumentation tests use fakes and do not make a live provider request. Physical-phone checks are still required for Telugu/Tenglish ASR, neural TTS compatibility, wake-word accuracy, cellular-call interruption, battery use, actual installation, online fallback and real provider quota/billing behavior. These results do not certify Play Protect review or Google Play submission.
 
 
+## Browser QA console
+
+Open `qa/index.html` through a local static server for a manual Android device testing dashboard. It provides pass/fail/skip checklists, device details, notes, JSON report import/export and links to the verified CI APK artifacts. It does **not** emulate Android or access the phone microphone; record only real device observations. Run `python3 -m http.server 8000 --bind 0.0.0.0 --directory qa` from the repository root and open the preview URL shown by the server. See [the QA console guide](qa/README.md).
+
+
 ## Multi-step automation and Telugu speech models
 
 - Multi-step workflows use `agent run sequence #ID,#ID`. Every referenced task must already be individually approved and queued. Mitra validates the full sequence before the first action, runs steps in order, and stops on the first failure. Completed task states are retained; rerunning the same sequence skips the already-succeeded prefix and continues with queued steps.

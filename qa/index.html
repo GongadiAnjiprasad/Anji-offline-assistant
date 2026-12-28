@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Mitra manual Android QA console for offline speech, local assistant features, release checks and APK testing.">
+  <title>Mitra QA Console</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="./" aria-label="Mitra QA Console home">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" role="img"><path d="M8 22c4-12 8 12 12 0s8 12 12 0" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>
+        </span>
+        <span><strong>Mitra</strong><small>QA console</small></span>
+      </a>
+      <nav class="topnav" aria-label="Main navigation">
+        <a href="#checklist">Checklist</a>
+        <a href="#artifacts">APK &amp; updates</a>
+      </nav>
+      <span class="local-pill"><span class="status-dot"></span> Local only</span>
+    </header>
+
+    <main>
+      <section class="hero" aria-labelledby="hero-title">
+        <div class="hero-copy">
+          <p class="eyebrow">ANDROID DEVICE TESTING · OFFLINE FIRST</p>
+          <h1 id="hero-title">Test Mitra.<br><span>Before you ship.</span></h1>
+          <p class="hero-description">Android phone lo testing kosam one clear checklist. Mark what actually happened, add notes, and export a report for the next fix.</p>
+          <div class="hero-actions">
+            <a class="button button-primary" href="#checklist">Open test checklist <span aria-hidden="true">↓</span></a>
+            <a class="button button-secondary" href="#artifacts">APK download <span aria-hidden="true">↗</span></a>
+          </div>
+          <p class="hero-footnote">Manual device QA · Results stay in this browser</p>
+        </div>
+        <div class="hero-visual" aria-hidden="true">
+          <div class="orb-orbit orb-orbit-one"></div>
+          <div class="orb-orbit orb-orbit-two"></div>
+          <div class="voice-orb"><span></span><span></span><span></span><span></span><span></span></div>
+          <div class="orb-caption"><span class="status-dot"></span> Offline speech pipeline</div>
+        </div>
+      </section>
+
+      <aside class="notice-banner" aria-label="Important testing limitation">
+        <span class="notice-icon" aria-hidden="true">i</span>
+        <div><strong>This is a manual QA console, not an Android emulator.</strong><p>It does not access your microphone, install APKs, or run Sherpa/LiteRT models. Use it to record real phone results; CI results are listed separately below.</p></div>
+      </aside>
+
+      <section class="summary-section" aria-labelledby="summary-title">
+        <div class="section-heading compact-heading">
+          <div><p class="eyebrow">YOUR PROGRESS</p><h2 id="summary-title">Device test summary</h2></div>
+          <span id="last-updated" class="muted-text">Not started yet</span>
+        </div>
+        <div class="summary-grid">
+          <article class="summary-card"><span class="summary-label">Total checks</span><strong id="summary-total">0</strong><span class="summary-hint">Manual device checks</span></article>
+          <article class="summary-card summary-pass"><span class="summary-label">Passed</span><strong id="summary-pass">0</strong><span class="summary-hint">Observed on device</span></article>
+          <article class="summary-card summary-fail"><span class="summary-label">Needs attention</span><strong id="summary-fail">0</strong><span class="summary-hint">Failed checks</span></article>
+          <article class="summary-card"><span class="summary-label">Pending</span><strong id="summary-pending">0</strong><span class="summary-hint">Not tested yet</span></article>
+        </div>
+        <div class="progress-track" aria-label="Checklist completion"><div id="progress-bar" class="progress-bar"></div></div>
+        <div class="progress-meta"><span id="progress-label">0 of 0 reviewed</span><span id="pass-rate">No results yet</span></div>
+      </section>
+
+      <section class="panel device-panel" aria-labelledby="device-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">TEST CONTEXT</p><h2 id="device-title">Device &amp; build details</h2><p>Save the exact phone and APK you are testing so the report is useful.</p></div>
+          <span class="panel-icon" aria-hidden="true">⌁</span>
+        </div>
+        <form id="device-form" class="device-form">
+          <label>Device model<input id="device-model" data-device="model" type="text" maxlength="200" placeholder="e.g. Pixel 8 / Samsung S24" autocomplete="off"></label>
+          <label>Android version<input id="device-android" data-device="android" type="text" maxlength="100" placeholder="e.g. Android 15 (API 35)" autocomplete="off"></label>
+          <label>APK variant<select id="device-apk" data-device="apk"><option value="release">Signed release</option><option value="sideload">Reduced sideload</option><option value="online">Online QA</option><option value="other">Other / debug</option></select></label>
+        </form>
+      </section>
+
+      <section id="checklist" class="checklist-section" aria-labelledby="checklist-title">
+        <div class="section-heading checklist-heading">
+          <div><p class="eyebrow">MANUAL DEVICE CHECKS</p><h2 id="checklist-title">Test checklist</h2><p>Mark a check only after you observe it on the phone. Add the actual result or error in notes.</p></div>
+          <span id="results-count" class="count-badge">0 of 0 checks</span>
+        </div>
+        <div class="filter-bar" aria-label="Filter tests">
+          <label class="search-field"><span class="sr-only">Search tests</span><input id="test-search" type="search" placeholder="Search checks…" autocomplete="off"></label>
+          <label><span class="sr-only">Filter by group</span><select id="group-filter"><option value="all">All groups</option></select></label>
+          <label><span class="sr-only">Filter by status</span><select id="status-filter"><option value="all">Any status</option><option value="pending">Pending</option><option value="pass">Passed</option><option value="fail">Failed</option><option value="skip">Skipped</option></select></label>
+        </div>
+        <div id="test-groups" class="test-groups"></div>
+        <div id="empty-state" class="empty-state" hidden><strong>No matching checks</strong><p>Try clearing the search or filters.</p></div>
+      </section>
+
+      <section class="report-panel panel" aria-labelledby="report-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">KEEP THE EVIDENCE</p><h2 id="report-title">Report tools</h2><p>Export a JSON report for sharing, import a previous report, or print a readable copy.</p></div>
+          <span class="panel-icon" aria-hidden="true">↥</span>
+        </div>
+        <div class="button-row">
+          <button id="export-report" class="button button-primary" type="button">Export JSON report</button>
+          <label class="button button-secondary file-button">Import report<input id="import-report" type="file" accept="application/json,.json"></label>
+          <button id="print-report" class="button button-secondary" type="button">Print / save PDF</button>
+          <button id="reset-report" class="button button-danger" type="button">Reset results</button>
+        </div>
+        <p class="fine-print">Reports contain only the device details and notes you enter here. Nothing is uploaded by this page.</p>
+      </section>
+
+      <section id="artifacts" class="artifacts-section" aria-labelledby="artifacts-title">
+        <div class="section-heading">
+          <div><p class="eyebrow">CI-BUILT ARTIFACTS</p><h2 id="artifacts-title">APK download &amp; update safety</h2><p>Download from the verified GitHub Actions run. Manual device results above are separate from CI evidence.</p></div>
+          <a class="text-link" href="https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557" target="_blank" rel="noopener noreferrer">Open CI run #585 <span aria-hidden="true">↗</span></a>
+        </div>
+        <div class="ci-evidence"><span class="status-dot"></span><strong>CI run #585 passed</strong><span>Build, emulator instrumentation, signature and signed-install checks</span><a href="https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557/job/161509796289" target="_blank" rel="noopener noreferrer">View job</a></div>
+        <div class="artifact-grid">
+          <article class="artifact-card featured-artifact">
+            <div class="artifact-card-top"><span class="artifact-tag">FULL FEATURE</span><span class="artifact-size">~622 MB ZIP</span></div>
+            <h3>Signed release APK</h3><p>Download <code>mitra-signed-release-apk</code>, unzip it, then install <code>mitra.apk</code>.</p>
+            <p class="artifact-id">Artifact 18025220529</p>
+            <a class="button button-primary" href="https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557" target="_blank" rel="noopener noreferrer">Get APK artifact <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="artifact-card">
+            <div class="artifact-card-top"><span class="artifact-tag">REDUCED</span><span class="artifact-size">~631 MB ZIP</span></div>
+            <h3>Sideload-safe APK</h3><p>Download <code>mitra-sideload-safe-apk</code>, unzip it, then install <code>mitra-sideload-safe.apk</code>. Notification-listener access is removed.</p>
+            <p class="artifact-id">Artifact 18023716179</p>
+            <a class="button button-secondary" href="https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557" target="_blank" rel="noopener noreferrer">Get reduced APK <span aria-hidden="true">↗</span></a>
+          </article>
+          <article class="artifact-card">
+            <div class="artifact-card-top"><span class="artifact-tag">PLAY AAB</span><span class="artifact-size">~619 MB ZIP</span></div>
+            <h3>Signed Play bundle</h3><p>Download <code>mitra-play-store-aab</code> for store/release review. This is not a Play Protect approval.</p>
+            <p class="artifact-id">Artifact 18022239523</p>
+            <a class="button button-secondary" href="https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557" target="_blank" rel="noopener noreferrer">Get AAB artifact <span aria-hidden="true">↗</span></a>
+          </article>
+        </div>
+        <div class="update-grid">
+          <article class="update-card"><h3>Install / update</h3><p>Use the same package ID and signing certificate for an in-place update. Back up app data before uninstalling a differently signed build.</p><div class="command-row"><code>adb install -r mitra.apk</code><button class="copy-button" type="button" data-copy="adb install -r mitra.apk">Copy</button></div><div class="command-row"><code>adb shell pm path com.anji.offlineassistant</code><button class="copy-button" type="button" data-copy="adb shell pm path com.anji.offlineassistant">Copy</button></div></article>
+          <article class="update-card warning-card"><h3>Before you sideload</h3><p>Only allow unknown sources for a source you trust. If Play Protect explicitly blocks the package as harmful, do not bypass the warning; record the exact message and device model.</p><p class="fine-print">The CI signing identity is not your personal Play publishing key.</p></article>
+        </div>
+      </section>
+    </main>
+
+    <footer><span>Mitra QA Console</span><span>Local-first · Manual device evidence · No account required</span></footer>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <script src="app.js" defer></script>
+</body>
+</html>
