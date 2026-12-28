@@ -36,9 +36,9 @@ The CI guard is not a malware scan and does not inspect every merged/transitive 
 ## Remaining release gates
 
 - [ ] Decide whether notification features are mandatory in the first public build or whether a reduced sideload variant is acceptable.
-- [ ] Review the merged release manifest, not only the source manifest.
-- [ ] Create and protect a long-lived release signing key; never commit the keystore or passwords.
-- [ ] Build a release-signed APK/AAB and verify its certificate, package ID, version, and SHA-256.
+- [ ] Review the exact release APK/AAB selected for the eventual publisher, not only the source manifest.
+- [ ] Create and protect a long-lived owner-controlled production signing key; never commit the keystore or passwords. The current Arena CI signing configuration does not establish that identity.
+- [ ] Build a release-signed APK/AAB and verify its certificate, package ID, version, and SHA-256. The Arena CI run completed these build/signature checks; the final publisher artifact still needs its own verification.
 - [ ] Complete a dependency/SBOM and vulnerability review for the exact release.
 - [ ] Complete privacy policy, in-app disclosures, Data safety and Play Console declarations against actual behavior.
 - [ ] Submit to Google Play / request Play Protect review if the warning persists after compliance review.
@@ -46,7 +46,9 @@ The CI guard is not a malware scan and does not inspect every merged/transitive 
 
 ## Signing status
 
-The current CI workflow builds a debug-signed QA APK and verifies its signature; it only compiles the release variant unsigned. A valid debug signature is not a stable publisher identity and does not establish Play Protect trust. The release signing key must be created and controlled by the app owner and stored as a protected CI secret.
+[Build and test #585](https://github.com/GongadiAnjiprasad/Anji-offline-assistant/actions/runs/52228233557/job/161509796289) succeeded at commit `9e17f9f`. It built and verified a signed release APK, signed Play AAB and release-signed reduced sideload APK, and installed both the signed release and reduced sideload APKs on the emulator with `pm path` verification. The artifacts remain available from that run as `mitra-signed-release-apk` (`18025220529`), `mitra-play-store-aab` (`18022239523`), and `mitra-sideload-safe-apk` (`18023716179`).
+
+This proves build/signature/emulator behavior, not Play Protect trust or physical-device installation. A valid CI signature is not a stable publisher identity. The production release signing key must be created and controlled by the app owner and stored as a protected CI secret before a personal production submission.
 
 ## Sideload-safe variant implementation
 
