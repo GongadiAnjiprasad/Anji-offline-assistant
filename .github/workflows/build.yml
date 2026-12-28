@@ -199,6 +199,7 @@ jobs:
           size = os.path.getsize(path)
           print(f"PASS: lite APK contains speech assets and no bundled LiteRT model.")
           print(f"Lite APK exact size: {size} bytes ({size / 1024 / 1024:.2f} MiB; {size / 1000 / 1000:.2f} MB).")
+          print(f"::notice::Lite APK exact size: {size} bytes ({size / 1024 / 1024:.2f} MiB; {size / 1000 / 1000:.2f} MB).")
           if size > 300_000_000:
               print("WARNING: lite APK is still above the approximate 300 MB target; inspect the artifact report.")
           else:
