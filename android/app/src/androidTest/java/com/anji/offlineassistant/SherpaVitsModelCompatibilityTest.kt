@@ -41,6 +41,29 @@ class SherpaVitsModelCompatibilityTest {
         } finally { dir.deleteRecursively() }
     }
 
+    @Test fun readsOptionalSpeakerIdAndDefaultsToZero() {
+        val dir = modelDirectory()
+        try {
+            assertEquals(0, SherpaVitsModelCompatibility.resolve(dir, "en-IN").speakerId)
+            File(dir, "mitra-tts.properties").writeText(
+                "language=en\nengine=sherpa-onnx-vits\nspeakerId=351\n"
+            )
+            assertEquals(351, SherpaVitsModelCompatibility.resolve(dir, "en-IN").speakerId)
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test fun rejectsInvalidSpeakerId() {
+        val dir = modelDirectory()
+        try {
+            File(dir, "mitra-tts.properties").writeText(
+                "language=en\nengine=sherpa-onnx-vits\nspeakerId=not-a-number\n"
+            )
+            assertThrows(IllegalArgumentException::class.java) {
+                SherpaVitsModelCompatibility.resolve(dir, "en-IN")
+            }
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun rejectsAmbiguousMultipleOnnxModels() {
         val dir = modelDirectory()
         try {

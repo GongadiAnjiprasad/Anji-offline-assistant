@@ -29,6 +29,7 @@ class BundledTtsModelInstallerTest {
         val installed = BundledEnglishTtsModelInstaller.ensureInstalled(context)
         assertTrue(File(installed, "model.onnx").length() > 1_000_000L)
         assertTrue(File(installed, "tokens.txt").length() > 0L)
+        assertTrue(File(installed, "mitra-tts.properties").readText().contains("speakerId=351"))
         SherpaOfflineTts().use { tts ->
             tts.initialize(installed, "en-IN")
             val (samples, sampleRate) = tts.generateSamplesForTest(FirstRunWelcome.greeting("en-IN"))
