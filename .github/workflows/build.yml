@@ -205,6 +205,9 @@ jobs:
           else:
               print("PASS: lite APK is at or below the approximate 300 MB target.")
           PY
+          mkdir -p android/app/build/reports
+          python3 scripts/report_android_apk_contents.py "$LITE_APK" --limit 12 \
+            | tee android/app/build/reports/mitra-lite-apk-contents.txt
       - name: Package signed lite APK artifact
         if: env.MITRA_RELEASE_SIGNING_READY == 'true'
         run: |
