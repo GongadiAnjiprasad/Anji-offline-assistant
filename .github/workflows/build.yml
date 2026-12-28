@@ -150,6 +150,16 @@ jobs:
             RELEASE_APK=android/app/build/outputs/apk/release/app-release-unsigned.apk
           fi
           python3 scripts/check_android_apk_permissions.py "$RELEASE_APK" --expect-no-internet
+          python3 - "$RELEASE_APK" <<'PY'
+          import sys
+          import zipfile
+
+          with zipfile.ZipFile(sys.argv[1]) as apk:
+              telugu_model = "assets/speech-model/tts-vits/model.onnx"
+              if telugu_model not in apk.namelist():
+                  raise SystemExit("Full release is missing its bundled Telugu TTS model.")
+              print("PASS: full release retains bundled Telugu TTS.")
+          PY
       - name: Build and audit the lite APK variant
         run: |
           set -euo pipefail
@@ -170,7 +180,6 @@ jobs:
           required = [
               "assets/wake-word/",
               "assets/speech-model/whisper-multilingual/",
-              "assets/speech-model/tts-vits/",
               "assets/speech-model/tts-vits-en/",
           ]
           with zipfile.ZipFile(path) as apk:
@@ -184,6 +193,12 @@ jobs:
               ]
               if leaked:
                   raise SystemExit("Lite APK still contains a bundled LiteRT model: " + ", ".join(leaked[:10]))
+              telugu_assets = [
+                  name for name in names
+                  if name.startswith("assets/speech-model/tts-vits/")
+              ]
+              if telugu_assets:
+                  raise SystemExit("Lite APK still contains bundled Telugu TTS assets: " + ", ".join(telugu_assets[:10]))
               english_models = [
                   name for name in names
                   if name.startswith("assets/speech-model/tts-vits-en/") and name.endswith("/model.onnx")
@@ -197,7 +212,7 @@ jobs:
                   raise SystemExit(f"Lite English VITS is not the expected FP16 model: {english_size} bytes")
               print(f"Lite English VITS model: {english_size} bytes (FP16).")
           size = os.path.getsize(path)
-          print(f"PASS: lite APK contains speech assets and no bundled LiteRT model.")
+          print(f"PASS: lite APK contains required speech assets and no bundled LiteRT or Telugu TTS model.")
           print(f"Lite APK exact size: {size} bytes ({size / 1024 / 1024:.2f} MiB; {size / 1000 / 1000:.2f} MB).")
           print(f"::notice::Lite APK exact size: {size} bytes ({size / 1024 / 1024:.2f} MiB; {size / 1000 / 1000:.2f} MB).")
           if size > 300_000_000:
@@ -221,6 +236,7 @@ jobs:
             echo "Mitra lite APK audit"
             echo "Package: com.anji.offlineassistant.lite"
             echo "Bundled local LLM: absent; imported LiteRT models remain optional"
+            echo "Bundled Telugu TTS: absent; import a VITS voice or use an offline device voice"
             echo "APK size: $(stat -c%s "$APK") bytes"
             echo "SHA-256:"
             sha256sum "$APK"

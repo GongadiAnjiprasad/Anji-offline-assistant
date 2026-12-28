@@ -8,7 +8,7 @@ import com.k2fsa.sherpa.onnx.OfflineTtsModelConfig
 import com.k2fsa.sherpa.onnx.OfflineTtsVitsModelConfig
 import java.io.File
 
-/** Fully-local Sherpa-ONNX VITS speech output. Bundled Telugu and English voices are installed from APK assets. */
+/** Fully-local Sherpa-ONNX VITS speech output. Full builds install bundled Telugu/English voices; lite uses English and imported Telugu voices. */
 class SherpaOfflineTts : AutoCloseable {
     private var engine: OfflineTts? = null
     private var speakerId = 0

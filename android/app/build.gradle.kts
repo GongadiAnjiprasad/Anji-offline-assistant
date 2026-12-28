@@ -243,23 +243,25 @@ val prepareBundledAsrModel by tasks.registering {
 
 // Keep model assets in standalone QA/release APKs. The Play Store AAB uses the
 // install-time :modelassets pack instead, so its base module stays small.
-// liteRelease omits the large local-brain model and uses the official FP16
-// English voice; imported LiteRT models remain supported through the picker.
+// Full variants retain the Telugu VITS voice. liteRelease omits that voice and
+// the large local-brain model, uses the official FP16 English voice, and keeps
+// imported LiteRT and Sherpa VITS models supported through the picker.
 val commonSpeechModelAssetDirectories = listOf(
     bundledWakeWordAssets,
-    bundledAsrAssets,
-    bundledTtsAssets
+    bundledAsrAssets
 )
-val generatedSpeechModelAssetDirectories = commonSpeechModelAssetDirectories + bundledEnglishTtsAssets
+val generatedSpeechModelAssetDirectories = commonSpeechModelAssetDirectories + bundledTtsAssets + bundledEnglishTtsAssets
 val liteSpeechModelAssetDirectories = commonSpeechModelAssetDirectories + bundledEnglishTtsLiteAssets
 val generatedModelAssetDirectories = generatedSpeechModelAssetDirectories + bundledLocalBrainAssets
 
 val commonSpeechModelPreparationTasks = listOf(
     prepareBundledWakeWordModel,
-    prepareBundledAsrModel,
-    prepareBundledTtsModel
+    prepareBundledAsrModel
 )
-val fullSpeechModelPreparationTasks = commonSpeechModelPreparationTasks + prepareBundledEnglishTtsModel
+val fullSpeechModelPreparationTasks = commonSpeechModelPreparationTasks + listOf(
+    prepareBundledTtsModel,
+    prepareBundledEnglishTtsModel
+)
 val liteSpeechModelPreparationTasks = commonSpeechModelPreparationTasks + prepareBundledEnglishTtsLiteModel
 val fullModelPreparationTasks = fullSpeechModelPreparationTasks + prepareBundledLocalBrainModel
 val modelPreparationByVariant = mapOf(
@@ -309,6 +311,7 @@ android {
         versionName = "0.1.0"
         buildConfigField("boolean", "PLAY_ASSET_PACK_ENABLED", "false")
         buildConfigField("boolean", "BUNDLED_LOCAL_BRAIN_ENABLED", "true")
+        buildConfigField("boolean", "BUNDLED_TELUGU_TTS_ENABLED", "true")
         // Offline is the default for every existing variant. Only the explicit
         // online build type opts into the network client and INTERNET permission.
         buildConfigField("boolean", "ONLINE_ENABLED", "false")
@@ -360,6 +363,7 @@ android {
             applicationIdSuffix = ".lite"
             versionNameSuffix = "-lite"
             buildConfigField("boolean", "BUNDLED_LOCAL_BRAIN_ENABLED", "false")
+            buildConfigField("boolean", "BUNDLED_TELUGU_TTS_ENABLED", "false")
             buildConfigField("boolean", "NOTIFICATION_ACCESS_ENABLED", "true")
             if (hasMitraReleaseSigning) {
                 signingConfig = signingConfigs.getByName("mitraRelease")

@@ -177,8 +177,17 @@ class WakeWordForegroundService : Service() {
             tts?.initialize(ttsDirectory, language)
             check(tts?.isReady == true) { "The bundled offline voice did not become ready." }
         } catch (t: Throwable) {
-            failStartup("Bundled offline ${if (language.startsWith("te")) "Telugu" else "English"} speech setup failed: ${t.message ?: t.javaClass.simpleName}")
-            return
+            if (language.startsWith("te") && !BuildConfig.BUNDLED_TELUGU_TTS_ENABLED) {
+                // Lite intentionally has no bundled Telugu VITS. Keep ASR and
+                // deterministic commands running; speakReply can use an offline
+                // Android voice or an imported Sherpa model when available.
+                try { tts?.close() } catch (_: Throwable) { }
+                tts = SherpaOfflineTts()
+                updateNotification("Lite Telugu neural voice is not bundled; using an offline device voice when available.")
+            } else {
+                failStartup("Bundled offline ${if (language.startsWith("te")) "Telugu" else "English"} speech setup failed: ${t.message ?: t.javaClass.simpleName}")
+                return
+            }
         }
         brain = createAssistantBrain(this) { cacheDir }
         try {

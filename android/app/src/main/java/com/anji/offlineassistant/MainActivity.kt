@@ -333,6 +333,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun isTelugu(): Boolean = selectedLanguage.startsWith("te")
 
+    /** Lite Telugu can use an imported Sherpa voice or Android's offline voice. */
+    private fun requiresBundledNeuralTts(): Boolean =
+        !isTelugu() || BuildConfig.BUNDLED_TELUGU_TTS_ENABLED
+
     /** Persist the transcript immediately; semantic indexing is best-effort and local. */
     private fun saveMessage(role: String, text: String) {
         val id = memory.add(role, text)
@@ -982,7 +986,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         val welcomeBack = FirstRunWelcome.confirmation(chosenName, selectedLanguage)
         saveMessage("assistant", welcomeBack)
         renderConversation()
-        speakOffline(welcomeBack, onComplete = { startHandsFreeSessionNow() }, requireSherpa = true)
+        speakOffline(welcomeBack, onComplete = { startHandsFreeSessionNow() }, requireSherpa = requiresBundledNeuralTts())
     }
 
     private fun handle(text: String) {
@@ -992,7 +996,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
             val chosenName = FirstRunWelcome.extractName(clean)
             if (chosenName == null) {
                 status.text = "I didn't catch your name. Please say your name, or say it slowly."
-                speakOffline("Sorry, I didn't catch that. What name should I call you?", onComplete = { startListening(autoDetect = true) }, requireSherpa = true)
+                speakOffline("Sorry, I didn't catch that. What name should I call you?", onComplete = { startListening(autoDetect = true) }, requireSherpa = requiresBundledNeuralTts())
                 return
             }
             if (clean.any { it.code in 0x0C00..0x0C7F } && !isTelugu()) {
@@ -1002,13 +1006,28 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 activityScope.launch {
                     try {
                         withContext(Dispatchers.IO) {
-                            val teluguVoice = BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
-                            sherpaTts.initialize(teluguVoice, selectedLanguage)
+                            val teluguVoice = if (BuildConfig.BUNDLED_TELUGU_TTS_ENABLED) {
+                                BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                            } else {
+                                BundledTtsModelInstaller.importedModelDirectory(this@MainActivity)
+                            }
+                            if (teluguVoice == null) {
+                                // Do not leave an English engine active after switching to Telugu.
+                                sherpaTts.close()
+                            } else {
+                                sherpaTts.initialize(teluguVoice, selectedLanguage)
+                            }
                         }
-                        completeFirstRunName(chosenName)
                     } catch (failure: Throwable) {
-                        status.text = "Telugu offline voice could not be prepared: ${failure.message ?: failure.javaClass.simpleName}"
+                        if (BuildConfig.BUNDLED_TELUGU_TTS_ENABLED) {
+                            status.text = "Telugu offline voice could not be prepared: ${failure.message ?: failure.javaClass.simpleName}"
+                            return@launch
+                        }
+                        // Lite uses an imported model when available, otherwise the
+                        // platform offline-voice fallback in speakOffline.
+                        try { sherpaTts.close() } catch (_: Throwable) { }
                     }
+                    completeFirstRunName(chosenName)
                 }
             } else {
                 completeFirstRunName(chosenName)
@@ -1478,6 +1497,10 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
                 sherpaTts.initialize(target, requiredLanguage)
                 runOnUiThread {
                     status.text = "Sherpa offline TTS model loaded locally for $requiredLanguage."
+                    val neuralTtsRequired = requiresBundledNeuralTts()
+                    localModelsReady = (sherpaTts.isReady || !neuralTtsRequired) &&
+                        (!BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED || localBrain.state == LocalBrain.State.READY)
+                    maybeStartFirstRunWelcome()
                 }
             } catch (t: Throwable) {
                 runOnUiThread { status.text = "TTS import failed: ${t.message ?: t.javaClass.simpleName}" }
@@ -1830,7 +1853,8 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
 
     private fun maybeStartFirstRunWelcome() {
         if (!pendingFirstRunWelcome || isFinishing || prefs.getBoolean("first_run_welcome_complete", false)) return
-        if (!localModelsReady || !sherpaTts.isReady) {
+        val neuralTtsRequired = requiresBundledNeuralTts()
+        if (!localModelsReady || (neuralTtsRequired && !sherpaTts.isReady)) {
             status.text = if (BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED) {
                 "Mitra is preparing the offline AI and neural voice. Welcome starts only when both are ready."
             } else {
@@ -1854,7 +1878,7 @@ class MainActivity : Activity(), TextToSpeech.OnInitListener {
         pendingFirstRunWelcome = false
         awaitingFirstRunName = true
         status.text = "Mitra is ready. Starting your first conversation…"
-        speakOffline(FirstRunWelcome.greeting(selectedLanguage), onComplete = { startListening(autoDetect = true) }, requireSherpa = true)
+        speakOffline(FirstRunWelcome.greeting(selectedLanguage), onComplete = { startListening(autoDetect = true) }, requireSherpa = neuralTtsRequired)
     }
 
     private fun showPrivacyDialog() {
@@ -2109,15 +2133,24 @@ No account is created, so account deletion is not applicable. This notice descri
                             tokenizerFile.length() + ":" + semanticModel.lastModified()
                     }
                     val ttsDirectory = if (isTelugu()) {
-                        BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                        if (BuildConfig.BUNDLED_TELUGU_TTS_ENABLED) {
+                            BundledTtsModelInstaller.ensureInstalled(this@MainActivity)
+                        } else {
+                            // Lite has no Telugu APK asset; restore only a validated import.
+                            BundledTtsModelInstaller.importedModelDirectory(this@MainActivity)
+                        }
                     } else {
                         BundledEnglishTtsModelInstaller.ensureInstalled(this@MainActivity)
                     }
-                    sherpaTts.initialize(ttsDirectory, selectedLanguage)
-                    if (!prefs.getBoolean("first_run_welcome_complete", false)) {
-                        // Validate first-run speech once. Returning launches skip this
-                        // unused synthesis; the actual welcome is generated when needed.
-                        sherpaTts.generateSamplesForTest(FirstRunWelcome.greeting(selectedLanguage))
+                    if (ttsDirectory != null) {
+                        sherpaTts.initialize(ttsDirectory, selectedLanguage)
+                        if (!prefs.getBoolean("first_run_welcome_complete", false)) {
+                            // Validate first-run speech once. Returning launches skip this
+                            // unused synthesis; the actual welcome is generated when needed.
+                            sherpaTts.generateSamplesForTest(FirstRunWelcome.greeting(selectedLanguage))
+                        }
+                    } else if (isTelugu() && !BuildConfig.BUNDLED_TELUGU_TTS_ENABLED) {
+                        messages.add("Lite Telugu: import a VITS voice or use an offline device voice")
                     }
                 }
                 if (semanticEmbedder != null) {
@@ -2128,7 +2161,8 @@ No account is created, so account deletion is not applicable. This notice descri
             } catch (t: Throwable) {
                 messages.add("A saved local model could not be restored: ${t.message ?: t.javaClass.simpleName}")
             }
-            localModelsReady = sherpaTts.isReady &&
+            val neuralTtsRequired = requiresBundledNeuralTts()
+            localModelsReady = (sherpaTts.isReady || !neuralTtsRequired) &&
                 (!BuildConfig.BUNDLED_LOCAL_BRAIN_ENABLED || localBrain.state == LocalBrain.State.READY)
             if (messages.isNotEmpty() && ::status.isInitialized) {
                 status.text = messages.joinToString(" · ")

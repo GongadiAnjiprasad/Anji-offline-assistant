@@ -21,7 +21,7 @@
 ## Bundled Mitra wake-word model
 
 - Model: sherpa-onnx Zipformer KWS GigaSpeech 3.3M (English-only).
-- The Gradle variant-preparation tasks download the official upstream archive, check its pinned SHA-256, extract it during the build, and add only the required model/tokenizer files to generated APK assets. The compressed source archive and test audio are not packaged. `liteRelease` prepares the speech models but not the separate local-brain model. Its English LibriTTS voice uses the official FP16 archive; full/Play variants retain FP32. The FP16 choice reduces APK size but needs physical-phone quality and latency validation.
+- The Gradle variant-preparation tasks download the official upstream archive, check its pinned SHA-256, extract it during the build, and add only the required model/tokenizer files to generated APK assets. The compressed source archive and test audio are not packaged. `liteRelease` prepares the wake-word, multilingual ASR, and FP16 English TTS models, but not Telugu VITS or the separate local-brain model. Full/Play variants retain Telugu VITS and FP32 English TTS. The FP16 choice and lite Telugu omission reduce APK size but need physical-phone quality and latency validation.
 - At first launch, `BundledWakeWordModelInstaller` atomically copies the model files into `filesDir/wake-word/english-kws`, uses the bundled SentencePiece BPE model to generate the `MITRA @MITRA` keyword entry, and validates the native KeywordSpotter before activating it.
 - Subsequent launches reuse the validated private copy. No runtime network connection, external storage permission, SAF folder selection, or manual wake-model download is needed.
 - The English KWS model does not establish Telugu/Tenglish wake-word accuracy. Real-device detection accuracy, false activations, battery impact and OEM background behaviour still require physical-phone testing.
@@ -30,9 +30,12 @@
 
 ## Bundled Telugu offline speech
 
-The Android APK includes the Telugu VITS voice `syspin-te-male` from
+Full Android builds include the Telugu VITS voice `syspin-te-male` from
 `codebucketsolutions/bolo-syspin-telugu-male` at revision `6650e4c`.
 Gradle fetches the pinned model and token files during the build; the APK
 contains them, and the app installs and validates them in private storage on
 first use. No runtime model download or folder picker is required for Telugu
-speech. English neural TTS is bundled separately as the LibriTTS-R VITS voice described above.
+speech in those builds. `liteRelease` deliberately omits these assets; it keeps
+Telugu ASR and text, and uses an imported Sherpa VITS voice or an Android
+offline Telugu voice for speech. English neural TTS is bundled separately as
+the LibriTTS-R VITS voice described above in every variant.
