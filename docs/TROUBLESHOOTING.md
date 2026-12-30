@@ -1,0 +1,96 @@
+# Troubleshooting
+
+## `Post "http://127.0.0.1:24180/v1internal:loadCodeAssist": dial tcp 127.0.0.1:24180: connectex: No connection could be made because the target machine actively refused it`
+
+This error is **not from Mitra**. Mitra (this repository) never uses port `24180`
+and never calls `v1internal:loadCodeAssist`:
+
+- Android: bundled local models (LiteRT-LM, Sherpa-ONNX ASR/TTS/KWS), no network.
+- Windows desktop (`desktop/main.py`): text mode works fully offline. The only
+  optional local endpoint is Ollama on `http://127.0.0.1:11434`, and only when
+  you explicitly set `MITRA_AGENT_MODEL` or `MITRA_EMBEDDING_MODEL`.
+
+Port `24180` is the local gateway used by **Google Antigravity with the
+`agy-byom` plugin** ("bring your own model"). That plugin listens on
+`127.0.0.1:24180` by default and redirects Antigravity's Code Assist endpoint
+(`CLOUD_CODE_URL` / `GOOGLE_GEMINI_BASE_URL` / `AICODE_ENDPOINT_URL`) to the
+gateway. "Actively refused" (Windows `connectex`) simply means: Antigravity
+tried to connect, but **nothing is listening on 24180** — the gateway crashed,
+was never started, or was killed when the installer/terminal shell that spawned
+it closed (a documented Windows Job-Object/startup-race bug in agy-byom).
+
+### Diagnose first (read-only)
+
+Run on Windows (PowerShell or Command Prompt):
+
+```powershell
+netstat -ano | findstr :24180
+curl.exe -v http://127.0.0.1:24180/healthz
+tasklist | findstr /I "agy antigravity language_server"
+```
+
+Or run the bundled read-only script (checks ports 24180 + 11434, the relevant
+env vars, and health endpoints; it changes nothing):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\diagnose-windows-ports.ps1
+```
+
+### Fix A — you use agy-byom / BYOM models in Antigravity
+
+Restart the gateway, then restart Antigravity *after* the gateway is healthy
+(Antigravity reads the endpoint when its language server starts, so a running
+Antigravity keeps pointing at the dead port until it is fully quit):
+
+```powershell
+npx.cmd -y agy-byom@latest install
+agy-byom verify
+agy-byom doctor
+```
+
+If `verify`/`doctor` still report the gateway down, also try:
+
+```powershell
+agy-byom fix
+curl.exe http://127.0.0.1:24180/healthz
+```
+
+Only reopen Antigravity once `curl.exe .../healthz` succeeds. Update to the
+latest agy-byom release — newer builds wait for the gateway to bind the port
+during install/restart and survive the spawning shell exiting. Avoid starting
+the gateway from an IDE-integrated terminal that kills child processes when
+the terminal closes; use a normal PowerShell/Command Prompt window or the
+installed background service.
+
+Note: a `401 Unauthorized` response from `POST /v1internal:loadCodeAssist`
+with no auth token actually means the gateway route *is* working and reached
+upstream — it is not this connection-refused error.
+
+### Fix B — you do NOT use agy-byom (go back to Antigravity defaults)
+
+Remove the stale user env vars that point Antigravity at the dead local
+gateway, then **fully close and reopen** your terminal and Antigravity
+(env vars are only read at process start):
+
+```powershell
+[Environment]::GetEnvironmentVariable("CLOUD_CODE_URL", "User")
+[Environment]::GetEnvironmentVariable("GOOGLE_GEMINI_BASE_URL", "User")
+[Environment]::GetEnvironmentVariable("AICODE_ENDPOINT_URL", "User")
+
+[Environment]::SetEnvironmentVariable("CLOUD_CODE_URL", $null, "User")
+[Environment]::SetEnvironmentVariable("GOOGLE_GEMINI_BASE_URL", $null, "User")
+[Environment]::SetEnvironmentVariable("AICODE_ENDPOINT_URL", $null, "User")
+```
+
+`GEMINI_API_KEY` may be left behind by a half-finished install; if you are not
+using BYOM, remove it the same way. Do **not** use Fix B if you want BYOM
+models in Antigravity — use Fix A instead.
+
+### Don't confuse it with Mitra/Ollama (port 11434)
+
+If Mitra itself prints `Local Ollama agent request failed` or
+`Local Ollama embedding request failed`, that is the separate Ollama port
+(`11434`), never `24180`. Fix: start the Ollama app (Windows system tray icon,
+or `ollama serve`), confirm `curl.exe http://127.0.0.1:11434/api/tags`, pull/set
+`MITRA_AGENT_MODEL` / `MITRA_EMBEDDING_MODEL`, and retry. With those variables
+unset, Mitra desktop runs in plain offline text mode and needs no server at all.
