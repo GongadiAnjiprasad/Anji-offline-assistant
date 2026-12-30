@@ -21,13 +21,26 @@ it closed (a documented Windows Job-Object/startup-race bug in agy-byom).
 
 ### Diagnose first (read-only)
 
-Run on Windows (PowerShell or Command Prompt):
+Run on Windows (PowerShell or Command Prompt). **Run each line separately**
+— press Enter after each one. Do not paste markdown link brackets
+(`[url](url)`) into the terminal; type the plain URL:
 
 ```powershell
-netstat -ano | findstr :24180
+netstat -ano | findstr ":24180"
+```
+
+```powershell
 curl.exe -v http://127.0.0.1:24180/healthz
+```
+
+```powershell
 tasklist | findstr /I "agy antigravity language_server"
 ```
+
+If the first command prints nothing, nothing is listening on port 24180
+(that is the "actively refused" cause). If you paste both commands onto a
+single line, `findstr` will complain it "Cannot open curl.exe" — that just
+means the commands ran together; re-run them one at a time.
 
 Or run the bundled read-only script (checks ports 24180 + 11434, the relevant
 env vars, and health endpoints; it changes nothing):
