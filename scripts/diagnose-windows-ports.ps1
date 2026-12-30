@@ -3,6 +3,8 @@
   Read-only diagnosis for the Windows local-port errors seen with Mitra/Antigravity:
     * 127.0.0.1:24180  - Antigravity + agy-byom gateway (NOT Mitra)
     * 127.0.0.1:11434  - Ollama, optional Mitra agent/embeddings (only if configured)
+    * 127.0.0.1:31415  - FreeLLMAPI Windows desktop app (if installed that way)
+    * 127.0.0.1:3001   - FreeLLMAPI self-hosted server (if installed that way)
 
   This script only READS: env vars (names + non-secret values), listening ports,
   processes, and health endpoints. It never sets/deletes env vars and never
@@ -33,9 +35,9 @@ function Test-Url([string]$Label, [string]$Url) {
         Write-Host ("    -> HTTP {0} (reachable)" -f [int]$r.StatusCode)
         return $true
     } catch {
-        # A 401 from loadCodeAssist still proves the gateway route is alive.
+        # A 401 still proves the service route is alive and needs auth.
         if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) {
-            Write-Host "    -> HTTP 401 (reachable - gateway is up, just needs auth)"
+            Write-Host "    -> HTTP 401 (reachable - service is up, just needs auth)"
             return $true
         }
         Write-Host ("    -> FAILED: {0}" -f $_.Exception.Message)
@@ -57,20 +59,22 @@ Show-Env "MITRA_AGENT_MODEL"
 Show-Env "MITRA_EMBEDDING_MODEL"
 
 Write-Host "`n[2] Listening ports"
-foreach ($port in 24180, 11434) {
+foreach ($port in 24180, 11434, 31415, 3001) {
     $line = (netstat -ano -p TCP | Select-String ":$port\s") -join "`n"
     if ($line) { Write-Host "  PORT $port LISTENING:`n$line" }
     else       { Write-Host "  PORT $port : nothing listening" -ForegroundColor Yellow }
 }
 
 Write-Host "`n[3] Relevant processes"
-$procs = Get-Process | Where-Object { $_.ProcessName -match "agy|antigravity|language_server|ollama" }
+$procs = Get-Process | Where-Object { $_.ProcessName -match "agy|antigravity|language_server|ollama|freellmapi" }
 if ($procs) { $procs | Format-Table Id, ProcessName -AutoSize | Out-String | Write-Host }
-else { Write-Host "  none found (agy-byom / Antigravity / Ollama not running)" }
+else { Write-Host "  none found (agy-byom / Antigravity / Ollama / FreeLLMAPI not running)" }
 
 Write-Host "`n[4] Health endpoints"
 $gw = Test-Url "agy-byom gateway"        "http://127.0.0.1:24180/healthz"
 $ol = Test-Url "Ollama (Mitra optional)" "http://127.0.0.1:11434/api/tags"
+$fd = Test-Url "FreeLLMAPI desktop"      "http://127.0.0.1:31415/v1/models"
+$fs = Test-Url "FreeLLMAPI server"       "http://127.0.0.1:3001/v1/models"
 
 Write-Host "`n[5] Verdict"
 if (-not $gw) {
@@ -84,8 +88,16 @@ if (-not $gw) {
 }
 if (-not $ol) {
     Write-Host "  11434 Ollama DOWN -> only matters if MITRA_AGENT_MODEL / MITRA_EMBEDDING_MODEL is set."
-    Write-Host "  Start Ollama, then retry. Mitra works without it in plain text mode."
+    Write-Host "  Mitra works without it in plain text mode. Uninstalling Ollama does not fix 24180."
 } else {
     Write-Host "  11434 Ollama UP."
+}
+if ($fd) {
+    Write-Host "  FreeLLMAPI desktop (31415) UP -> base URL http://127.0.0.1:31415/v1"
+} elseif ($fs) {
+    Write-Host "  FreeLLMAPI server (3001) UP -> base URL http://localhost:3001/v1"
+} else {
+    Write-Host "  FreeLLMAPI not reachable on 31415/3001 -> start the FreeLLMAPI app/server first."
+    Write-Host "  Note: FreeLLMAPI alone does not fix 24180; Antigravity still needs the agy-byom gateway (Fix A) or defaults (Fix B)."
 }
 Write-Host "`nDone. Nothing was changed by this script."

@@ -107,3 +107,58 @@ If Mitra itself prints `Local Ollama agent request failed` or
 or `ollama serve`), confirm `curl.exe http://127.0.0.1:11434/api/tags`, pull/set
 `MITRA_AGENT_MODEL` / `MITRA_EMBEDDING_MODEL`, and retry. With those variables
 unset, Mitra desktop runs in plain offline text mode and needs no server at all.
+
+Uninstalling Ollama does **not** fix or start the `24180` gateway — they are
+independent local services. Without Ollama, Mitra desktop still works in
+plain offline text mode; only its optional Ollama agent/embeddings are
+unavailable, because the current desktop agent uses Ollama's `/api/chat` and
+`/api/embed` formats.
+
+### "Ollama uninstalled, only FreeLLMAPI is present"
+
+FreeLLMAPI is a separate local OpenAI-compatible router. It does not replace
+the agy-byom gateway. If you want FreeLLMAPI models inside Antigravity, the
+chain is:
+
+```
+Antigravity -> agy-byom gateway (127.0.0.1:24180) -> FreeLLMAPI -> providers
+```
+
+A `Connection refused` from `curl.exe http://127.0.0.1:24180/healthz`
+(confirmed symptom: `curl: (7) Failed to connect to 127.0.0.1:24180`)
+means the middle link — the gateway — is down, regardless of Ollama or
+FreeLLMAPI.
+
+FreeLLMAPI endpoints (pick the one your install actually listens on):
+
+- Windows desktop app: `http://127.0.0.1:31415/v1` (dashboard at
+  `http://127.0.0.1:31415`).
+- Self-hosted server: `http://localhost:3001/v1` (dashboard at
+  `http://localhost:3001`).
+
+Check which one is listening (one command at a time):
+
+```powershell
+netstat -ano | findstr ":31415"
+```
+
+```powershell
+netstat -ano | findstr ":3001"
+```
+
+Then choose:
+
+- **Normal Antigravity only** (no BYOM models): use Fix B above — remove
+  `CLOUD_CODE_URL` / `GOOGLE_GEMINI_BASE_URL` / `AICODE_ENDPOINT_URL`, fully
+  close and reopen Antigravity. FreeLLMAPI keeps working separately for
+  OpenAI-compatible tools.
+- **FreeLLMAPI models in Antigravity**: use Fix A — install/start agy-byom,
+  confirm `http://127.0.0.1:24180/healthz` responds, add FreeLLMAPI in the
+  BYOM Studio as an OpenAI-compatible provider with the base URL above and
+  your FreeLLMAPI unified key (from its dashboard Keys page / tray popover —
+  never paste that key into chat or logs), then fully quit and reopen
+  Antigravity.
+
+Note: FreeLLMAPI (`/v1/chat/completions`, `/v1/embeddings`) is **not** a
+drop-in replacement for the current Mitra desktop Ollama agent
+(`/api/chat`, `/api/embed`). Mitra text mode needs no server either way.
