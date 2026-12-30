@@ -79,11 +79,32 @@ Note: a `401 Unauthorized` response from `POST /v1internal:loadCodeAssist`
 with no auth token actually means the gateway route *is* working and reached
 upstream — it is not this connection-refused error.
 
-### Fix B — you do NOT use agy-byom (go back to Antigravity defaults)
+### Fix B — you do NOT use agy-byom (go back to Antigravity defaults, permanently)
 
-Remove the stale user env vars that point Antigravity at the dead local
-gateway, then **fully close and reopen** your terminal and Antigravity
-(env vars are only read at process start):
+If Antigravity should never ask the localhost gateway again, remove the
+gateway itself — deleting only the env vars is not enough while its
+Windows autostart entry (`agy-byom serve --supervise` under the user Run
+key) is still present, because a running gateway rewrites those vars:
+
+1. Uninstall the gateway/service and its settings (this also removes the
+   user env vars it wrote):
+
+```powershell
+agy-byom uninstall
+```
+
+   If PowerShell says `agy-byom` is not recognized, it is not installed
+   (or not on PATH) — skip to step 2, the manual cleanup is enough.
+   Do not use `--purge` unless you also want its vault/config deleted.
+
+2. Remove any stale user env vars that point Antigravity at the dead local
+   gateway (`GEMINI_API_KEY=agy-byom-local` is the installer's placeholder
+   when no real key was set; remove it too if it has exactly that value,
+   and remove `SSL_CERT_FILE` only if it points at an agy-byom
+   `ca-bundle.pem`), then **fully close and reopen** your terminal and
+   Antigravity — Antigravity reads `HKCU\Environment` only when it starts.
+   If it still tries `127.0.0.1:24180` once, restart Windows once so every
+   app drops the old environment, then reopen Antigravity:
 
 ```powershell
 [Environment]::GetEnvironmentVariable("CLOUD_CODE_URL", "User")
